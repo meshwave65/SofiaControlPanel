@@ -1282,9 +1282,21 @@ export const appRouter = router({
         if (!(await db.hasValidatedMissionTR(input.taskId))) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A versão vigente do TR não está validada." });
         }
+        // TR approval is the sole human authorization gate. Once the FR is
+        // linked to the exact validated TR version, mark the mission for automatic
+        // dispatch; the heartbeat retries it until an eligible agent is available.
         await db.updateTaskStatus(input.taskId, stagedStatusId);
+        await db.updateTaskExecution(input.taskId, { manusStatus: "dispatch_pending" });
         const githubMirror = await mirrorMissionToGitHub(input.taskId);
-        return { validatedVersion: validated.version, frCreatedOrUpdated: true, statusId: stagedStatusId, githubSyncStatus: githubMirror.status };
+        return {
+          validatedVersion: validated.version,
+          frCreatedOrUpdated: true,
+          statusId: stagedStatusId,
+          manusStatus: "dispatch_pending",
+          dispatchQueued: true,
+          blueprintResponsibility: "AGENT",
+          githubSyncStatus: githubMirror.status,
+        };
       }),
       generateBlueprint: protectedProcedure.input(z.object({ taskId: z.number().int().positive() })).mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
