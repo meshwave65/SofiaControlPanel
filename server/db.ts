@@ -336,12 +336,19 @@ export async function createMissionWithInitialDocuments(input: {
 }) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
+  const isSystemMission = input.task.creatorType === "system";
 
   return database.transaction(async (transaction) => {
+    const [pausedStatus] = await transaction.select({ id: taskStatuses.id })
+      .from(taskStatuses).where(eq(taskStatuses.name, "PAUSED")).limit(1);
+    if (!pausedStatus) throw new Error("PAUSED task status is missing");
+
     const [insertedTask] = await transaction
       .insert(tasks)
       .values({
         ...input.task,
+        // Human missions wait for TR approval; system missions are promoted to STAGED after auto-approval.
+        statusId: pausedStatus.id,
         creatorType: input.task.creatorType ?? "user",
         agentPinned: input.task.agentPinned ?? input.task.agentId !== undefined,
       })
@@ -361,7 +368,7 @@ export async function createMissionWithInitialDocuments(input: {
       typeKey: "ORIGINAL_REQUEST" | "TR",
       documentKey: "ORIGINAL_REQUEST" | "TR",
       title: string,
-      versionInput: MissionDocumentVersionInput,
+      suppliedVersion: MissionDocumentVersionInput,
     ) => {
       const [documentType] = await transaction
         .select()
@@ -369,6 +376,16 @@ export async function createMissionWithInitialDocuments(input: {
         .where(and(eq(missionDocumentTypes.typeKey, typeKey), eq(missionDocumentTypes.isActive, true)))
         .limit(1);
       if (!documentType) throw new Error(`Required mission document type is inactive or missing: ${typeKey}`);
+
+      const versionInput = typeKey === "TR" && isSystemMission
+        ? {
+          ...suppliedVersion,
+          state: "VALIDATED",
+          publishedAt: new Date(),
+          provenance: { ...(suppliedVersion.provenance ?? {}), origin: "SOFIA", action: "automatic_system_tr_approval" },
+          changeSummary: "TR aprovado automaticamente por se tratar de missão criada pelo sistema",
+        }
+        : suppliedVersion;
 
       if (typeKey === "ORIGINAL_REQUEST" && (versionInput.authorType === "AGENT" || versionInput.state !== "PUBLISHED")) {
         throw new Error("The original mission request must be published as a HUMAN or SOFIA source snapshot");
@@ -382,7 +399,7 @@ export async function createMissionWithInitialDocuments(input: {
         .values({ taskId: insertedTask.id, documentTypeId: documentType.id, documentKey, title })
         .returning();
 
-      await transaction.insert(missionDocumentVersions).values({
+      const [version] = await transaction.insert(missionDocumentVersions).values({
         documentId: document.id,
         version: 1,
         state: versionInput.state ?? "DRAFT",
@@ -395,7 +412,8 @@ export async function createMissionWithInitialDocuments(input: {
         changeSummary: versionInput.changeSummary ?? "Initial version",
         contentHash: versionInput.contentHash ?? null,
         publishedAt: versionInput.publishedAt ?? (typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
-      });
+      }).returning();
+      return { document, version };
     };
 
     await persistInitialDocument(
@@ -404,7 +422,54 @@ export async function createMissionWithInitialDocuments(input: {
       "Solicitação original",
       input.originalRequest,
     );
-    await persistInitialDocument("TR", "TR", "TR — " + insertedTask.title, input.tr);
+    const trResult = await persistInitialDocument("TR", "TR", "TR — " + insertedTask.title, input.tr);
+
+    if (isSystemMission) {
+      const [frType] = await transaction.select().from(missionDocumentTypes)
+        .where(and(eq(missionDocumentTypes.typeKey, "FR"), eq(missionDocumentTypes.isActive, true)))
+        .limit(1);
+      if (!frType) throw new Error("Required mission document type is inactive or missing: FR");
+      const frContent = [
+        "# FR — Final Report",
+        "",
+        "## Objetivo da missão",
+        `Missão: ${insertedTask.title}`,
+        "Objetivo e critérios de resultado conforme o TR aprovado, versão 1.",
+        "",
+        "## Desenvolvimento e evolução",
+        "Relatório iniciado automaticamente para missão criada pelo sistema. O agente executor atualizará esta seção durante a execução.",
+        "",
+        "## Resultados alcançados",
+        "A apurar durante a execução.",
+        "",
+        "## Conclusão",
+        "Pendente de encerramento.",
+      ].join("\n");
+      const [frDocument] = await transaction.insert(missionDocuments).values({
+        taskId: insertedTask.id,
+        documentTypeId: frType.id,
+        documentKey: "FR",
+        title: "FR — " + insertedTask.title,
+      }).returning();
+      await transaction.insert(missionDocumentVersions).values({
+        documentId: frDocument.id,
+        version: 1,
+        state: "DRAFT",
+        content: frContent,
+        authorType: "SOFIA",
+        sourceDocumentVersionId: trResult.version.id,
+        provenance: { origin: "SOFIA", action: "automatic_system_fr_creation", sourceTRVersion: 1 },
+        changeSummary: "FR inicial criado após aprovação automática do TR",
+      });
+      const [stagedStatus] = await transaction.select({ id: taskStatuses.id })
+        .from(taskStatuses).where(eq(taskStatuses.name, "STAGED")).limit(1);
+      if (!stagedStatus) throw new Error("STAGED task status is missing");
+      const [stagedTask] = await transaction.update(tasks)
+        .set({ statusId: stagedStatus.id, manusStatus: "awaiting_agent", updatedAt: new Date() })
+        .where(eq(tasks.id, insertedTask.id))
+        .returning();
+      return stagedTask;
+    }
 
     return task;
   });
@@ -657,7 +722,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
         JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
         WHERE active_task."agentId" = a.id
           AND active_task.id <> ${taskId}
-          AND active_status.name = 'PROGRESS'
+          AND active_status.name IN ('PROGRESS', 'STAGED')
       ) AS "hasNoProgressTask"
     FROM sofia.agents a
     WHERE a."ownerId" = ${task.createdBy}
@@ -679,8 +744,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
     if (!agent.connectionEligible) reasons.push("connection_not_configured_or_connected");
     if (!agent.hasCredential) reasons.push("credential_missing");
     if (!agent.hasPositiveCredits) reasons.push("credits_not_positive");
-    if (!agent.creditSnapshotFresh) reasons.push("credit_snapshot_stale_or_missing");
-    if (!agent.hasNoProgressTask) reasons.push("agent_has_progress_task");
+    if (!agent.hasNoProgressTask) reasons.push("agent_has_active_or_reserved_task");
 
     const eligible = taskIsStaged
       && assignmentMode !== "PINNED_WITHOUT_AGENT"
@@ -689,7 +753,6 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       && Boolean(agent.connectionEligible)
       && Boolean(agent.hasCredential)
       && Boolean(agent.hasPositiveCredits)
-      && Boolean(agent.creditSnapshotFresh)
       && Boolean(agent.hasNoProgressTask);
 
     return {
@@ -736,6 +799,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       "Consulta somente leitura, sem FOR UPDATE, SKIP LOCKED, reserva ou alteração de estado.",
       "Os critérios de elegibilidade espelham o predicado atual de claimStagedTaskWithAvailableAgent.",
       "O resultado é um snapshot; a elegibilidade pode mudar antes de um claim posterior.",
+      "A idade do snapshot de créditos é informativa e não elimina agente com saldo positivo conhecido.",
       "A conexão 'configured' é aceita pelo claim atual, assim como 'connected'.",
       "A ordem de candidatos elegíveis segue créditos decrescentes, snapshot mais antigo e Agent ID.",
     ],
@@ -750,9 +814,11 @@ export async function claimStagedTaskWithAvailableAgent(
   taskId: number,
   stagedStatusId: number,
   progressStatusId: number,
+  eligibleAgentIds: number[],
 ) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
+  if (!eligibleAgentIds.length) return null;
 
   return database.transaction(async (tx) => {
     const [task] = await tx.execute(sql`
@@ -774,14 +840,14 @@ export async function claimStagedTaskWithAvailableAgent(
           AND a."manusToken" IS NOT NULL
           AND a."creditsRemaining" IS NOT NULL
           AND a."creditsRemaining"::numeric > 0
-          AND a."creditsUpdatedAt" >= NOW() - INTERVAL '60 seconds'
+          AND a.id = ANY(${eligibleAgentIds}::int[])
           AND NOT EXISTS (
             SELECT 1
             FROM sofia.tasks active_task
             JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
             WHERE active_task."agentId" = a.id
               AND active_task.id <> ${taskId}
-              AND active_status.name = 'PROGRESS'
+              AND active_status.name IN ('PROGRESS', 'STAGED')
           )
         FOR UPDATE OF a
       `) as any;
@@ -804,14 +870,14 @@ export async function claimStagedTaskWithAvailableAgent(
         AND a."manusToken" IS NOT NULL
         AND a."creditsRemaining" IS NOT NULL
           AND a."creditsRemaining"::numeric > 0
-          AND a."creditsUpdatedAt" >= NOW() - INTERVAL '60 seconds'
+          AND a.id = ANY(${eligibleAgentIds}::int[])
         AND NOT EXISTS (
           SELECT 1
           FROM sofia.tasks active_task
           JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
           WHERE active_task."agentId" = a.id
             AND active_task.id <> ${taskId}
-            AND active_status.name = 'PROGRESS'
+            AND active_status.name IN ('PROGRESS', 'STAGED')
         )
       ORDER BY a."creditsRemaining"::numeric DESC, a."creditsUpdatedAt" ASC NULLS FIRST, a.id
       FOR UPDATE OF a SKIP LOCKED

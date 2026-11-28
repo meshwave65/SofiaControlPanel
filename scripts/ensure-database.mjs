@@ -76,6 +76,14 @@ try {
     sql.unsafe(missionDispatchGateMigration),
   );
 
+  const missionArtifactMigration = await readFile(
+    new URL("../drizzle/0017_mission_fr_and_agent_protocol_gate.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Require initial FR linked to validated TR; keep Blueprint agent-authored", () =>
+    sql.unsafe(missionArtifactMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",

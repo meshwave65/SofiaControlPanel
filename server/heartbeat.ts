@@ -3,7 +3,7 @@ import { notifyOwner } from "./_core/notification";
 import { invokeLLM } from "./_core/llm";
 import { syncAllAgentCredits, syncRunningManusTasks } from "./manusExecutionService";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
-import { mirrorTaskToGitHub } from "./githubMissionMirror";
+import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
 /**
  * Sistema de Heartbeat e Monitoramento
@@ -39,6 +39,7 @@ export function isGitHubMirrorRetryCandidate(
 
 let heartbeatInterval: NodeJS.Timeout | null = null;
 let creditCheckInterval: NodeJS.Timeout | null = null;
+let agentPoolInterval: NodeJS.Timeout | null = null;
 
 /**
  * Inicia o sistema de heartbeat
@@ -46,6 +47,14 @@ let creditCheckInterval: NodeJS.Timeout | null = null;
  */
 export async function startHeartbeatSystem() {
   console.log("[Heartbeat] Sistema iniciado");
+  void SofiaOrchestrator.refreshAgentEligibilityPool();
+  agentPoolInterval = setInterval(async () => {
+    try {
+      await SofiaOrchestrator.refreshAgentEligibilityPool();
+    } catch (error) {
+      console.error("[Heartbeat] Erro ao atualizar inventário de agentes elegíveis:", error);
+    }
+  }, 60000);
 
   // Verificar agentes offline a cada 30 segundos
   heartbeatInterval = setInterval(async () => {
@@ -76,6 +85,7 @@ export async function startHeartbeatSystem() {
 export function stopHeartbeatSystem() {
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   if (creditCheckInterval) clearInterval(creditCheckInterval);
+  if (agentPoolInterval) clearInterval(agentPoolInterval);
   console.log("[Heartbeat] Sistema parado");
 }
 
@@ -140,7 +150,7 @@ async function reconcileGitHubMissionMirrors() {
 
     for (const task of candidates) {
       try {
-        const mirror = await mirrorTaskToGitHub(task);
+        const mirror = await mirrorMissionToGitHub(task.id);
         await db.updateTaskGitHubSync(task.id, {
           missionKey: mirror.missionKey,
           githubPath: mirror.path,
