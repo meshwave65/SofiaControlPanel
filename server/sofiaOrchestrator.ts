@@ -13,6 +13,17 @@ const STATUS_STAGED = "STAGED";
 const STATUS_PROGRESS = "PROGRESS";
 const STATUS_DONE = "DONE";
 
+// A periodic inventory snapshot avoids querying every external agent for each mission.
+type AgentEligibilityPool = {
+  refreshedAt: number;
+  totalAgents: number;
+  eligibleAgentIds: number[];
+  reservedAgentIdsByTask: Map<number, number>;
+};
+const AGENT_POOL_REFRESH_MS = 60_000;
+const agentEligibilityPools = new Map<number, AgentEligibilityPool>();
+let agentPoolRefreshPromise: Promise<void> | null = null;
+
 async function syncTaskMirror(taskId: number) {
   try {
     const task = await db.getTaskById(taskId);
@@ -32,6 +43,74 @@ async function syncTaskMirror(taskId: number) {
 
 
 export class SofiaOrchestrator {
+  static async refreshAgentEligibilityPool() {
+    if (agentPoolRefreshPromise) return agentPoolRefreshPromise;
+    agentPoolRefreshPromise = (async () => {
+      const [agents, tasks] = await Promise.all([db.getAllAgentsGlobal(), db.getAllTasksGlobal()]);
+      const [progressStatusId, stagedStatusId] = await Promise.all([
+        db.getTaskStatusIdByName(STATUS_PROGRESS), db.getTaskStatusIdByName(STATUS_STAGED),
+      ]);
+      const busyAgentIds = new Set<number>(tasks.filter((task: any) => task.statusId === progressStatusId && task.agentId != null).map((task: any) => Number(task.agentId)));
+      const reservedTasks = tasks.filter((task: any) => task.statusId === stagedStatusId && task.agentId != null);
+      const reservedAgentIds = new Set<number>(reservedTasks.map((task: any) => Number(task.agentId)));
+      const byOwner = new Map<number, any[]>();
+      for (const agent of agents as any[]) {
+        const ownerId = Number(agent.ownerId);
+        const ownerAgents = byOwner.get(ownerId) ?? [];
+        ownerAgents.push(agent);
+        byOwner.set(ownerId, ownerAgents);
+      }
+      const refreshedAt = Date.now();
+      agentEligibilityPools.clear();
+      for (const [ownerId, ownerAgents] of byOwner) {
+        const eligible = ownerAgents.filter((agent: any) => {
+          const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+          return agent.status === "online" && ["configured", "connected"].includes(agent.connectionStatus)
+            && Boolean(agent.manusToken) && credits !== null && Number.isFinite(credits) && credits > 0
+            && !busyAgentIds.has(Number(agent.id)) && !reservedAgentIds.has(Number(agent.id));
+        });
+        eligible.sort((left: any, right: any) => {
+          const delta = Number(right.creditsRemaining) - Number(left.creditsRemaining);
+          if (delta !== 0) return delta;
+          const leftUpdated = left.creditsUpdatedAt ? new Date(left.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
+          const rightUpdated = right.creditsUpdatedAt ? new Date(right.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
+          return leftUpdated - rightUpdated || Number(left.id) - Number(right.id);
+        });
+        const byId = new Map<number, any>(ownerAgents.map((agent: any) => [Number(agent.id), agent]));
+        const reservedAgentIdsByTask = new Map<number, number>();
+        for (const task of reservedTasks) {
+          if (Number(task.createdBy) !== ownerId) continue;
+          const id = Number(task.agentId), agent = byId.get(id);
+          const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+          const canHonor = Boolean(agent) && agent.status === "online"
+            && ["configured", "connected"].includes(agent.connectionStatus) && Boolean(agent.manusToken)
+            && credits !== null && Number.isFinite(credits) && credits > 0 && !busyAgentIds.has(id);
+          if (canHonor) reservedAgentIdsByTask.set(Number(task.id), id);
+        }
+        agentEligibilityPools.set(ownerId, { refreshedAt, totalAgents: ownerAgents.length,
+          eligibleAgentIds: eligible.map((agent: any) => Number(agent.id)), reservedAgentIdsByTask });
+      }
+      const count = Array.from(agentEligibilityPools.values()).reduce((sum, pool) => sum + pool.eligibleAgentIds.length, 0);
+      console.log(`[AgentPool] Inventário atualizado: ${agents.length} agentes; ${count} elegíveis.`);
+    })().finally(() => { agentPoolRefreshPromise = null; });
+    return agentPoolRefreshPromise;
+  }
+
+  static async getEligibleAgentIds(ownerId: number, taskId?: number) {
+    const pool = agentEligibilityPools.get(ownerId);
+    if (!pool || Date.now() - pool.refreshedAt >= AGENT_POOL_REFRESH_MS) await this.refreshAgentEligibilityPool();
+    const current = agentEligibilityPools.get(ownerId);
+    if (!current) return [];
+    const ids = [...current.eligibleAgentIds];
+    const reservedId = taskId == null ? undefined : current.reservedAgentIdsByTask.get(taskId);
+    if (reservedId != null && !ids.includes(reservedId)) ids.push(reservedId);
+    return ids;
+  }
+
+  static markAgentUnavailable(agentId: number | null | undefined) {
+    if (agentId == null) return;
+    for (const pool of agentEligibilityPools.values()) pool.eligibleAgentIds = pool.eligibleAgentIds.filter((id) => id !== Number(agentId));
+  }
   static async resumeCreditBlockedTasks() {
     const waiting = (await db.getAllTasksGlobal()).filter((task) => task.manusStatus === "waiting_credit" && task.agentId);
     const progressStatusId = await db.getTaskStatusIdByName(STATUS_PROGRESS);
@@ -269,31 +348,14 @@ export class SofiaOrchestrator {
     }
     const progressStatusId = await db.getTaskStatusIdByName(STATUS_PROGRESS);
 
-    // Refresh the selected account, or all online configured accounts for automatic assignment.
-    // Cached balances older than one minute are not used to allocate a new mission.
-    const configuredAgents = await db.getAgentsByOwnerId(task.createdBy);
-    const refreshTargets = configuredAgents.filter((agent: any) =>
-      agent.hasCredential
-      && agent.status === "online"
-      && (!task.agentPinned || agent.id === task.agentId)
-      && (!agent.creditsUpdatedAt || Date.now() - new Date(agent.creditsUpdatedAt).getTime() > 60_000)
-    );
-    await Promise.all(refreshTargets.map(async (agent: any) => {
-      try {
-        await syncAgentCredits(agent.id);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        try {
-          await db.recordAgentCreditSyncError(agent.id, message);
-        } catch (recordError) {
-          console.error(`[Orchestrator] Não foi possível registrar a falha de consulta do agente ${agent.id}:`, recordError);
-        }
-        console.warn(`[Orchestrator] Não foi possível atualizar créditos do agente ${agent.id} antes da alocação:`, message);
-      }
-    }));
-
-    const claimedTask = await db.claimStagedTaskWithAvailableAgent(taskId, stagedStatusId, progressStatusId);
-    if (claimedTask) await syncTaskMirror(taskId);
+    // Use the periodically refreshed eligibility inventory; the database only performs
+    // the final atomic reservation and rechecks live availability/positive known balance.
+    const eligibleAgentIds = await this.getEligibleAgentIds(task.createdBy, task.id);
+    const claimedTask = await db.claimStagedTaskWithAvailableAgent(taskId, stagedStatusId, progressStatusId, eligibleAgentIds);
+    if (claimedTask) {
+      this.markAgentUnavailable(claimedTask.agentId);
+      await syncTaskMirror(taskId);
+    }
 
     if (!claimedTask) {
       // The atomic claim returns null both when no agent is eligible and when
