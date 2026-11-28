@@ -679,7 +679,6 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
     if (!agent.connectionEligible) reasons.push("connection_not_configured_or_connected");
     if (!agent.hasCredential) reasons.push("credential_missing");
     if (!agent.hasPositiveCredits) reasons.push("credits_not_positive");
-    if (!agent.creditSnapshotFresh) reasons.push("credit_snapshot_stale_or_missing");
     if (!agent.hasNoProgressTask) reasons.push("agent_has_progress_task");
 
     const eligible = taskIsStaged
@@ -689,7 +688,6 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       && Boolean(agent.connectionEligible)
       && Boolean(agent.hasCredential)
       && Boolean(agent.hasPositiveCredits)
-      && Boolean(agent.creditSnapshotFresh)
       && Boolean(agent.hasNoProgressTask);
 
     return {
@@ -736,6 +734,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       "Consulta somente leitura, sem FOR UPDATE, SKIP LOCKED, reserva ou alteração de estado.",
       "Os critérios de elegibilidade espelham o predicado atual de claimStagedTaskWithAvailableAgent.",
       "O resultado é um snapshot; a elegibilidade pode mudar antes de um claim posterior.",
+      "A idade do snapshot de créditos é informativa e não elimina agente com saldo positivo conhecido.",
       "A conexão 'configured' é aceita pelo claim atual, assim como 'connected'.",
       "A ordem de candidatos elegíveis segue créditos decrescentes, snapshot mais antigo e Agent ID.",
     ],
@@ -750,9 +749,11 @@ export async function claimStagedTaskWithAvailableAgent(
   taskId: number,
   stagedStatusId: number,
   progressStatusId: number,
+  eligibleAgentIds: number[],
 ) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
+  if (!eligibleAgentIds.length) return null;
 
   return database.transaction(async (tx) => {
     const [task] = await tx.execute(sql`
@@ -774,7 +775,7 @@ export async function claimStagedTaskWithAvailableAgent(
           AND a."manusToken" IS NOT NULL
           AND a."creditsRemaining" IS NOT NULL
           AND a."creditsRemaining"::numeric > 0
-          AND a."creditsUpdatedAt" >= NOW() - INTERVAL '60 seconds'
+          AND a.id = ANY(${eligibleAgentIds}::int[])
           AND NOT EXISTS (
             SELECT 1
             FROM sofia.tasks active_task
@@ -804,7 +805,7 @@ export async function claimStagedTaskWithAvailableAgent(
         AND a."manusToken" IS NOT NULL
         AND a."creditsRemaining" IS NOT NULL
           AND a."creditsRemaining"::numeric > 0
-          AND a."creditsUpdatedAt" >= NOW() - INTERVAL '60 seconds'
+          AND a.id = ANY(${eligibleAgentIds}::int[])
         AND NOT EXISTS (
           SELECT 1
           FROM sofia.tasks active_task
