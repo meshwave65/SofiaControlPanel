@@ -85,12 +85,10 @@ export default function TaskDetail() {
     },
   );
   const subtasks = subtasksQuery.data ?? [];
-  const [isStarting, setIsStarting] = useState(false);
   const [isFactorizing, setIsFactorizing] = useState(false);
   const [isConsolidating, setIsConsolidating] = useState(false);
 
   const factorizeTaskMutation = trpc.tasks.factorize.useMutation();
-  const startTaskMutation = trpc.tasks.start.useMutation();
   const consolidateTaskMutation = trpc.tasks.consolidate.useMutation();
   const updateStatusMutation = trpc.tasks.updateStatus.useMutation();
   const arcAssessmentQuery = trpc.arc.getAssessment.useQuery(
@@ -230,7 +228,7 @@ export default function TaskDetail() {
     onSuccess: async () => {
       setSelectedVersionNumber(null);
       await Promise.all([documentsQuery.refetch(), taskQuery.refetch()]);
-      toast.success("TR validado, Blueprint gerado e missão liberada para STAGED.");
+      toast.success("TR validado, FR inicial criado e missão encaminhada ao despacho automático.");
     },
     onError: async (error) => {
       setSelectedVersionNumber(null);
@@ -238,19 +236,6 @@ export default function TaskDetail() {
       toast.error(error.message);
     },
   });
-  const generateBlueprintMutation = trpc.tasks.documents.generateBlueprint.useMutation({
-    onSuccess: async () => {
-      setSelectedVersionNumber(null);
-      await Promise.all([documentsQuery.refetch(), taskQuery.refetch()]);
-      toast.success("Blueprint READY, vinculado à versão vigente do TR. Missão liberada.");
-    },
-    onError: async (error) => {
-      setSelectedVersionNumber(null);
-      await Promise.all([documentsQuery.refetch(), taskQuery.refetch()]);
-      toast.error(error.message);
-    },
-  });
-
   const generateActionPlanMutation = trpc.tasks.documents.generateActionPlan.useMutation({
     onSuccess: async (result) => {
       setSelectedDocumentId(result.documentId);
@@ -335,25 +320,6 @@ export default function TaskDetail() {
       toast.error(error instanceof Error ? error.message : "Não foi possível fatorizar a missão.");
     } finally {
       setIsFactorizing(false);
-    }
-  };
-
-  const handleStart = async () => {
-    setIsStarting(true);
-    try {
-      const result = await startTaskMutation.mutateAsync({ taskId });
-      await Promise.all([taskQuery.refetch(), messagesQuery.refetch(), subtasksQuery.refetch(), consolidatedReportQuery.refetch()]);
-      if (result?.started) {
-        toast.success(result.factorized ? "Missão iniciada e fatorada em subtarefas." : "Missão iniciada.");
-      } else if (result?.waitingForAgent) {
-        toast.info("A missão continua em STAGED, mas não há agente elegível com créditos disponíveis e atualizados. Verifique a conexão e o saldo dos agentes.");
-      } else {
-        toast.info("A missão já não está em STAGED; nenhum reinício foi necessário.");
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível iniciar a missão.");
-    } finally {
-      setIsStarting(false);
     }
   };
 
@@ -499,7 +465,6 @@ export default function TaskDetail() {
   const externalStatusLabel = task.manusStatus
     ? externalStatusLabels[task.manusStatus.toLowerCase()] ?? task.manusStatus.replace(/_/g, " ")
     : task.manusTaskId ? "Estado não informado" : "Não iniciada";
-  const canStartExecution = currentStatusName === "STAGED" && !task.manusTaskId;
   const canReorientTR = ["PAUSED", "STAGED"].includes(currentStatusName ?? "") && !task.manusTaskId && task.parentTaskId == null;
   const canFactorize = task.parentTaskId == null && ["STAGED", "PROGRESS"].includes(currentStatusName ?? "") && blueprintReady;
 
@@ -871,36 +836,19 @@ export default function TaskDetail() {
                           disabled={selectedDocument.latestVersion?.state !== "AWAITING_HUMAN_VALIDATION" || validateTRMutation.isPending}
                         >
                           {validateTRMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Aprovar TR e gerar Blueprint
+                          Aprovar TR e despachar automaticamente
                         </Button>
                       </div>
                     </div>
                   )}
                   {selectedDocument.typeKey === "TR" && selectedVersion === selectedDocument.latestVersion?.version && selectedDocument.latestVersion?.state === "VALIDATED" && !blueprintReady && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
-                      <p className="text-sm text-amber-600">TR validado. A missão continua PAUSED até a SOFIA gerar um Blueprint READY vinculado a esta versão exata do TR.</p>
-                      <Button
-                        variant="outline"
-                        onClick={() => generateBlueprintMutation.mutate({ taskId })}
-                        disabled={generateBlueprintMutation.isPending}
-                      >
-                        {generateBlueprintMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Gerar Blueprint e liberar
-                      </Button>
+                    <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
+                      <p className="text-sm text-amber-600">TR validado. A missão foi encaminhada ao despacho automático: o sistema selecionará o primeiro agente elegível disponível. O agente criará o BP após receber a missão; não é necessária outra aprovação.</p>
                     </div>
                   )}
                   {selectedDocument.typeKey === "TR" && ["VALIDATED", "ACTIVE", "REORIENTED"].includes(selectedDocument.latestVersion?.state ?? "") && blueprintReady && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-green-500/30 p-3">
-                      <p className="text-sm text-green-600">TR validado e Blueprint READY vinculado à versão vigente.</p>
-                      {currentStatusName === "PAUSED" && !task.manusTaskId && (
-                        <Button
-                          onClick={() => generateBlueprintMutation.mutate({ taskId })}
-                          disabled={generateBlueprintMutation.isPending}
-                        >
-                          {generateBlueprintMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Liberar missão para execução
-                        </Button>
-                      )}
+                    <div className="rounded-md border border-green-500/30 p-3">
+                      <p className="text-sm text-green-600">TR validado e BP READY vinculado à versão vigente. O BP foi preparado pelo agente executor após o despacho.</p>
                     </div>
                   )}
                 </div>
@@ -1030,18 +978,7 @@ export default function TaskDetail() {
                   <CardTitle className="text-lg">Ações</CardTitle>
                 </CardHeader>
                 <CardContent className="flex gap-3">
-                  <Button
-                    onClick={handleStart}
-                    disabled={isStarting || !canStartExecution}
-                    className="bg-blue-600 hover:bg-blue-700 text-white"
-                  >
-                    {isStarting ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <Play className="w-4 h-4 mr-2" />
-                    )}
-                    {isStarting ? "Iniciando..." : "Iniciar missão"}
-                  </Button>
+
                   <Button
                     onClick={handleFactorize}
                     disabled={isFactorizing || !canFactorize}
