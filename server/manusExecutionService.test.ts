@@ -7,9 +7,15 @@ const dbMock = vi.hoisted(() => ({
   updateAgentCredits: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
   updateTaskStatus: vi.fn(),
+  getMissionRootTaskId: vi.fn(),
+  getMissionDocumentsForTask: vi.fn(),
+  getMissionDocumentVersionForTask: vi.fn(),
 }));
 
 vi.mock("./db", () => dbMock);
+vi.mock("./githubMissionMirror", () => ({
+  mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "synced", missionKey: "fixture", path: "missions/fixture.md" }),
+}));
 
 import {
   createManusTask,
@@ -27,6 +33,14 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
+    dbMock.getMissionRootTaskId.mockResolvedValue(101);
+    dbMock.getMissionDocumentsForTask.mockResolvedValue([{
+      id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
+      latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null },
+    }]);
+    dbMock.getMissionDocumentVersionForTask.mockResolvedValue({
+      document: { id: 1 }, version: { id: 11, version: 1, state: "VALIDATED", content: "TR fixture" },
+    });
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
       if (name === "DONE") return 3;
       if (name === "PAUSED") return 4;
@@ -59,6 +73,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       agentId: 7,
       title: "Missão fixture",
       description: "Executar somente em ambiente controlado.",
+      createdBy: 5,
     } as any);
 
     expect(result).toEqual({ manusTaskId: "fixture-manus-1", status: "running" });
@@ -224,27 +239,29 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(116, 2);
   });
 
-  it("converte stopped em DONE após polling e reconcilia créditos", async () => {
+  it("não marca DONE apenas porque Manus parou sem concluir e persistir o protocolo", async () => {
     dbMock.getAllTasksGlobal.mockResolvedValue([{
       id: 101,
       agentId: 7,
       manusTaskId: "fixture-manus-1",
       manusStatus: "running",
+      createdBy: 5,
     }]);
     vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: { status: "stopped", credit_usage: 12 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: { status: "stopped", has_running_background_jobs: false, credit_usage: 12 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { total_credits: 88 } }), { status: 200 }));
 
     const result = await syncRunningManusTasks();
 
-    expect(result).toEqual([{ taskId: 101, manusStatus: "stopped", creditsUsed: 12 }]);
+    expect(result).toEqual([{ taskId: 101, manusStatus: "execution_interrupted", creditsUsed: 12 }]);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 88);
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, expect.objectContaining({
-      manusStatus: "stopped",
+      manusStatus: "execution_interrupted",
       creditsUsed: 12,
-      completedAt: expect.any(Date),
+      completedAt: null,
     }));
-    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(101, 3);
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(101, 4);
   });
 
   it("converte stopped sem créditos em waiting_credit/PAUSED, sem concluir a missão", async () => {
@@ -253,9 +270,11 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       agentId: 7,
       manusTaskId: "fixture-manus-2",
       manusStatus: "running",
+      createdBy: 5,
     }]);
     vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: { status: "stopped", credit_usage: 20 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: { status: "stopped", has_running_background_jobs: false, credit_usage: 20 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { total_credits: 0 } }), { status: 200 }));
 
     const result = await syncRunningManusTasks();
@@ -272,7 +291,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   it("não fabrica execução quando a resposta mockada não contém task_id", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: {} }), { status: 200 }));
 
-    await expect(createManusTask({ id: 103, agentId: 7, title: "Sem ID" } as any))
+    await expect(createManusTask({ id: 103, agentId: 7, title: "Sem ID", createdBy: 5 } as any))
       .rejects.toThrow("A API Manus não retornou task_id.");
     expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
   });
