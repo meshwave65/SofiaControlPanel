@@ -40,6 +40,21 @@ export class SofiaOrchestrator {
       const [progressStatusId, stagedStatusId] = await Promise.all([
         db.getTaskStatusIdByName(STATUS_PROGRESS), db.getTaskStatusIdByName(STATUS_STAGED),
       ]);
+      // A ciphertext being present is not proof that the API credential can be
+      // decrypted with the currently configured encryption key. Validate locally
+      // before putting an agent in the dispatch pool; never send a task to an
+      // agent whose credential cannot be recovered.
+      const credentialReadyAgentIds = new Set<number>();
+      await Promise.all((agents as any[]).map(async (agent) => {
+        try {
+          const credentials = await db.getManusCredentialsForAgent(Number(agent.id));
+          if (credentials?.manusToken) credentialReadyAgentIds.add(Number(agent.id));
+        } catch (error) {
+          console.warn(
+            `[AgentPool] Agente ${agent.id} excluído: credencial Manus não pôde ser descriptografada.`,
+          );
+        }
+      }));
       const busyAgentIds = new Set<number>(tasks.filter((task: any) => task.statusId === progressStatusId && task.agentId != null).map((task: any) => Number(task.agentId)));
       const reservedTasks = tasks.filter((task: any) => task.statusId === stagedStatusId && task.agentId != null);
       const reservedAgentIds = new Set<number>(reservedTasks.map((task: any) => Number(task.agentId)));
@@ -56,7 +71,8 @@ export class SofiaOrchestrator {
         const eligible = ownerAgents.filter((agent: any) => {
           const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
           return agent.status === "online" && ["configured", "connected"].includes(agent.connectionStatus)
-            && Boolean(agent.manusToken) && credits !== null && Number.isFinite(credits) && credits > 0
+            && Boolean(agent.manusToken) && credentialReadyAgentIds.has(Number(agent.id))
+            && credits !== null && Number.isFinite(credits) && credits > 0
             && !busyAgentIds.has(Number(agent.id)) && !reservedAgentIds.has(Number(agent.id));
         });
         eligible.sort((left: any, right: any) => {
@@ -74,6 +90,7 @@ export class SofiaOrchestrator {
           const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
           const canHonor = Boolean(agent) && agent.status === "online"
             && ["configured", "connected"].includes(agent.connectionStatus) && Boolean(agent.manusToken)
+            && credentialReadyAgentIds.has(id)
             && credits !== null && Number.isFinite(credits) && credits > 0 && !busyAgentIds.has(id);
           if (canHonor) reservedAgentIdsByTask.set(Number(task.id), id);
         }
