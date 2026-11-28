@@ -77,6 +77,14 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     } as any);
 
     expect(result).toEqual({ manusTaskId: "fixture-manus-1", status: "running" });
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const missionPrompt = requestBody.message.content[0].text as string;
+    expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
+    expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR"]');
+    const initialOrder = ["(1) CHECKPOINT inicial", "(2) HANDOFF inicial", "(3) BP/BLUEPRINT", "(4) FR,", "(5) FOR,"];
+    const positions = initialOrder.map((marker) => missionPrompt.indexOf(marker));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(fetch).toHaveBeenCalledWith(
       "https://api.manus.ai/v2/task.create",
       expect.objectContaining({
@@ -88,6 +96,24 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       manusTaskId: "fixture-manus-1",
       manusStatus: "running",
     });
+  });
+
+  it("classifica como continuidade quando já existe checkpoint, mesmo sem Blueprint", async () => {
+    dbMock.getMissionDocumentsForTask.mockResolvedValueOnce([
+      { id: 1, taskId: 101, documentKey: "TR", typeKey: "TR", latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null } },
+      { id: 2, taskId: 101, documentKey: "CHECKPOINT", typeKey: "CHECKPOINT", latestVersion: { id: 12, version: 1, state: "PUBLISHED", sourceDocumentVersionId: null } },
+    ]);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task_id: "fixture-manus-continuation" }), { status: 200 }));
+
+    await createManusTask({
+      id: 101, agentId: 7, title: "Missão em continuidade", description: "Retomar do checkpoint.", createdBy: 5,
+    } as any);
+
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const missionPrompt = requestBody.message.content[0].text as string;
+    expect(missionPrompt).toContain('"missionKind":"CONTINUIDADE"');
+    expect(missionPrompt).toContain('"checkpointPresent":true');
+    expect(missionPrompt).toContain('"bpPresent":false');
   });
 
   it("só confirma pausa após task.stop e task.detail reportarem stopped sem jobs em background", async () => {
