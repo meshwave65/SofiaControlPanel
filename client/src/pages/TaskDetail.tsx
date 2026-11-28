@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import DashboardLayout from "@/components/DashboardLayout";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { Loader2, ChevronLeft, Zap, FileText, AlertCircle, Download, ShieldCheck, RefreshCw, Info, Play } from "lucide-react";
+import { Loader2, ChevronLeft, Zap, FileText, AlertCircle, Download, ShieldCheck, RefreshCw, Info } from "lucide-react";
 import { toast } from "sonner";
 
 export default function TaskDetail() {
@@ -813,7 +813,7 @@ export default function TaskDetail() {
                     <div className="space-y-3 rounded-md border p-4">
                       <div>
                         <p className="text-sm font-semibold">Revisão do operador</p>
-                        <p className="mt-1 text-xs text-muted-foreground">Edite o entendimento da SOFIA. Salvar cria uma nova versão e mantém a anterior no histórico. Se o TR já foi validado, a reorientação invalida o Blueprint anterior e exige nova validação antes da execução.</p>
+                        <p className="mt-1 text-xs text-muted-foreground">Edite o entendimento da SOFIA. Salvar cria uma nova versão e mantém a anterior no histórico. Se o TR já foi validado, a reorientação invalida os vínculos do FR e do Blueprint anterior; após a nova aprovação, o sistema refaz o despacho automaticamente.</p>
                       </div>
                       <Textarea
                         value={trCorrection}
