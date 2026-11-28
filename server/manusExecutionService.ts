@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import * as db from "./db";
+import { validateMissionBlueprintContent } from "./missionBlueprint";
+import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
 const MANUS_API_BASE = "https://api.manus.ai/v2";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -48,11 +51,76 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
     throw new Error("O agente não possui uma API key Manus configurada.");
   }
 
+  const missionRootId = await db.getMissionRootTaskId(task.id);
+  const missionDocs = missionRootId == null
+    ? []
+    : await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+  const missionContext = await Promise.all(missionDocs.map(async (document: any) => {
+    if (!document.latestVersion) {
+      return {
+        type: document.typeKey,
+        key: document.documentKey,
+        version: null,
+        versionId: null,
+        state: null,
+        sourceDocumentVersionId: null,
+        content: null,
+      };
+    }
+    const stored = await db.getMissionDocumentVersionForTask(
+      missionRootId!,
+      document.id,
+      document.latestVersion.version,
+      task.createdBy,
+      false,
+    );
+    return {
+      type: document.typeKey,
+      key: document.documentKey,
+      version: document.latestVersion.version,
+      versionId: document.latestVersion.id,
+      state: document.latestVersion.state,
+      sourceDocumentVersionId: document.latestVersion.sourceDocumentVersionId ?? null,
+      content: stored?.version?.content?.slice(0, 16000) ?? null,
+    };
+  }));
+  const currentTR = missionContext.find((document: any) => document.type === "TR" && document.key === "TR");
+  const currentBP = missionContext.find((document: any) => document.type === "BLUEPRINT" && document.key === "BLUEPRINT");
+  const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
+  const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
+  const missionInventoryCheck = {
+    missionKind: currentBP ? "CONTINUIDADE" : "NOVA MISSÃO",
+    trValidated: Boolean(currentTR && ["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)),
+    frLinkedToCurrentTR: Boolean(currentFR && currentFR.sourceDocumentVersionId === currentTR?.versionId),
+    bpLinkedToCurrentTR: currentBP ? currentBP.sourceDocumentVersionId === currentTR?.versionId : null,
+    existingORCount: missionContext.filter((document: any) => document.type === "OR").length,
+    forPresent: Boolean(currentFOR),
+    checkpointPresent: missionContext.some((document: any) => document.type === "CHECKPOINT"),
+    handoffCount: missionContext.filter((document: any) => document.type === "HANDOFF").length,
+  };
+
+  const workflowInstructions = [
+    "PROTOCOLO OBRIGATÓRIO DE MISSÃO SOFIA:",
+    "1. Sua primeira ação é conferir o inventário documental recebido, as versões e a vinculação do TR. Registre no checklist se é NOVA MISSÃO ou CONTINUIDADE.",
+    "2. Em uma nova missão, não invente BP, OR ou FOR anteriores. O TR aprovado e o FR draft são a base inicial. Prepare o BP a partir do TR e emita o primeiro CHECKPOINT e HANDOFF antes de iniciar as etapas.",
+    "3. O BP é criado pelo agente executor após a delegação. Se já existir BP mas o vínculo de versão com o TR vigente estiver inconsistente, reprepare e versiona o BP antes de executar qualquer etapa. Depois de alinhado ao TR vigente, não altere BP nem TR durante a execução.",
+    "4. Execute sequencialmente todas as etapas do BP. Antes de cada etapa, revise TR, BP, FR, FOR e o OR da etapa anterior; confirme o objetivo e os critérios de aceite da etapa atual.",
+    "5. Ao concluir cada etapa, produza um OR próprio daquela etapa, atualize o FR com a evolução e os resultados, atualize o FOR com problemas, soluções e aprendizados operacionais, e grave CHECKPOINT e HANDOFF para a próxima etapa.",
+    "6. Continue para a etapa seguinte sem aguardar aprovação adicional. Não encerre a missão enquanto houver etapa pendente.",
+    "7. FR é informativo: objetivo, desenvolvimento, resultados e conclusão da missão. FOR é operacional: consolida os ORs, problemas, soluções e aprendizados. Não misture essas finalidades.",
+    "8. TR e BP não devem ser revisados pelo fluxo de execução. Atualize os demais artefatos pertinentes.",
+    "9. Após cada etapa, emita um bloco SOFIA_MISSION_UPDATE com JSON válido, sem cercas Markdown, contendo os documentos criados/atualizados. No bloco final, inclua execution_complete=true, plan_step_ids e completed_step_ids somente quando todas as etapas estiverem concluídas; nesse bloco final, FR e FOR devem estar em state PUBLISHED.",
+    "10. Cada documento deve conter type (BLUEPRINT, FR, OR, FOR, CHECKPOINT ou HANDOFF), documentKey estável, title, state e content. Use OR-<stepId> e HANDOFF-<stepId> como documentKeys de cada etapa; CHECKPOINT, FR e FOR usam chaves estáveis. Para o BP inicial, use documentKey BLUEPRINT e state READY. Nunca inclua TR ou ORIGINAL_REQUEST na lista de atualizações.",
+    "Formato exato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"BLUEPRINT\",\"documentKey\":\"BLUEPRINT\",\"title\":\"BP — ...\",\"state\":\"READY\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
+  ].join("\n");
+
   const prompt = [
     `Missão Sofia #${task.id}: ${task.title}`,
-    task.description ? `\nInstruções:\n${task.description}` : "",
-    continuationContext ? `\nCheckpoint da execução anterior:\n${continuationContext}\nContinue desse ponto sem repetir o trabalho já concluído.` : "",
-    "\nAo concluir, produza um relatório objetivo com resultado, evidências, limitações e próximos passos.",
+    task.description ? `\nSolicitação e escopo:\n${task.description}` : "",
+    "\nINVENTÁRIO DOCUMENTAL VIGENTE (fonte para conferência de versões):\n" + JSON.stringify(missionContext),
+    "\n" + workflowInstructions,
+    continuationContext ? `\nCheckpoint e histórico da execução anterior:\n${continuationContext}\nContinue do ponto registrado, sem repetir trabalho concluído.` : "",
+    "\nAo concluir, deixe os artefatos atualizados e apresente uma síntese objetiva com resultado, evidências, limitações e próximos passos.",
   ].join("\n");
 
   const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
@@ -206,6 +274,207 @@ function assistantText(message: ManusMessageEvent) {
     .trim();
 }
 
+type MissionAgentUpdateResult = {
+  updatedDocuments: number;
+  missionContentComplete: boolean;
+  githubSyncComplete: boolean;
+};
+
+const AGENT_WRITABLE_DOCUMENT_TYPES = new Set(["BLUEPRINT", "FR", "OR", "FOR", "CHECKPOINT", "HANDOFF"]);
+const DOCUMENT_STATES = new Set(["DRAFT", "READY", "ACTIVE", "PUBLISHED"]);
+
+async function persistMissionAgentUpdates(task: NonNullable<LocalTask>): Promise<MissionAgentUpdateResult> {
+  if (!task.agentId) return { updatedDocuments: 0, missionContentComplete: false, githubSyncComplete: false };
+  const messages = await listManusMessages(task);
+  const missionRootId = await db.getMissionRootTaskId(task.id);
+  if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
+
+  let documents = await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+  const trDocument = documents.find((document: any) => document.typeKey === "TR" && document.documentKey === "TR");
+  if (!trDocument?.latestVersion) throw new Error("TR vigente não encontrado para vincular os artefatos do agente.");
+  const trVersion = await db.getMissionDocumentVersionForTask(
+    missionRootId,
+    trDocument.id,
+    trDocument.latestVersion.version,
+    task.createdBy,
+    false,
+  );
+  if (!trVersion) throw new Error("Conteúdo da versão vigente do TR não está disponível.");
+
+  let updatedDocuments = 0;
+  let completionCandidate: any = null;
+  const orderedMessages = [...messages].reverse();
+
+  for (const message of orderedMessages) {
+    if (message.type !== "assistant_message") continue;
+    const messageText = assistantText(message);
+    if (!messageText) continue;
+    const blocks = [...messageText.matchAll(/<SOFIA_MISSION_UPDATE>([\s\S]*?)<\/SOFIA_MISSION_UPDATE>/g)];
+    for (const block of blocks) {
+      let payload: any;
+      try {
+        payload = JSON.parse(block[1]);
+      } catch (error) {
+        console.warn(`[Manus] Bloco SOFIA_MISSION_UPDATE inválido na missão ${task.id}; ignorado.`);
+        continue;
+      }
+      if (typeof payload.execution_complete === "boolean") completionCandidate = payload;
+      if (!Array.isArray(payload.documents)) continue;
+
+      for (const item of payload.documents) {
+        const typeKey = typeof item?.type === "string" ? item.type.toUpperCase() : "";
+        const documentKey = typeof item?.documentKey === "string" ? item.documentKey.trim() : "";
+        const title = typeof item?.title === "string" && item.title.trim()
+          ? item.title.trim().slice(0, 255)
+          : `${typeKey} — ${task.title}`;
+        let content = typeof item?.content === "string" ? item.content.trim() : "";
+        if (typeKey === "BLUEPRINT") {
+          try {
+            content = validateMissionBlueprintContent(content);
+          } catch (error) {
+            console.warn(`[Manus] BP inválido para a missão ${task.id}; não será persistido:`, error instanceof Error ? error.message : error);
+            continue;
+          }
+        }
+        if (!AGENT_WRITABLE_DOCUMENT_TYPES.has(typeKey) || !documentKey || !content || documentKey.length > 128) continue;
+        if (typeKey === "OR" && !documentKey.startsWith("OR-")) continue;
+        if (typeKey === "BLUEPRINT" && documentKey !== "BLUEPRINT") continue;
+        if (typeKey === "FR" && documentKey !== "FR") continue;
+        if (typeKey === "FOR" && documentKey !== "FOR") continue;
+        if (typeKey === "CHECKPOINT" && documentKey !== "CHECKPOINT") continue;
+        if (content.length > 100_000) continue;
+
+        const existing = documents.find((document: any) => document.documentKey === documentKey);
+        // BP is immutable during step execution; it may be re-prepared only when its TR link/state is stale.
+        if (typeKey === "BLUEPRINT" && existing
+          && existing.latestVersion?.sourceDocumentVersionId === trVersion.version.id
+          && ["READY", "ACTIVE"].includes(existing.latestVersion?.state)) continue;
+        const requestedState = String(item.state || "").toUpperCase();
+        const state = typeKey === "BLUEPRINT" || typeKey === "OR" || typeKey === "CHECKPOINT" || typeKey === "HANDOFF"
+          ? (typeKey === "BLUEPRINT" ? "READY" : "PUBLISHED")
+          : DOCUMENT_STATES.has(requestedState) ? requestedState : "DRAFT";
+        const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
+        if (existing?.latestVersion) {
+          const latest = await db.getMissionDocumentVersionForTask(
+            missionRootId,
+            existing.id,
+            existing.latestVersion.version,
+            task.createdBy,
+            false,
+          );
+          const previousHash = latest?.version?.contentHash
+            || (latest?.version?.content
+              ? createHash("sha256").update(latest.version.content, "utf8").digest("hex")
+              : null);
+          if (previousHash === contentHash) continue;
+        }
+
+        const versionInput = {
+          content,
+          state,
+          authorType: "AGENT" as const,
+          authorAgentId: task.agentId,
+          sourceDocumentVersionId: typeKey === "BLUEPRINT" || typeKey === "FR" ? trVersion.version.id : null,
+          provenance: {
+            origin: "MANUS_AGENT",
+            taskId: task.id,
+            manusTaskId: task.manusTaskId,
+            sourceTRVersion: trDocument.latestVersion.version,
+            stepId: payload.current_step_id ?? null,
+            messageId: message.id ?? null,
+          },
+          changeSummary: typeof item.changeSummary === "string" && item.changeSummary.trim()
+            ? item.changeSummary.trim()
+            : `Atualização de ${typeKey} pelo agente executor`,
+          contentHash,
+          publishedAt: ["READY", "ACTIVE", "PUBLISHED"].includes(state) ? new Date() : null,
+        };
+
+        if (existing) {
+          const createdVersion = await db.createMissionDocumentRevision({
+            taskId: missionRootId,
+            documentId: existing.id,
+            ownerId: task.createdBy,
+            canViewAll: false,
+            version: versionInput,
+          });
+          existing.latestVersion = {
+            id: createdVersion.id,
+            version: createdVersion.version,
+            state: createdVersion.state,
+            authorType: createdVersion.authorType,
+            createdAt: createdVersion.createdAt,
+            publishedAt: createdVersion.publishedAt,
+            sourceDocumentVersionId: createdVersion.sourceDocumentVersionId,
+            changeSummary: createdVersion.changeSummary,
+          };
+        } else {
+          const created = await db.createMissionDocumentWithVersion({
+            taskId: missionRootId,
+            ownerId: task.createdBy,
+            canViewAll: false,
+            typeKey,
+            documentKey,
+            title,
+            version: versionInput,
+          });
+          documents.push({
+            id: created.document.id,
+            taskId: missionRootId,
+            documentKey,
+            title,
+            typeKey,
+            latestVersion: {
+              id: created.version.id,
+              version: created.version.version,
+              state: created.version.state,
+              authorType: created.version.authorType,
+              createdAt: created.version.createdAt,
+              publishedAt: created.version.publishedAt,
+              sourceDocumentVersionId: created.version.sourceDocumentVersionId,
+              changeSummary: created.version.changeSummary,
+            },
+          });
+        }
+        updatedDocuments += 1;
+      }
+    }
+  }
+
+  const mirror = await mirrorMissionToGitHub(task.id);
+  const githubSyncComplete = mirror.status === "synced";
+  if (!githubSyncComplete) {
+    console.warn(`[Manus] Espelhamento GitHub pendente para a missão ${task.id}:`, mirror.error ?? mirror.status);
+  }
+
+  if (!completionCandidate || completionCandidate.execution_complete !== true) {
+    return { updatedDocuments, missionContentComplete: false, githubSyncComplete };
+  }
+
+  const planStepIds = Array.isArray(completionCandidate.plan_step_ids)
+    ? completionCandidate.plan_step_ids.map((value: unknown) => String(value))
+    : [];
+  const completedStepIds = Array.isArray(completionCandidate.completed_step_ids)
+    ? completionCandidate.completed_step_ids.map((value: unknown) => String(value))
+    : [];
+  const documentKeys = new Set(documents.map((document: any) => document.documentKey));
+  const allStepsComplete = planStepIds.length > 0
+    && planStepIds.every((stepId: string) => completedStepIds.includes(stepId)
+      && documentKeys.has(`OR-${stepId}`)
+      && documentKeys.has(`HANDOFF-${stepId}`));
+  const latestByKey = new Map(documents.map((document: any) => [document.documentKey, document]));
+  const requiredArtifactsExist = ["BLUEPRINT", "FR", "FOR", "CHECKPOINT"].every((key) => documentKeys.has(key))
+    && ["READY", "ACTIVE"].includes(latestByKey.get("BLUEPRINT")?.latestVersion?.state)
+    && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FR")?.latestVersion?.state)
+    && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FOR")?.latestVersion?.state);
+  const missionContentComplete = allStepsComplete && requiredArtifactsExist;
+  return {
+    updatedDocuments,
+    missionContentComplete,
+    githubSyncComplete,
+  };
+}
+
 function assistantSignature(message: ManusMessageEvent, text: string) {
   return message.id ? `id:${message.id}` : `content:${text}`;
 }
@@ -314,6 +583,15 @@ export async function syncAllAgentCredits() {
   return results;
 }
 
+async function updateTaskStatusAndMirror(taskId: number, statusId: number) {
+  await db.updateTaskStatus(taskId, statusId);
+  try {
+    await mirrorMissionToGitHub(taskId);
+  } catch (error) {
+    console.warn(`[Manus] Não foi possível espelhar a mudança de status da missão ${taskId} no GitHub:`, error instanceof Error ? error.message : error);
+  }
+}
+
 async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (!task.agentId || !task.manusTaskId) return null;
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
@@ -336,7 +614,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         manusStatus: "running",
         completedAt: null,
       });
-      await db.updateTaskStatus(task.id, progressStatusId);
+      await updateTaskStatusAndMirror(task.id, progressStatusId);
       return { taskId: task.id, manusStatus: "running", creditsUsed: externalTask.credit_usage ?? null };
     }
     if (normalizedStatus === "error") {
@@ -345,7 +623,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         manusStatus: "error",
         completedAt: new Date(),
       });
-      await db.updateTaskStatus(task.id, failStatusId);
+      await updateTaskStatusAndMirror(task.id, failStatusId);
       return { taskId: task.id, manusStatus: "error", creditsUsed: externalTask.credit_usage ?? null };
     }
     await db.updateTaskExecution(task.id, {
@@ -366,7 +644,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
         completedAt: null,
       });
-      await db.updateTaskStatus(task.id, pausedStatusId);
+      await updateTaskStatusAndMirror(task.id, pausedStatusId);
       return { taskId: task.id, manusStatus: "stopped", creditsUsed: externalTask.credit_usage ?? null };
     }
     if (normalizedStatus === "error") {
@@ -375,7 +653,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         manusStatus: "error",
         completedAt: new Date(),
       });
-      await db.updateTaskStatus(task.id, failStatusId);
+      await updateTaskStatusAndMirror(task.id, failStatusId);
       return { taskId: task.id, manusStatus: "error", creditsUsed: externalTask.credit_usage ?? null };
     }
     await db.updateTaskExecution(task.id, {
@@ -386,15 +664,81 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     return { taskId: task.id, manusStatus: "manual_pause_pending", creditsUsed: externalTask.credit_usage ?? null };
   }
 
-  let isDone = normalizedStatus === "stopped";
-  const isFailed = normalizedStatus === "error";
+  let agentUpdate: MissionAgentUpdateResult = {
+    updatedDocuments: 0,
+    missionContentComplete: false,
+    githubSyncComplete: false,
+  };
+  try {
+    agentUpdate = await persistMissionAgentUpdates(task);
+    if (agentUpdate.updatedDocuments > 0) {
+      console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
+    }
+  } catch (error) {
+    console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.message : error);
+  }
+
+  let isDone = false;
+  let isFailed = false;
   let waitingForCredits = false;
-  if (isDone) {
-    try {
-      const credits = await syncAgentCredits(task.agentId);
-      waitingForCredits = credits <= 0;
-      isDone = !waitingForCredits;
-    } catch { /* retry on the next heartbeat */ }
+  if (normalizedStatus === "stopped" || normalizedStatus === "error") {
+    // Terminal externo sozinho não prova conclusão; também pode indicar esgotamento de créditos.
+    if (externalTask.has_running_background_jobs !== false) return null;
+
+    if (agentUpdate.missionContentComplete && agentUpdate.githubSyncComplete) {
+      isDone = true;
+    } else if (agentUpdate.missionContentComplete) {
+      await db.updateTaskExecution(task.id, {
+        manusStatus: "github_sync_pending",
+        creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+        completedAt: null,
+      });
+      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+      return { taskId: task.id, manusStatus: "github_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
+    } else {
+      let knownCredits: number | null = null;
+      try {
+        knownCredits = await syncAgentCredits(task.agentId);
+      } catch (error) {
+        const currentAgent = await db.getAgentById(task.agentId).catch(() => null);
+        knownCredits = currentAgent?.creditsRemaining == null ? null : Number(currentAgent.creditsRemaining);
+        console.warn(`[Manus] Consulta de créditos indisponível para a missão ${task.id}; usando apenas o último saldo conhecido.`, error instanceof Error ? error.message : error);
+      }
+
+      if (knownCredits === null || !Number.isFinite(knownCredits)) {
+        await db.updateTaskExecution(task.id, {
+          manusStatus: "completion_check_pending",
+          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+          completedAt: null,
+        });
+        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        return { taskId: task.id, manusStatus: "completion_check_pending", creditsUsed: externalTask.credit_usage ?? null };
+      }
+
+      if (knownCredits <= 0) {
+        waitingForCredits = true;
+      } else if (normalizedStatus === "error") {
+        isFailed = true;
+      } else if (!agentUpdate.githubSyncComplete) {
+        await db.updateTaskExecution(task.id, {
+          manusStatus: "github_sync_pending",
+          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+          completedAt: null,
+        });
+        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        return { taskId: task.id, manusStatus: "github_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
+      } else {
+        // A Manus parou, mas o agente não confirmou que todas as etapas do BP terminaram.
+        // Preserva o estado e não classifica a missão como DONE.
+        await db.updateTaskExecution(task.id, {
+          manusStatus: "execution_interrupted",
+          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+          completedAt: null,
+        });
+        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        return { taskId: task.id, manusStatus: "execution_interrupted", creditsUsed: externalTask.credit_usage ?? null };
+      }
+    }
   }
   const doneStatusId = isDone ? await db.getTaskStatusIdByName("DONE") : null;
   const pausedStatusId = waitingForCredits ? await db.getTaskStatusIdByName("PAUSED") : null;
@@ -406,17 +750,12 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     completedAt: isDone || isFailed ? new Date() : waitingForCredits ? null : undefined,
   });
   if (doneStatusId || failStatusId || pausedStatusId) {
-    await db.updateTaskStatus(task.id, doneStatusId || failStatusId || pausedStatusId!);
+    await updateTaskStatusAndMirror(task.id, doneStatusId || failStatusId || pausedStatusId!);
   }
 
   return { taskId: task.id, manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus, creditsUsed: externalTask.credit_usage ?? null };
 }
 
-/**
- * Recupera o relatório final de execuções Manus já concluídas que ainda não
- * tiveram sua resposta persistida no Messenger do SCP. A operação é idempotente:
- * uma tarefa com mensagem do tipo Report não é importada novamente.
- */
 export async function syncCompletedManusTaskReports(limit = 20) {
   const doneStatusId = await db.getTaskStatusIdByName("DONE");
   const reportType = await db.getOrCreateMessageType("Report");
@@ -467,7 +806,13 @@ export async function syncCompletedManusTaskReports(limit = 20) {
 }
 
 export async function syncRunningManusTasks() {
-  const tasks = (await db.getAllTasksGlobal()).filter((task) => task.manusTaskId && task.manusStatus !== "stopped" && task.manusStatus !== "error");
+  const tasks = (await db.getAllTasksGlobal()).filter((task) =>
+    task.manusTaskId
+    && task.manusStatus !== "stopped"
+    && task.manusStatus !== "error"
+    && task.manusStatus !== "waiting_credit"
+    && task.manusStatus !== "execution_interrupted"
+  );
   const results = [];
 
   for (const task of tasks) {
