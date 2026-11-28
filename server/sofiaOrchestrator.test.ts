@@ -144,6 +144,7 @@ describe("SofiaOrchestrator.startTask", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
+    dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
     dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
@@ -218,6 +219,23 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
     expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a staged mission with validated TR even when no Blueprint exists", async () => {
+    dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
+    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
+    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-tr-only", status: "running" });
+
+    const result = await SofiaOrchestrator.startTask(30);
+
+    expect(dbMock.hasValidatedMissionTR).toHaveBeenCalledWith(30);
+    expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
+    expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      started: true,
+      executionStarted: true,
+      externalTaskIds: ["manus-tr-only"],
+    });
   });
 
   it("atomically claims a staged task and creates one Manus execution", async () => {
