@@ -880,8 +880,8 @@ export async function claimStagedTaskWithAvailableAgent(
             AND active_status.name IN ('PROGRESS', 'STAGED')
         )
       ORDER BY a."creditsRemaining"::numeric DESC, a."creditsUpdatedAt" ASC NULLS FIRST, a.id
-      FOR UPDATE OF a SKIP LOCKED
       LIMIT 1
+      FOR UPDATE OF a SKIP LOCKED
     `) as any;
     if (!candidate) return null;
 
