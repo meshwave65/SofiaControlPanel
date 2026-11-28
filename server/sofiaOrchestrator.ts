@@ -1,7 +1,7 @@
 import * as db from "./db";
 import { Task } from "../drizzle/schema";
 import { createManusTask, getManusCheckpoint, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
-import { mirrorTaskToGitHub } from "./githubMissionMirror";
+import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
 /**
  * Sofia Orchestrator v1.0
@@ -26,21 +26,11 @@ let agentPoolRefreshPromise: Promise<void> | null = null;
 
 async function syncTaskMirror(taskId: number) {
   try {
-    const task = await db.getTaskById(taskId);
-    if (!task) return;
-    const mirror = await mirrorTaskToGitHub(task);
-    await db.updateTaskGitHubSync(taskId, {
-      missionKey: mirror.missionKey,
-      githubPath: mirror.path,
-      githubSha: mirror.sha,
-      githubSyncStatus: mirror.status,
-      githubSyncError: mirror.error ?? null,
-    });
+    await mirrorMissionToGitHub(taskId);
   } catch (error) {
-    console.error(`[Orchestrator] GitHub mirror failed for task ${taskId}:`, error);
+    console.error(`[Orchestrator] GitHub mission mirror failed for task ${taskId}:`, error);
   }
 }
-
 
 export class SofiaOrchestrator {
   static async refreshAgentEligibilityPool() {
