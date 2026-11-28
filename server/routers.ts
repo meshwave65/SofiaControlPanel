@@ -55,7 +55,7 @@ async function createMissionFromGeneralMessage(input: {
 
   const documentTypes = await db.getMissionDocumentTypes();
   const activeTypeKeys = new Set(documentTypes.map((documentType) => documentType.typeKey));
-  const missingRequiredTypes = ["ORIGINAL_REQUEST", "TR", "BLUEPRINT"].filter((typeKey) => !activeTypeKeys.has(typeKey));
+  const missingRequiredTypes = ["ORIGINAL_REQUEST", "TR", "BLUEPRINT", "FR", "CHECKPOINT", "HANDOFF"].filter((typeKey) => !activeTypeKeys.has(typeKey));
   if (missingRequiredTypes.length > 0) {
     throw new Error("Tipos documentais obrigatórios inativos ou ausentes: " + missingRequiredTypes.join(", "));
   }
@@ -1496,8 +1496,8 @@ export const appRouter = router({
         if (requestedStatus === "PROGRESS" && currentStatus !== "PROGRESS") {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A transição para PROGRESS é exclusiva dos fluxos internos de claim atômico e retomada; a procedure genérica não pode promovê-la." });
         }
-        if (requestedStatus === "STAGED" && !(await db.hasExecutionReadyMissionDocuments(input.id))) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A missão não pode entrar em STAGED sem TR validado e Blueprint READY vinculado à versão vigente." });
+        if (requestedStatus === "STAGED" && !(await db.hasValidatedMissionTR(input.id))) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A missão não pode entrar em STAGED sem TR vigente validado; o FR inicial é criado automaticamente antes da delegação." });
         }
         if (
           requestedStatus === "PAUSED"
