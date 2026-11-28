@@ -7,6 +7,7 @@ const dbMock = vi.hoisted(() => ({
   getTaskStatusIdByName: vi.fn(),
   getTaskStatusNameById: vi.fn(),
   hasExecutionReadyMissionDocuments: vi.fn(),
+  hasValidatedMissionTR: vi.fn(),
   inspectTaskDispatchAuthorization: vi.fn(),
   getTasksByParentId: vi.fn(),
   updateTaskStatus: vi.fn(),
@@ -61,6 +62,7 @@ describe("SofiaOrchestrator.processTask", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
+    dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
     dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
@@ -75,7 +77,7 @@ describe("SofiaOrchestrator.processTask", () => {
     dbMock.createActivityLog.mockResolvedValue(undefined);
   });
 
-  it("moves a staged complex mission to progress after creating subtasks", async () => {
+  it("moves a staged mission to progress without requiring a pre-existing Blueprint or factorizing it", async () => {
     const stagedTask = {
       id: 10,
       title: "Análise operacional completa",
@@ -88,24 +90,21 @@ describe("SofiaOrchestrator.processTask", () => {
     const startedTask = { ...stagedTask, statusId: 2 };
     dbMock.getTaskById
       .mockResolvedValueOnce(stagedTask)
-      // Factorization mirrors three child tasks, then the parent; the final read
-      // returns the updated parent task. Keep subsequent reads deterministic.
+      // The task enters execution before the receiving agent prepares a Blueprint.
       .mockResolvedValue(startedTask);
-    dbMock.createTask
-      .mockResolvedValueOnce([{ id: 11 }])
-      .mockResolvedValueOnce([{ id: 12 }])
-      .mockResolvedValueOnce([{ id: 13 }]);
 
     const result = await SofiaOrchestrator.processTask(10);
 
     expect(result).toEqual({
       task: startedTask,
       started: true,
-      factorized: true,
-      subtaskIds: [11, 12, 13],
+      factorized: false,
+      subtaskIds: [],
     });
+    expect(dbMock.hasValidatedMissionTR).toHaveBeenCalledWith(10);
+    expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(10, 2);
-    expect(dbMock.createTask).toHaveBeenCalledTimes(3);
+    expect(dbMock.createTask).not.toHaveBeenCalled();
   });
 
   it("does not restart a mission that is already in progress", async () => {
