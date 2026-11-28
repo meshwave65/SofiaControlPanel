@@ -52,7 +52,7 @@ export class SofiaOrchestrator {
       }
       const refreshedAt = Date.now();
       agentEligibilityPools.clear();
-      for (const [ownerId, ownerAgents] of byOwner) {
+      for (const [ownerId, ownerAgents] of Array.from(byOwner.entries())) {
         const eligible = ownerAgents.filter((agent: any) => {
           const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
           return agent.status === "online" && ["configured", "connected"].includes(agent.connectionStatus)
@@ -99,7 +99,9 @@ export class SofiaOrchestrator {
 
   static markAgentUnavailable(agentId: number | null | undefined) {
     if (agentId == null) return;
-    for (const pool of agentEligibilityPools.values()) pool.eligibleAgentIds = pool.eligibleAgentIds.filter((id) => id !== Number(agentId));
+    agentEligibilityPools.forEach((pool) => {
+      pool.eligibleAgentIds = pool.eligibleAgentIds.filter((id: number) => id !== Number(agentId));
+    });
   }
   static async resumeCreditBlockedTasks() {
     const waiting = (await db.getAllTasksGlobal()).filter((task) => task.manusStatus === "waiting_credit" && task.agentId);
