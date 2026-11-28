@@ -840,7 +840,7 @@ export async function claimStagedTaskWithAvailableAgent(
           AND a."manusToken" IS NOT NULL
           AND a."creditsRemaining" IS NOT NULL
           AND a."creditsRemaining"::numeric > 0
-          AND a.id = ANY(${eligibleAgentIds}::int[])
+          AND a.id IN (${sql.join(eligibleAgentIds.map((id) => sql`${id}`), sql`, `)})
           AND NOT EXISTS (
             SELECT 1
             FROM sofia.tasks active_task
