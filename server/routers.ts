@@ -1261,7 +1261,7 @@ export const appRouter = router({
           "", "## Resultados alcançados",
           "A apurar e registrar durante a execução, com foco no resultado em relação ao objetivo da missão.",
           "", "## Conclusão", "Pendente de encerramento da missão.",
-        ].join("\\n");
+        ].join("\n");
         const fr = docs.find((document) => document.typeKey === "FR" && document.documentKey === "FR");
         if (fr?.latestVersion?.sourceDocumentVersionId !== validated.id) {
           const frVersion = {
