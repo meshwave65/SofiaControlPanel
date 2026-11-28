@@ -42,8 +42,8 @@ export class SofiaOrchestrator {
         console.warn(`[Orchestrator] Retomada bloqueada para tarefa ${task.id}: ${dispatchAuthorization.reason ?? "unidade ACTION_PLAN sem autorização vigente"}.`);
         continue;
       }
-      if (!(await db.hasExecutionReadyMissionDocuments(task.id))) {
-        console.warn(`[Orchestrator] Retomada bloqueada para missão ${task.id}: TR/Blueprint não estão elegíveis.`);
+      if (!(await db.hasValidatedMissionTR(task.id))) {
+        console.warn(`[Orchestrator] Retomada bloqueada para missão ${task.id}: TR validado não está elegível.`);
         continue;
       }
       const agents = await db.getAllAgentsGlobal();
@@ -219,17 +219,12 @@ export class SofiaOrchestrator {
     if (task.statusId !== stagedStatusId) {
       return { task, started: false, factorized: false, subtaskIds: [] };
     }
-    if (!(await db.hasExecutionReadyMissionDocuments(taskId))) {
-      throw new Error("Execução bloqueada: a missão exige TR validado e Blueprint READY vinculado à versão vigente.");
+    if (!(await db.hasValidatedMissionTR(taskId))) {
+      throw new Error("Execução bloqueada: a missão exige TR validado.");
     }
 
-    const existingSubtasks = await db.getTasksByParentId(taskId);
-    let subtaskIds: number[] = [];
-    const factorized = this.shouldFactorize(task) && (existingSubtasks.length === 0 || this.hasFactorizationSubtasks(task, existingSubtasks));
-
-    if (factorized) {
-      subtaskIds = await this.factorizeTask(task);
-    }
+    const subtaskIds: number[] = [];
+    const factorized = false;
 
     await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName(STATUS_PROGRESS));
     await syncTaskMirror(taskId);
@@ -269,8 +264,8 @@ export class SofiaOrchestrator {
       && (!dispatchKey || dispatchKey !== dispatchAuthorization.idempotencyKey)) {
       throw new Error("Dispatch bloqueado: tarefas vinculadas a ACTION_PLAN só podem ser iniciadas pelo callback interno com a chave de idempotência persistida da unidade aprovada.");
     }
-    if (!(await db.hasExecutionReadyMissionDocuments(taskId))) {
-      throw new Error("Execução bloqueada: a missão exige TR validado e Blueprint READY. Subtarefas herdam os documentos da missão principal.");
+    if (!(await db.hasValidatedMissionTR(taskId))) {
+      throw new Error("Execução bloqueada: a missão exige TR validado. O Blueprint será elaborado pelo agente após o recebimento.");
     }
     const progressStatusId = await db.getTaskStatusIdByName(STATUS_PROGRESS);
 
@@ -332,22 +327,10 @@ export class SofiaOrchestrator {
     }
 
     const existingSubtasks = await db.getTasksByParentId(taskId);
-    const factorized = this.shouldFactorize(claimedTask) && (existingSubtasks.length === 0 || this.hasFactorizationSubtasks(claimedTask, existingSubtasks));
 
     try {
-      if (factorized) {
-        // Each new STAGED subtask is dispatched by the database trigger after insert.
-        const subtaskIds = await this.factorizeTask(claimedTask);
-        return {
-          task: claimedTask,
-          started: true,
-          factorized: true,
-          subtaskIds,
-          executionStarted: subtaskIds.length > 0,
-          externalTaskIds: [],
-        };
-      }
-
+      // New missions are dispatched to an agent before any automatic factorization.
+      // The agent prepares the Blueprint after receiving the validated TR.
       if (existingSubtasks.length > 0) {
         // Backward compatibility: dispatch subtasks created before automatic dispatch
         // was installed. Newly created subtasks are dispatched by their INSERT trigger.
