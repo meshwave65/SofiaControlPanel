@@ -159,6 +159,12 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getAgentsByOwnerId.mockResolvedValue([{ id: 6, hasCredential: true, status: "online", creditsUpdatedAt: new Date() }]);
+    dbMock.getAllAgentsGlobal.mockResolvedValue([{
+      id: 6, ownerId: 5, status: "online", connectionStatus: "connected",
+      manusToken: "encrypted-token", creditsRemaining: 300,
+      creditsUpdatedAt: new Date(Date.now() - 60 * 60 * 1000),
+    }]);
+    dbMock.getAllTasksGlobal.mockResolvedValue([stagedTask]);
     manusMock.syncAgentCredits.mockResolvedValue(100);
   });
 
@@ -238,6 +244,17 @@ describe("SofiaOrchestrator.startTask", () => {
     });
   });
 
+  it("keeps an agent eligible when its last successful credit snapshot is older than 60 seconds", async () => {
+    dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
+    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
+    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-stale-credit-snapshot", status: "running" });
+
+    await SofiaOrchestrator.startTask(30);
+
+    expect(dbMock.claimStagedTaskWithAvailableAgent).toHaveBeenCalledWith(30, 1, 2, [6]);
+    expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
+  });
+
   it("atomically claims a staged task and creates one Manus execution", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
     dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
@@ -245,7 +262,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     const result = await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.claimStagedTaskWithAvailableAgent).toHaveBeenCalledWith(30, 1, 2);
+    expect(dbMock.claimStagedTaskWithAvailableAgent).toHaveBeenCalledWith(30, 1, 2, [6]);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       started: true,
