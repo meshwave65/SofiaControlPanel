@@ -289,7 +289,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>): Promise
   const missionRootId = await db.getMissionRootTaskId(task.id);
   if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
 
-  let documents = await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+  let documents: any[] = await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
   const trDocument = documents.find((document: any) => document.typeKey === "TR" && document.documentKey === "TR");
   if (!trDocument?.latestVersion) throw new Error("TR vigente não encontrado para vincular os artefatos do agente.");
   const trVersion = await db.getMissionDocumentVersionForTask(
