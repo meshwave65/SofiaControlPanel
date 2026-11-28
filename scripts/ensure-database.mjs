@@ -68,6 +68,14 @@ try {
     sql.unsafe(dispatchMigration),
   );
 
+  const missionDispatchGateMigration = await readFile(
+    new URL("../drizzle/0016_dispatch_after_validated_tr.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Require validated TR before dispatch; defer Blueprint to the receiving agent", () =>
+    sql.unsafe(missionDispatchGateMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",
