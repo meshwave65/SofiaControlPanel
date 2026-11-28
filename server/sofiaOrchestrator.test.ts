@@ -141,7 +141,7 @@ describe("SofiaOrchestrator.startTask", () => {
   };
   const claimedTask = { ...stagedTask, statusId: 2 };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
@@ -166,6 +166,7 @@ describe("SofiaOrchestrator.startTask", () => {
     }]);
     dbMock.getAllTasksGlobal.mockResolvedValue([stagedTask]);
     manusMock.syncAgentCredits.mockResolvedValue(100);
+    await SofiaOrchestrator.refreshAgentEligibilityPool();
   });
 
   it("blocks an approved ACTION_PLAN task when no persisted unit authorization exists", async () => {
