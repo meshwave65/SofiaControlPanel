@@ -7,7 +7,11 @@ VALUES
   ('FR', 'FR — Final Report', 'Relatório informativo do objetivo, desenvolvimento, conclusão e resultados da missão; elaborado pelo agente executor.', 'report', 'operator', 25, false, 'markdown', true),
   ('CHECKPOINT', 'Checkpoint', 'Estado persistido da execução, trabalho concluído, ponto atual e contexto necessário à continuidade.', 'execution', 'executor', 50, false, 'markdown', true),
   ('HANDOFF', 'Handoff', 'Passagem estruturada de contexto, estado, pendências e próxima ação entre agentes ou etapas.', 'execution', 'executor', 60, false, 'markdown', true)
-ON CONFLICT ("typeKey") DO NOTHING;
+ON CONFLICT ("typeKey") DO UPDATE
+SET "label" = EXCLUDED."label",
+    "description" = EXCLUDED."description",
+    "audience" = EXCLUDED."audience",
+    "isActive" = true;
 
 CREATE OR REPLACE FUNCTION sofia.enforce_execution_documents_before_staged()
 RETURNS trigger
