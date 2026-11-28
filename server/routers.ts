@@ -12,7 +12,6 @@ import { resumeManusTask, sendManusMessageAndWait, stopManusTask, syncAgentCredi
 import { mirrorMissionToGitHub, mirrorTaskToGitHub } from "./githubMissionMirror";
 import { invokeLLM } from "./_core/llm";
 import { buildSofiaConversation, buildSofiaGeneralConversation, extractTextContent, normalizeOperatorMessage, OPERATOR_MESSAGE_MAX_LENGTH, SOFIA_MESSAGE_TOOLS, SOFIA_GENERAL_MESSAGE_TOOLS } from "./messageService";
-import { validateMissionBlueprintContent } from "./missionBlueprint";
 import { validateActionPlan, ActionPlanSchema } from "./actionPlan";
 import { evaluateExecutionGate } from "./executionGovernance";
 import { refreshActionUnitDependencyEvidence } from "./actionUnitGateEvidence";
@@ -225,95 +224,6 @@ async function generateFinalMissionFOR(input: {
   const generated = extractTextContent(response.choices?.[0]?.message?.content);
   if (!generated.trim()) throw new Error("A SOFIA não retornou conteúdo para o FOR.");
   return generated.trim();
-}
-
-async function generateInitialMissionBlueprint(title: string, trVersion: number, trContent: string): Promise<string> {
-  const response = await invokeLLM({
-    messages: [
-      { role: "system", content: [
-        "Você é SOFIA e deve transformar o TR validado em um Blueprint operacional.",
-        "O Blueprint é prescritivo e destinado aos executores; não reescreva o TR como narrativa.",
-        "Não amplie objetivo, escopo, entregáveis, permissões, orçamento, recursos ou prazos além do que está explícito no TR.",
-        "Não invente credenciais, ferramentas autorizadas, agentes, custos, limites ou dependências.",
-        "Quando faltar informação necessária, marque como BLOQUEIO/PENDÊNCIA e não presuma autorização.",
-        "Inclua exatamente estes títulos de seção: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes.",
-        "Cada unidade de trabalho deve ter resultado esperado, pré-condições, entradas, passos, dependências, critério de aceite e evidência.",
-        "Se o TR não permite decomposição segura, explique os bloqueios e não invente tarefas.",
-        "Na seção Bloqueios e gates pendentes, escreva em uma linha isolada, sem bullet nem negrito, exatamente 'BLOQUEIOS NÃO RESOLVIDOS: NENHUM' somente se não houver bloqueio de escopo; caso contrário, enumere cada bloqueio explicitamente.",
-        "READY significa somente que a estrutura do plano foi gerada e vinculada; não dispensa verificações de risco, orçamento, credenciais ou elegibilidade do executor."
-      ].join("\n") },
-      { role: "user", content: "Missão: " + title + "\nVersão do TR de origem: " + trVersion + "\n\nTR validado:\n" + trContent }
-    ],
-    maxTokens: 7000,
-  });
-  const content = extractTextContent(response.choices?.[0]?.message?.content);
-  return validateMissionBlueprintContent(content);
-}
-
-async function persistMissionBlueprint(input: {
-  taskId: number;
-  ownerId: number;
-  canViewAll: boolean;
-  title: string;
-  trVersionId: number;
-  trVersionNumber: number;
-  trContent: string;
-}) {
-  const documents = await db.getMissionDocumentsForTask(input.taskId, input.ownerId, input.canViewAll);
-  const existing = documents.find((document) => document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT");
-  if (
-    existing?.latestVersion
-    && ["READY", "ACTIVE"].includes(existing.latestVersion.state)
-    && existing.latestVersion.sourceDocumentVersionId === input.trVersionId
-  ) {
-    return existing.latestVersion;
-  }
-
-  const generatedContent = await generateInitialMissionBlueprint(input.title, input.trVersionNumber, input.trContent);
-  const content = [
-    "# Blueprint — " + input.title,
-    "",
-    "**Versão exata do TR de origem:** v" + input.trVersionNumber,
-    "**Registro da versão TR:** #" + input.trVersionId,
-    "**Estado documental:** READY — estrutura gerada e vinculada; gates adicionais permanecem aplicáveis.",
-    "",
-    generatedContent,
-  ].join("\n");
-  const version = {
-    content,
-    state: "READY",
-    authorType: "SOFIA" as const,
-    sourceDocumentVersionId: input.trVersionId,
-    provenance: {
-      origin: "HUMAN",
-      source: "validated_TR",
-      sourceTRVersionId: input.trVersionId,
-      sourceTRVersionNumber: input.trVersionNumber,
-    },
-    changeSummary: "Blueprint gerado pela SOFIA a partir do TR validado v" + input.trVersionNumber,
-    publishedAt: new Date(),
-  };
-
-  if (existing) {
-    return db.createMissionDocumentRevision({
-      taskId: input.taskId,
-      documentId: existing.id,
-      ownerId: input.ownerId,
-      canViewAll: input.canViewAll,
-      version,
-    });
-  }
-
-  const created = await db.createMissionDocumentWithVersion({
-    taskId: input.taskId,
-    ownerId: input.ownerId,
-    canViewAll: input.canViewAll,
-    typeKey: "BLUEPRINT",
-    documentKey: "BLUEPRINT",
-    title: "Blueprint — " + input.title,
-    version,
-  });
-  return created.version;
 }
 
 export const appRouter = router({
@@ -1298,33 +1208,7 @@ export const appRouter = router({
           githubSyncStatus: githubMirror.status,
         };
       }),
-      generateBlueprint: protectedProcedure.input(z.object({ taskId: z.number().int().positive() })).mutation(async ({ input, ctx }) => {
-        const task = await db.getTaskById(input.taskId);
-        if (!task || task.createdBy !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "Somente o operador que criou a missão pode liberar seu plano de trabalho." });
-        const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
-        const stagedStatusId = await db.getTaskStatusIdByName("STAGED");
-        if (![pausedStatusId, stagedStatusId].includes(task.statusId) || task.manusTaskId) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A geração/retenção do Blueprint exige missão PAUSED ou STAGED ainda sem execução externa." });
-        }
-        if (task.parentTaskId != null) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O Blueprint pertence à missão principal." });
-        const docs = await db.getMissionDocumentsForTask(input.taskId, ctx.user.id, false);
-        const tr = docs.find((document) => document.typeKey === "TR" && document.documentKey === "TR");
-        if (!tr?.latestVersion || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(tr.latestVersion.state)) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O TR precisa estar validado antes da geração do Blueprint." });
-        }
-        const current = await db.getMissionDocumentVersionForTask(input.taskId, tr.id, tr.latestVersion.version, ctx.user.id, false);
-        if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Conteúdo do TR validado não encontrado." });
-        const blueprint = await persistMissionBlueprint({
-          taskId: input.taskId, ownerId: ctx.user.id, canViewAll: false,
-          title: task.title, trVersionId: current.version.id, trVersionNumber: current.version.version,
-          trContent: current.version.content,
-        });
-        if (!(await db.hasExecutionReadyMissionDocuments(input.taskId))) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Blueprint não está READY ou não referencia a versão vigente do TR." });
-        }
-        await db.updateTaskStatus(input.taskId, stagedStatusId);
-        return { blueprintVersion: blueprint.version, statusId: stagedStatusId };
-      }),
+
     }),
 
     list: protectedProcedure.query(async ({ ctx }) => {
