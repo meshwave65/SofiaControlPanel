@@ -101,8 +101,9 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
 
   const workflowInstructions = [
     "PROTOCOLO OBRIGATÓRIO DE MISSÃO SOFIA:",
-    "1. Sua primeira ação é conferir o inventário documental recebido, as versões e a vinculação do TR. Registre no checklist se é NOVA MISSÃO ou CONTINUIDADE.",
-    "2. Em uma nova missão, não invente BP, OR ou FOR anteriores. O TR aprovado e o FR draft são a base inicial. Prepare o BP a partir do TR e emita o primeiro CHECKPOINT e HANDOFF antes de iniciar as etapas.",
+    "0. A aprovação do TR vigente é a autorização humana suficiente para o despacho. A missão já foi delegada a você para execução: nunca a mantenha PAUSED/STAGED aguardando Blueprint, nunca solicite ao operador 'Gerar Blueprint e liberar' e nunca diga que o BP READY é pré-requisito para iniciar. O BP é um artefato produzido por você depois de receber a missão, não uma condição de despacho.",
+    "1. Sua primeira ação é conferir o inventário documental recebido, as versões e a vinculação do TR. Confirme que a versão vigente do TR está VALIDATED/ACTIVE/REORIENTED e registre no checklist se é NOVA MISSÃO ou CONTINUIDADE. Se o TR não estiver validado, reporte a inconsistência documental; não invente autorização.",
+    "2. Em uma nova missão, não invente BP, OR ou FOR anteriores. O TR aprovado e o FR draft são a base inicial. Prepare você mesmo o BP a partir do TR, persista-o como READY vinculado à versão exata do TR, e emita o primeiro CHECKPOINT e HANDOFF antes de iniciar as etapas. A criação do BP não exige aprovação adicional do operador.",
     "3. O BP é criado pelo agente executor após a delegação. Se já existir BP mas o vínculo de versão com o TR vigente estiver inconsistente, reprepare e versiona o BP antes de executar qualquer etapa. Depois de alinhado ao TR vigente, não altere BP nem TR durante a execução.",
     "4. Execute sequencialmente todas as etapas do BP. Antes de cada etapa, revise TR, BP, FR, FOR e o OR da etapa anterior; confirme o objetivo e os critérios de aceite da etapa atual.",
     "5. Ao concluir cada etapa, produza um OR próprio daquela etapa, atualize o FR com a evolução e os resultados, atualize o FOR com problemas, soluções e aprendizados operacionais, e grave CHECKPOINT e HANDOFF para a próxima etapa.",

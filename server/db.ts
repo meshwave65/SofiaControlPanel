@@ -1976,44 +1976,14 @@ export async function hasValidatedMissionTR(taskId: number): Promise<boolean> {
 
 
 /**
- * A task may execute only when its root mission has a validated current TR
- * and a READY/ACTIVE Blueprint derived from that exact TR version.
+ * Dispatch and execution eligibility depend on the current validated TR only.
+ * The executing agent is responsible for reading that TR and preparing the
+ * Blueprint and other mission artifacts after receiving the mission.
+ * A Blueprint is an execution deliverable, never a dispatch prerequisite.
  */
 export async function hasExecutionReadyMissionDocuments(taskId: number): Promise<boolean> {
-  const database = await getDb();
-  if (!database) throw new Error("Database not available");
-  const missionId = await resolveMissionRootTaskId(database, taskId);
-  if (missionId == null) return false;
-
-  const [tr] = await database
-    .select({ id: missionDocumentVersions.id, state: missionDocumentVersions.state })
-    .from(missionDocumentVersions)
-    .innerJoin(missionDocuments, eq(missionDocumentVersions.documentId, missionDocuments.id))
-    .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
-    .where(and(eq(missionDocuments.taskId, missionId), eq(missionDocuments.documentKey, "TR"), eq(missionDocumentTypes.typeKey, "TR")))
-    .orderBy(desc(missionDocumentVersions.version))
-    .limit(1);
-  if (!tr || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(tr.state)) return false;
-
-  const [blueprint] = await database
-    .select({
-      state: missionDocumentVersions.state,
-      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
-    })
-    .from(missionDocumentVersions)
-    .innerJoin(missionDocuments, eq(missionDocumentVersions.documentId, missionDocuments.id))
-    .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
-    .where(and(eq(missionDocuments.taskId, missionId), eq(missionDocuments.documentKey, "BLUEPRINT"), eq(missionDocumentTypes.typeKey, "BLUEPRINT")))
-    .orderBy(desc(missionDocumentVersions.version))
-    .limit(1);
-
-  return Boolean(
-    blueprint
-    && ["READY", "ACTIVE"].includes(blueprint.state)
-    && blueprint.sourceDocumentVersionId === tr.id
-  );
+  return hasValidatedMissionTR(taskId);
 }
-
 
 /**
  * Checks whether a task belongs to an approved ACTION_PLAN and, if so,
