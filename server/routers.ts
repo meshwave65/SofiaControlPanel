@@ -1236,36 +1236,54 @@ export const appRouter = router({
         if (task.parentTaskId != null) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O TR pertence à missão principal; tarefas-filhas não podem alterá-lo." });
         const docs = await db.getMissionDocumentsForTask(input.taskId, ctx.user.id, false);
         const tr = docs.find((document) => document.typeKey === "TR" && document.documentKey === "TR");
-        if (!tr?.latestVersion || tr.latestVersion.state !== "AWAITING_HUMAN_VALIDATION") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Não existe uma versão do TR aguardando validação." });
+        if (!tr?.latestVersion || !["AWAITING_HUMAN_VALIDATION", "VALIDATED"].includes(tr.latestVersion.state)) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Não existe uma versão do TR aguardando validação." });
+        }
         const current = await db.getMissionDocumentVersionForTask(input.taskId, tr.id, tr.latestVersion.version, ctx.user.id, false);
         if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Conteúdo do TR não encontrado." });
-        const validated = await db.createMissionDocumentRevision({
-          taskId: input.taskId, documentId: tr.id, ownerId: ctx.user.id, canViewAll: false,
-          version: {
-            content: current.version.content, state: "VALIDATED", authorType: "HUMAN", authorUserId: ctx.user.id,
-            provenance: { origin: "HUMAN", action: "explicit_tr_validation", validatedVersion: tr.latestVersion.version },
-            changeSummary: "Validação explícita pelo operador da versão " + tr.latestVersion.version,
-            publishedAt: new Date(),
-          },
-        });
-        try {
-          await persistMissionBlueprint({
-            taskId: input.taskId, ownerId: ctx.user.id, canViewAll: false,
-            title: task.title, trVersionId: validated.id, trVersionNumber: validated.version,
-            trContent: current.version.content,
+        const validated = tr.latestVersion.state === "VALIDATED"
+          ? current.version
+          : await db.createMissionDocumentRevision({
+            taskId: input.taskId, documentId: tr.id, ownerId: ctx.user.id, canViewAll: false,
+            version: {
+              content: current.version.content, state: "VALIDATED", authorType: "HUMAN", authorUserId: ctx.user.id,
+              provenance: { origin: "HUMAN", action: "explicit_tr_validation", validatedVersion: tr.latestVersion.version },
+              changeSummary: "Validação explícita pelo operador da versão " + tr.latestVersion.version,
+              publishedAt: new Date(),
+            },
           });
-        } catch (error) {
-          throw new TRPCError({
-            code: "PRECONDITION_FAILED",
-            message: "TR validado, mas o Blueprint não foi gerado. A missão permanece PAUSED; tente gerar o Blueprint novamente. " + (error instanceof Error ? error.message : ""),
-            cause: error,
-          });
+        const frContent = [
+          "# FR — Final Report", "", "## Objetivo da missão",
+          `Missão: ${task.title}`,
+          "Objetivo e critérios de resultado conforme o TR aprovado, versão " + validated.version + ".",
+          "", "## Desenvolvimento e evolução",
+          "Relatório iniciado após a aprovação do TR. O agente executor atualizará esta seção conforme a missão evoluir.",
+          "", "## Resultados alcançados",
+          "A apurar e registrar durante a execução, com foco no resultado em relação ao objetivo da missão.",
+          "", "## Conclusão", "Pendente de encerramento da missão.",
+        ].join("\\n");
+        const fr = docs.find((document) => document.typeKey === "FR" && document.documentKey === "FR");
+        if (fr?.latestVersion?.sourceDocumentVersionId !== validated.id) {
+          const frVersion = {
+            content: frContent, state: "DRAFT", authorType: "SOFIA" as const,
+            sourceDocumentVersionId: validated.id,
+            provenance: { origin: "TR_APPROVAL", sourceTRVersion: validated.version },
+            changeSummary: fr ? "FR atualizado para refletir a nova versão aprovada do TR" : "FR inicial criado após a aprovação do TR",
+          };
+          if (fr) {
+            await db.createMissionDocumentRevision({ taskId: input.taskId, documentId: fr.id, ownerId: ctx.user.id, canViewAll: false, version: frVersion });
+          } else {
+            await db.createMissionDocumentWithVersion({
+              taskId: input.taskId, ownerId: ctx.user.id, canViewAll: false,
+              typeKey: "FR", documentKey: "FR", title: "FR — " + task.title, version: frVersion,
+            });
+          }
         }
-        if (!(await db.hasExecutionReadyMissionDocuments(input.taskId))) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O Blueprint não passou pela verificação de vínculo com a versão vigente do TR." });
+        if (!(await db.hasValidatedMissionTR(input.taskId))) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A versão vigente do TR não está validada." });
         }
         await db.updateTaskStatus(input.taskId, stagedStatusId);
-        return { validatedVersion: validated.version, statusId: stagedStatusId };
+        return { validatedVersion: validated.version, frCreatedOrUpdated: true, statusId: stagedStatusId };
       }),
       generateBlueprint: protectedProcedure.input(z.object({ taskId: z.number().int().positive() })).mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
