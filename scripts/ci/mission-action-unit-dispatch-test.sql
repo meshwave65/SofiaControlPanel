@@ -20,6 +20,7 @@ DECLARE
   blueprint_document_id integer;
   action_plan_document_id integer;
   tr_version_id integer;
+  fr_document_id integer;
   blueprint_version_id integer;
   action_plan_version_id integer;
   action_plan_content text := '{"schemaVersion":1,"objective":"fixture","expectedOutcome":"fixture","tasks":[{"id":"T01","title":"Unidade autorizada"}],"globalRisks":[],"reversibility":"fixture","approvalRequired":true,"approvalReason":"fixture"}';
@@ -37,6 +38,12 @@ BEGIN
   INSERT INTO sofia."missionDocumentVersions" ("documentId", version, state, content, "authorType")
   VALUES (tr_document_id, 1, 'VALIDATED', 'TR fixture', 'HUMAN')
   RETURNING id INTO tr_version_id;
+
+  INSERT INTO sofia."missionDocuments" ("taskId", "documentTypeId", "documentKey", title)
+  VALUES (root_id, (SELECT id FROM sofia."missionDocumentTypes" WHERE "typeKey" = 'FR'), 'FR', 'Initial FR')
+  RETURNING id INTO fr_document_id;
+  INSERT INTO sofia."missionDocumentVersions" ("documentId", version, state, content, "authorType", "sourceDocumentVersionId")
+  VALUES (fr_document_id, 1, 'DRAFT', 'FR fixture', 'SOFIA', tr_version_id);
 
   INSERT INTO sofia."missionDocuments" ("taskId", "documentTypeId", "documentKey", title)
   VALUES (root_id, (SELECT id FROM sofia."missionDocumentTypes" WHERE "typeKey" = 'BLUEPRINT'), 'BLUEPRINT', 'Blueprint')
