@@ -1162,45 +1162,17 @@ export const appRouter = router({
               publishedAt: new Date(),
             },
           });
-        const frContent = [
-          "# FR — Final Report", "", "## Objetivo da missão",
-          `Missão: ${task.title}`,
-          "Objetivo e critérios de resultado conforme o TR aprovado, versão " + validated.version + ".",
-          "", "## Desenvolvimento e evolução",
-          "Relatório iniciado após a aprovação do TR. O agente executor atualizará esta seção conforme a missão evoluir.",
-          "", "## Resultados alcançados",
-          "A apurar e registrar durante a execução, com foco no resultado em relação ao objetivo da missão.",
-          "", "## Conclusão", "Pendente de encerramento da missão.",
-        ].join("\n");
-        const fr = docs.find((document) => document.typeKey === "FR" && document.documentKey === "FR");
-        if (fr?.latestVersion?.sourceDocumentVersionId !== validated.id) {
-          const frVersion = {
-            content: frContent, state: "DRAFT", authorType: "SOFIA" as const,
-            sourceDocumentVersionId: validated.id,
-            provenance: { origin: "TR_APPROVAL", sourceTRVersion: validated.version },
-            changeSummary: fr ? "FR atualizado para refletir a nova versão aprovada do TR" : "FR inicial criado após a aprovação do TR",
-          };
-          if (fr) {
-            await db.createMissionDocumentRevision({ taskId: input.taskId, documentId: fr.id, ownerId: ctx.user.id, canViewAll: false, version: frVersion });
-          } else {
-            await db.createMissionDocumentWithVersion({
-              taskId: input.taskId, ownerId: ctx.user.id, canViewAll: false,
-              typeKey: "FR", documentKey: "FR", title: "FR — " + task.title, version: frVersion,
-            });
-          }
-        }
         if (!(await db.hasValidatedMissionTR(input.taskId))) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A versão vigente do TR não está validada." });
         }
-        // TR approval is the sole human authorization gate. Once the FR is
-        // linked to the exact validated TR version, mark the mission for automatic
-        // dispatch; the heartbeat retries it until an eligible agent is available.
+        // TR approval is the sole human authorization gate. The receiving agent
+        // creates CHECKPOINT, HANDOFF, BP, FR and FOR after dispatch; the system
+        // only queues the approved mission for an eligible agent.
         await db.updateTaskStatus(input.taskId, stagedStatusId);
         await db.updateTaskExecution(input.taskId, { manusStatus: "dispatch_pending" });
         const githubMirror = await mirrorMissionToGitHub(input.taskId);
         return {
           validatedVersion: validated.version,
-          frCreatedOrUpdated: true,
           statusId: stagedStatusId,
           manusStatus: "dispatch_pending",
           dispatchQueued: true,
