@@ -722,7 +722,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
         JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
         WHERE active_task."agentId" = a.id
           AND active_task.id <> ${taskId}
-          AND active_status.name = 'PROGRESS'
+          AND active_status.name IN ('PROGRESS', 'STAGED')
       ) AS "hasNoProgressTask"
     FROM sofia.agents a
     WHERE a."ownerId" = ${task.createdBy}
@@ -744,7 +744,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
     if (!agent.connectionEligible) reasons.push("connection_not_configured_or_connected");
     if (!agent.hasCredential) reasons.push("credential_missing");
     if (!agent.hasPositiveCredits) reasons.push("credits_not_positive");
-    if (!agent.hasNoProgressTask) reasons.push("agent_has_progress_task");
+    if (!agent.hasNoProgressTask) reasons.push("agent_has_active_or_reserved_task");
 
     const eligible = taskIsStaged
       && assignmentMode !== "PINNED_WITHOUT_AGENT"
@@ -847,7 +847,7 @@ export async function claimStagedTaskWithAvailableAgent(
             JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
             WHERE active_task."agentId" = a.id
               AND active_task.id <> ${taskId}
-              AND active_status.name = 'PROGRESS'
+              AND active_status.name IN ('PROGRESS', 'STAGED')
           )
         FOR UPDATE OF a
       `) as any;
@@ -877,7 +877,7 @@ export async function claimStagedTaskWithAvailableAgent(
           JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
           WHERE active_task."agentId" = a.id
             AND active_task.id <> ${taskId}
-            AND active_status.name = 'PROGRESS'
+            AND active_status.name IN ('PROGRESS', 'STAGED')
         )
       ORDER BY a."creditsRemaining"::numeric DESC, a."creditsUpdatedAt" ASC NULLS FIRST, a.id
       FOR UPDATE OF a SKIP LOCKED
