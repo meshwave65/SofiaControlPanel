@@ -1,0 +1,50 @@
+name: SCP HTTP smoke test
+
+on:
+  push:
+    branches:
+      - test/http-smoke-render
+
+permissions:
+  contents: read
+
+jobs:
+  http-smoke:
+    name: Public HTTP reachability
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe production endpoints
+        shell: bash
+        run: |
+          set -u
+          failed=0
+
+          probe() {
+            local url="$1"
+            local label="$2"
+            local body
+            local result
+            local code
+            local content_type
+            local elapsed
+
+            body="$(mktemp)"
+            if result="$(curl --silent --show-error --location --retry 2 --retry-delay 3 --connect-timeout 10 --max-time 40 --output "$body" --write-out '%{http_code}|%{content_type}|%{time_total}' "$url")"; then
+              IFS='|' read -r code content_type elapsed <<< "$result"
+              echo "$label: HTTP $code; content-type=$content_type; elapsed=${elapsed}s; bytes=$(wc -c < "$body")"
+              if [[ "$code" != "200" || ! -s "$body" ]]; then
+                echo "::error::$label returned an unexpected HTTP response"
+                failed=1
+              fi
+            else
+              echo "::error::$label could not be reached: $url"
+              failed=1
+            fi
+            rm -f "$body"
+          }
+
+          probe "https://sofia-cp.meshwave.com.br/" "SCP primary domain"
+          probe "https://sofiacontrolpanel-web.onrender.com/" "Render fallback domain"
+
+          exit "$failed"
