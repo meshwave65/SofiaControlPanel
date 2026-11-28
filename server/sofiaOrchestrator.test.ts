@@ -28,6 +28,9 @@ const manusMock = vi.hoisted(() => ({
 }));
 
 vi.mock("./db", () => dbMock);
+vi.mock("./githubMissionMirror", () => ({
+  mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "not_configured", missionKey: "fixture", path: "missions/fixture.md" }),
+}));
 vi.mock("./manusExecutionService", () => manusMock);
 
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
