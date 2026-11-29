@@ -33,7 +33,7 @@ BEGIN
      SET "statusId" = (SELECT id FROM sofia."taskStatuses" WHERE name = 'STAGED')
    WHERE id = mission_with_tr_id;
 
-  IF (SELECT "manusStatus" FROM sofia.tasks WHERE id = mission_with_tr_id) <> 'dispatch_pending' THEN
+  IF (SELECT "manusStatus" FROM sofia.tasks WHERE id = mission_with_tr_id) IS DISTINCT FROM 'dispatch_pending' THEN
     RAISE EXCEPTION 'TEST FAILURE: validated TR without FR/Blueprint did not reach dispatch_pending';
   END IF;
 
