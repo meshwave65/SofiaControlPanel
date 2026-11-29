@@ -117,6 +117,21 @@ function safeArtifactId(value: string) {
   return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "unknown";
 }
 
+async function verifyTaskArtifactStorage(
+  storage: ReturnType<typeof getStorage>,
+  path: string,
+  expectedHash: string,
+) {
+  const { data, error } = await storage.download(path);
+  if (error || !data) {
+    throw new Error("Não foi possível reler o artefato após o upload no Supabase Storage: " + (error?.message || "objeto ausente"));
+  }
+  const actualHash = createHash("sha256").update(Buffer.from(await data.arrayBuffer())).digest("hex");
+  if (actualHash !== expectedHash) {
+    throw new Error("SHA-256 do artefato relido do Supabase Storage não corresponde ao conteúdo original.");
+  }
+}
+
 /** Stores a Manus output in the private task directory. The path is always server-derived. */
 export async function uploadTaskArtifact(input: TaskArtifactUploadInput) {
   if (input.data.byteLength > TASK_ARTIFACT_MAX_BYTES) {
@@ -137,6 +152,7 @@ export async function uploadTaskArtifact(input: TaskArtifactUploadInput) {
     throw new Error("Não foi possível verificar a existência do artefato: " + existing.error.message);
   }
   if ((existing.data || []).some((item) => item.name === objectName)) {
+    await verifyTaskArtifactStorage(storage, path, contentHash);
     return { path, filename, sizeBytes: input.data.byteLength, contentHash, alreadyExists: true };
   }
 
@@ -160,11 +176,13 @@ export async function uploadTaskArtifact(input: TaskArtifactUploadInput) {
   if (error) {
     const retryCheck = await storage.list(prefix, { search: objectName, limit: 5 });
     if (!retryCheck.error && (retryCheck.data || []).some((item) => item.name === objectName)) {
+      await verifyTaskArtifactStorage(storage, path, contentHash);
       return { path, filename, sizeBytes: input.data.byteLength, contentHash, alreadyExists: true };
     }
     throw new Error("Não foi possível persistir o artefato no Supabase Storage: " + error.message);
   }
 
+  await verifyTaskArtifactStorage(storage, path, contentHash);
   return { path, filename, sizeBytes: input.data.byteLength, contentHash, alreadyExists: false };
 }
 
