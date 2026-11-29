@@ -480,6 +480,17 @@ function assistantText(message: ManusMessageEvent) {
  * Copia a conversa visível da tarefa Manus para o Message Manager do SCP.
  * IDs externos garantem idempotência; timestamp mantém a ordem apresentada pela Manus.
  */
+/** Sincronização sob demanda da conversa, usada quando o operador abre o Message Manager. */
+export async function syncManusConversationForTask(task: NonNullable<LocalTask>) {
+  if (!task.agentId || !task.manusTaskId) {
+    return { persisted: 0, skipped: 0, received: 0 };
+  }
+  const events = await listManusMessages(task, { limit: 200, allPages: true });
+  const result = await persistManusConversationMessages(task, events);
+  await db.updateTaskExecution(task.id, {});
+  return result;
+}
+
 export async function persistManusConversationMessages(
   task: NonNullable<LocalTask>,
   events: ManusMessageEvent[],
