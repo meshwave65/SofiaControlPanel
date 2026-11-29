@@ -484,6 +484,7 @@ export async function persistManusConversationMessages(
   task: NonNullable<LocalTask>,
   events: ManusMessageEvent[],
 ) {
+  if (events.length === 0) return { persisted: 0, skipped: 0, received: 0 };
   if (!task.createdBy || !task.manusTaskId) {
     throw new Error("Tarefa Manus sem proprietário ou identificador externo.");
   }
