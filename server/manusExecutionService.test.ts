@@ -14,8 +14,10 @@ const dbMock = vi.hoisted(() => ({
 }));
 
 vi.mock("./db", () => dbMock);
+const githubMirrorMock = vi.hoisted(() => ({ mirrorTaskArtifactToGitHub: vi.fn() }));
 vi.mock("./githubMissionMirror", () => ({
   mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "synced", missionKey: "fixture", path: "missions/fixture.md" }),
+  mirrorTaskArtifactToGitHub: githubMirrorMock.mirrorTaskArtifactToGitHub,
 }));
 const storageMock = vi.hoisted(() => ({ uploadTaskArtifact: vi.fn() }));
 vi.mock("./controlPanelStorage", () => storageMock);
@@ -42,6 +44,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       contentHash: "fixture-hash",
       alreadyExists: false,
     });
+    githubMirrorMock.mirrorTaskArtifactToGitHub.mockResolvedValue({ status: "synced", path: "missions/fixture/artifacts/fixture__infografico.png" });
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
@@ -89,6 +92,12 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }]);
 
     expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
+    expect(githubMirrorMock.mirrorTaskArtifactToGitHub).toHaveBeenCalledWith(
+      63,
+      "users/7360/tasks/63/artifacts/fixture__infografico.png",
+      expect.any(Buffer),
+      "fixture-hash",
+    );
     expect(storageMock.uploadTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
       ownerId: 7360,
       taskId: 63,
