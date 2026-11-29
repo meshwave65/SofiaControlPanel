@@ -522,7 +522,7 @@ export async function persistManusConversationMessages(
         : (assistantContent || [])
           .filter((part) => part.type === "text" && typeof part.text === "string")
           .map((part) => part.text)
-          .join("\\n");
+          .join("\n");
       isAssistant = true;
       typeId = assistantTypeId;
     } else if (event.type === "error_message") {
