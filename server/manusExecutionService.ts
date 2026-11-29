@@ -758,31 +758,14 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
 
   const normalizedStatus = externalTask.status.toLowerCase();
 
-  if (task.manusStatus === "manual_resume_pending") {
-    if (normalizedStatus === "running") {
-      const progressStatusId = await db.getTaskStatusIdByName("PROGRESS");
-      await db.updateTaskExecution(task.id, {
-        manusStatus: "running",
-        completedAt: null,
-      });
-      await updateTaskStatusAndMirror(task.id, progressStatusId);
-      return { taskId: task.id, manusStatus: "running", creditsUsed: externalTask.credit_usage ?? null };
-    }
-    if (normalizedStatus === "error") {
-      const failStatusId = await db.getTaskStatusIdByName("FAIL");
-      await db.updateTaskExecution(task.id, {
-        manusStatus: "error",
-        completedAt: new Date(),
-      });
-      await updateTaskStatusAndMirror(task.id, failStatusId);
-      return { taskId: task.id, manusStatus: "error", creditsUsed: externalTask.credit_usage ?? null };
-    }
+  if (task.manusStatus === "manual_resume_pending" && normalizedStatus === "running") {
+    const progressStatusId = await db.getTaskStatusIdByName("PROGRESS");
     await db.updateTaskExecution(task.id, {
-      manusStatus: "manual_resume_pending",
-      creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+      manusStatus: "running",
       completedAt: null,
     });
-    return { taskId: task.id, manusStatus: "manual_resume_pending", creditsUsed: externalTask.credit_usage ?? null };
+    await updateTaskStatusAndMirror(task.id, progressStatusId);
+    // Continue through message capture: resumption may have produced files before this poll.
   }
 
   // Recupera anexos durante a execução; na parada terminal percorre todas as páginas.
@@ -802,7 +785,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         allPages: normalizedStatus === "stopped" || normalizedStatus === "error",
       });
       messagesAvailable = true;
-      const artifactSyncEnabled = ["running", "manual_pause_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
+      const artifactSyncEnabled = ["running", "manual_pause_pending", "manual_resume_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
       if (artifactSyncEnabled) {
         const artifactResult = await persistManusTaskAttachments(task, messages);
         artifactSyncComplete = artifactResult.complete;
