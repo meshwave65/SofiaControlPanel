@@ -317,6 +317,55 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("captura anexos antes de classificar como FAIL uma retomada que terminou em erro", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{
+      id: 117,
+      agentId: 7,
+      manusTaskId: "fixture-manus-resume-error",
+      manusStatus: "manual_resume_pending",
+      createdBy: 5,
+      ownerUserId: null,
+    }]);
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        task: { status: "error", has_running_background_jobs: false, credit_usage: 4 },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        messages: [{
+          id: "resume-error-message",
+          type: "assistant_message",
+          assistant_message: {
+            content: "Arquivo gerado antes da falha.",
+            attachments: [{
+              filename: "resultado.txt",
+              content_type: "text/plain",
+              url: "https://private.manuscdn.com/files/resume-error",
+              file_uid: "resume-error-file",
+              version_uid: "v1",
+            }],
+          },
+        }],
+        has_more: false,
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(Buffer.from("resultado"), {
+        status: 200,
+        headers: { "content-length": "9", "content-type": "text/plain" },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { total_credits: 0 } }), { status: 200 }));
+
+    const result = await syncRunningManusTasks();
+
+    expect(storageMock.uploadTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 117,
+      filename: "resultado.txt",
+      sourceFileUid: "resume-error-file",
+    }));
+    expect(result).toEqual([expect.objectContaining({ taskId: 117, manusStatus: "waiting_credit" })]);
+    expect(dbMock.updateTaskExecution).not.toHaveBeenCalledWith(117, expect.objectContaining({ manusStatus: "error" }));
+  });
+
   it("reconcilia manual_resume_pending para PROGRESS quando a Manus confirma running", async () => {
     dbMock.getAllTasksGlobal.mockResolvedValue([{
       id: 116,
