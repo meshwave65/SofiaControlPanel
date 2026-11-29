@@ -511,7 +511,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     const messageIdentity = String(message.id || createHash("sha256").update(messageText, "utf8").digest("hex"))
       .replace(/[^A-Za-z0-9_-]/g, "_")
       .slice(0, 48);
-    const rawChunks = messageText.match(/[\\s\\S]{1,80000}/g) ?? [];
+    const rawChunks = messageText.match(/[\s\S]{1,80000}/g) ?? [];
     for (let part = 0; part < rawChunks.length; part += 1) {
       const documentKey = `OR-MANUS-${messageIdentity}${rawChunks.length > 1 ? `-${String(part + 1).padStart(3, "0")}` : ""}`;
       const content = rawChunks[part];
