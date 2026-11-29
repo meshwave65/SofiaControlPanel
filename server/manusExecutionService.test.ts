@@ -24,7 +24,14 @@ vi.mock("./githubMissionMirror", () => ({
   mirrorMissionToGitHub: githubMirrorMock.mirrorMissionToGitHub,
   mirrorTaskArtifactToGitHub: githubMirrorMock.mirrorTaskArtifactToGitHub,
 }));
-const storageMock = vi.hoisted(() => ({ uploadTaskArtifact: vi.fn() }));
+const storageMock = vi.hoisted(() => ({
+  uploadTaskArtifact: vi.fn(),
+  buildTaskArtifactStorageReference: vi.fn((input: any) => ({
+    path: `users/${input.ownerId}/tasks/${input.taskId}/artifacts/manus_${input.sourceFileUid || "unknown"}_${input.sourceVersionUid || "unknown"}__${input.filename}`,
+    filename: input.filename,
+    contentHash: "fixture-hash",
+  })),
+}));
 vi.mock("./controlPanelStorage", () => storageMock);
 
 import {
