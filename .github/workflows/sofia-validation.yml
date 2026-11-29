@@ -39,7 +39,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0018 and dispatch boundary
+    name: PostgreSQL migrations 0010–0020 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -103,6 +103,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0018_agent_owned_mission_protocol.sql
+      - name: Apply migration 0019 to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0019_manus_conversation_messages.sql
+      - name: Apply migration 0020 to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0020_manus_message_unique_index.sql
+      - name: Verify Manus conversation message identity
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/manus-conversation-message-test.sql
       - name: Verify TR-only dispatch without FR or Blueprint
         env:
           PGPASSWORD: postgres
