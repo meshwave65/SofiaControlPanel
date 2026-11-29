@@ -1,5 +1,5 @@
 import { integer, pgEnum, pgTable, pgSchema, text, timestamp, varchar, boolean, numeric, jsonb, index, uniqueIndex, foreignKey } from "drizzle-orm/pg-core";
-import { relations, sql } from "drizzle-orm";
+import { relations } from "drizzle-orm";
 
 const sofia = pgSchema("sofia");
 
@@ -192,8 +192,7 @@ export const messages = sofia.table(
     senderIdIdx: index("messages_senderId_idx").on(table.senderId),
     parentMessageIdIdx: index("messages_parentMessageId_idx").on(table.parentMessageId),
     externalMessageUniqueIdx: uniqueIndex("messages_task_external_id_unique")
-      .on(table.taskId, table.externalMessageId)
-      .where(sql`${table.externalMessageId} is not null`),
+      .on(table.taskId, table.externalMessageId),
     taskIdFk: foreignKey({
       columns: [table.taskId],
       foreignColumns: [tasks.id],
