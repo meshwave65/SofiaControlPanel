@@ -1101,12 +1101,44 @@ export async function listArcConfidenceSnapshotsByTask(taskId: number, ownerId: 
 // MESSAGES HELPERS
 // ============================================
 
-export async function createMessage(data: { taskId?: number | null; senderId: number; parentMessageId?: number; typeId: number; content: string; isAssistant?: boolean }) {
+export async function createMessage(data: {
+  taskId?: number | null;
+  senderId: number;
+  parentMessageId?: number;
+  typeId: number;
+  content: string;
+  isAssistant?: boolean;
+  origin?: string;
+  externalMessageId?: string | null;
+  createdAt?: Date;
+}) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
   const [message] = await db.insert(messages).values(data).returning();
   return message;
+}
+
+/** Persiste um evento da conversa externa uma única vez, identificado pelo ID original do provedor. */
+export async function createManusConversationMessage(data: {
+  taskId: number;
+  senderId: number;
+  typeId: number;
+  content: string;
+  isAssistant: boolean;
+  externalMessageId: string;
+  createdAt: Date;
+}) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const [message] = await database.insert(messages).values({
+    ...data,
+    origin: "manus",
+  }).onConflictDoNothing({
+    target: [messages.taskId, messages.externalMessageId],
+  }).returning();
+  return message ?? null;
 }
 
 export async function getAllMessageTypes() {
