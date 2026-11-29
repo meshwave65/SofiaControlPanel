@@ -29,6 +29,7 @@ const invokeLLMMock = vi.hoisted(() => vi.fn());
 const sendManusMessageAndWaitMock = vi.hoisted(() => vi.fn());
 const stopManusTaskMock = vi.hoisted(() => vi.fn());
 const resumeManusTaskMock = vi.hoisted(() => vi.fn());
+const syncManusConversationMock = vi.hoisted(() => vi.fn());
 
 vi.mock("./db", () => dbMock);
 vi.mock("./_core/llm", () => ({ invokeLLM: invokeLLMMock }));
@@ -36,6 +37,7 @@ vi.mock("./manusExecutionService", () => ({
   sendManusMessageAndWait: sendManusMessageAndWaitMock,
   stopManusTask: stopManusTaskMock,
   resumeManusTask: resumeManusTaskMock,
+  syncManusConversationForTask: syncManusConversationMock,
   syncAgentCredits: vi.fn(),
 }));
 
@@ -50,6 +52,7 @@ const context = {
 describe("messages.create — persistência e resposta Sofia", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    syncManusConversationMock.mockResolvedValue({ persisted: 2, skipped: 0, received: 2 });
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.getMissionRootTaskId.mockResolvedValue(19);
     dbMock.getTasksByParentId.mockResolvedValue([]);
@@ -90,6 +93,27 @@ describe("messages.create — persistência e resposta Sofia", () => {
     invokeLLMMock.mockResolvedValue({
       choices: [{ message: { role: "assistant", content: "Canal confirmado." } }],
     });
+  });
+
+  it("atualiza a conversa Manus quando o Message Manager consulta uma tarefa com sincronização antiga", async () => {
+    const task = {
+      id: 19,
+      createdBy: 152,
+      agentId: 7,
+      manusTaskId: "manus-task-19",
+      lastSyncedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+    dbMock.getTaskById.mockResolvedValue(task);
+    dbMock.getMessagesByOwner.mockResolvedValue([
+      { id: 901, taskId: 19, senderId: 152, content: "Mensagem Manus", isAssistant: true, origin: "manus" },
+    ]);
+
+    const result = await appRouter.createCaller(context).messages.getByTask({ taskId: 19 });
+
+    expect(syncManusConversationMock).toHaveBeenCalledWith(task);
+    expect(result).toEqual([
+      { id: 901, taskId: 19, senderId: 152, content: "Mensagem Manus", isAssistant: true, origin: "manus" },
+    ]);
   });
 
   it("pausa a tarefa local somente após confirmação externa sem jobs em background", async () => {
