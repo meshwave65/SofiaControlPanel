@@ -185,13 +185,25 @@ export async function mirrorTaskArtifactToGitHub(
       `${baseUrl}?ref=${encodeURIComponent(ENV.githubBranch)}`,
       { method: "GET" },
     );
-    if (current.response.ok && current.body?.content) {
-      const existing = current.body.content.replace(/\\s/g, "");
-      if (existing === content) {
-        return { status: "synced", path, sha: current.body.sha };
-      }
-    } else if (!current.response.ok && current.response.status !== 404) {
+    if (!current.response.ok && current.response.status !== 404) {
       return { status: "failed", path, error: `GET GitHub HTTP ${current.response.status}` };
+    }
+    const existingSha = current.response.ok ? current.body?.sha : undefined;
+    if (existingSha) {
+      let existingContent = current.body?.content?.replace(/\\s/g, "");
+      if (!existingContent) {
+        const blob = await githubRequest<{ content?: string; encoding?: string }>(
+          `https://api.github.com/repos/${encodeURIComponent(ENV.githubOwner)}/${encodeURIComponent(ENV.githubRepo)}/git/blobs/${encodeURIComponent(existingSha)}`,
+          { method: "GET" },
+        );
+        if (!blob.response.ok) {
+          return { status: "failed", path, error: `Não foi possível verificar o blob GitHub existente (HTTP ${blob.response.status}).` };
+        }
+        existingContent = blob.body?.encoding === "base64" ? blob.body.content?.replace(/\\s/g, "") : undefined;
+      }
+      if (existingContent === content) {
+        return { status: "synced", path, sha: existingSha };
+      }
     }
 
     const result = await githubRequest<{ content?: { sha?: string }; commit?: { sha?: string } }>(baseUrl, {
@@ -200,14 +212,35 @@ export async function mirrorTaskArtifactToGitHub(
         message: `chore(mission): preserve artifact ${missionKey}/${objectName}`,
         content,
         branch: ENV.githubBranch,
-        ...(current.response.ok && current.body?.sha ? { sha: current.body.sha } : {}),
+        ...(existingSha ? { sha: existingSha } : {}),
       }),
     });
     if (!result.response.ok) {
       const detail = result.body ? JSON.stringify(result.body) : `HTTP ${result.response.status}`;
       return { status: "failed", path, error: detail.slice(0, 1000) };
     }
-    return { status: "synced", path, sha: result.body?.content?.sha || result.body?.commit?.sha };
+
+    const blobSha = result.body?.content?.sha;
+    if (!blobSha) {
+      return { status: "failed", path, error: "GitHub não retornou o SHA do blob do artefato persistido." };
+    }
+    const verification = await githubRequest<{ content?: string; encoding?: string }>(
+      `https://api.github.com/repos/${encodeURIComponent(ENV.githubOwner)}/${encodeURIComponent(ENV.githubRepo)}/git/blobs/${encodeURIComponent(blobSha)}`,
+      { method: "GET" },
+    );
+    const verifiedContent = verification.body?.encoding === "base64"
+      ? verification.body.content?.replace(/\\s/g, "")
+      : undefined;
+    if (!verification.response.ok || verifiedContent !== content) {
+      return {
+        status: "failed",
+        path,
+        error: verification.response.ok
+          ? "SHA-256 não pôde ser confirmado: bytes recuperados do GitHub divergem do original."
+          : `Não foi possível reler o blob recém-gravado no GitHub (HTTP ${verification.response.status}).`,
+      };
+    }
+    return { status: "synced", path, sha: blobSha };
   } catch (error) {
     return {
       status: "failed",
