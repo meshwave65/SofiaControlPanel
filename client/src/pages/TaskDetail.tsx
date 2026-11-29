@@ -124,15 +124,6 @@ export default function TaskDetail() {
     },
     onError: (error) => toast.error(error.message || "Não foi possível reconstruir o TR."),
   });
-  const generateFORMutation = trpc.tasks.documents.generateFOR.useMutation({
-    onSuccess: async (result) => {
-      setSelectedDocumentId(result.documentId);
-      setSelectedVersionNumber(null);
-      await documentsQuery.refetch();
-      toast.success(result.alreadyExists ? "O FOR desta missão já estava persistido." : "FOR gerado a partir dos registros e evidências disponíveis.");
-    },
-    onError: (error) => toast.error(error.message || "Não foi possível gerar o FOR."),
-  });
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null);
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number | null>(null);
   const [selectedActionUnitId, setSelectedActionUnitId] = useState<string | null>(null);
@@ -530,17 +521,7 @@ export default function TaskDetail() {
                       </option>
                     ))}
                   </select>
-                  {currentStatusName === "DONE" && !documents.some((document) => document.typeKey === "FOR") && task.parentTaskId == null && (
-                    <Button
-                      className="mt-2 w-full"
-                      variant="outline"
-                      onClick={() => generateFORMutation.mutate({ taskId })}
-                      disabled={generateFORMutation.isPending}
-                    >
-                      {generateFORMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Gerar FOR — Relatório final
-                    </Button>
-                  )}
+
                 </div>
               </div>
             </CardHeader>
