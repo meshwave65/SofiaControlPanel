@@ -625,8 +625,8 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     const task = { id: 64, createdBy: 7360, agentId: 26, manusTaskId: "manus-conversation-64" } as any;
     const events = [
       { id: "evt-assistant-2", type: "assistant_message", timestamp: 1764374402000, assistant_message: { content: "Segunda resposta." } },
-      { id: "evt-user-1", type: "user_message", timestamp: 1764374401000, user_message: { content: "Solicitação enviada à Manus." } },
       { id: "evt-assistant-1", type: "assistant_message", timestamp: 1764374401500, assistant_message: { content: "Primeira resposta." } },
+      { id: "evt-user-1", type: "user_message", timestamp: 1764374401000, user_message: { content: "Solicitação enviada à Manus." } },
     ];
 
     await expect(persistManusConversationMessages(task, events)).resolves.toEqual({
