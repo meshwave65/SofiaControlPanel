@@ -332,7 +332,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       agentId: 7,
       manusTaskId: "fixture-manus-resume-error",
       manusStatus: "manual_resume_pending",
-      createdBy: 5,
+      createdBy: 7360,
       ownerUserId: null,
     }]);
     vi.mocked(fetch)
