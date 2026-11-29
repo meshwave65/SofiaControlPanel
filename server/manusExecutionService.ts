@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import * as db from "./db";
-import { uploadTaskArtifact } from "./controlPanelStorage";
+import { buildTaskArtifactStorageReference, uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
 import { mirrorMissionToGitHub, mirrorTaskArtifactToGitHub } from "./githubMissionMirror";
 
@@ -144,7 +144,7 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
     "PROTOCOLO OBRIGATÓRIO DE MISSÃO SOFIA:",
     "0. A aprovação do TR vigente é a autorização humana suficiente para o despacho. A missão já foi delegada a você para execução: nunca a mantenha PAUSED/STAGED aguardando BP, FR, CHECKPOINT, HANDOFF ou FOR; nunca solicite ao operador que gere esses documentos ou libere novamente a missão. Todos esses artefatos operacionais são responsabilidade do agente executor após o recebimento.",
     "1. Confira o inventário documental, as versões e a proveniência. A versão vigente do TR deve estar VALIDATED/ACTIVE/REORIENTED. Use o CHECKLIST DE INVENTÁRIO fornecido pelo SCP: se não houver nenhum artefato operacional (CHECKPOINT, HANDOFF, BLUEPRINT, FR, FOR ou OR), e existirem apenas a solicitação original e o TR, classifique como NOVA MISSÃO. Se houver qualquer artefato operacional, classifique como CONTINUIDADE. Se o TR não estiver validado, registre a inconsistência e não invente autorização.",
-    "2. Em NOVA MISSÃO, crie e persista os documentos iniciais nesta ordem obrigatória, antes de executar qualquer etapa: (1) CHECKPOINT inicial, registrando recebimento, estado e ponto de partida; (2) HANDOFF inicial, registrando contexto, responsabilidade assumida e próxima ação; (3) BP/BLUEPRINT, derivado do TR aprovado e vinculado à versão exata, em state READY; (4) FR, relatório informativo inicial, vinculado à versão exata do TR, em state DRAFT; (5) FOR, relatório operacional inicial, em state DRAFT. O FR e o FOR também são elaborados e mantidos por você, nunca pelo sistema. Não invente ORs ou resultados anteriores. A criação desses documentos não exige nova aprovação do operador.",
+    "2. Em NOVA MISSÃO, crie e persista os documentos iniciais nesta ordem obrigatória, antes de executar qualquer etapa: (1) CHECKPOINT inicial, registrando recebimento, estado e ponto de partida; (2) HANDOFF inicial, registrando contexto, responsabilidade assumida e próxima ação; (3) BP/BLUEPRINT, derivado do TR aprovado e vinculado à versão exata, em state READY; (4) FR, relatório informativo inicial, vinculado à versão exata do TR, em state DRAFT; (5) FOR, relatório operacional inicial, em state DRAFT. O FR e o FOR também são elaborados e mantidos por você, nunca pelo sistema. Não invente ORs ou resultados anteriores. A criação desses documentos não exige nova aprovação do operador. O BP deve usar exatamente estes títulos próprios, em linhas separadas e nesta ordem: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes. Cada seção deve conter conteúdo. Na última seção, declare literalmente BLOQUEIOS NÃO RESOLVIDOS: NENHUM somente se não houver bloqueios reais; caso contrário, liste os bloqueios sem declarar ausência deles.",
     "3. Em CONTINUIDADE, leia e reconcilie todos os artefatos existentes, versões, estados, ORs e checkpoints. Preserve o histórico e não recrie documentos válidos. Se faltar algum artefato inicial ou seu vínculo estiver incorreto, crie/revise somente o necessário, respeitando a ordem CHECKPOINT, HANDOFF, BP, FR, FOR. Se o BP ou FR não estiver vinculado à versão vigente aprovada do TR, corrija-o antes de continuar. Depois de alinhados, não altere TR nem BP durante a execução.",
     "4. Somente depois de persistir e conferir os documentos iniciais, execute sequencialmente as etapas do BP. Antes de cada etapa, revise TR, BP, FR, FOR, CHECKPOINT, HANDOFF e o OR da etapa anterior; confirme objetivo e critérios de aceite.",
     "5. Ao concluir cada etapa, produza um OR próprio daquela etapa, atualize o FR com evolução/resultados, atualize o FOR com problemas/soluções/aprendizados e grave CHECKPOINT e HANDOFF para a próxima etapa. Persista as atualizações antes de avançar.",
@@ -370,6 +370,23 @@ async function downloadManusAttachment(rawUrl: string) {
   throw new Error("Não foi possível concluir o download do anexo Manus.");
 }
 
+async function missionRequiresFileArtifactAttachment(task: NonNullable<LocalTask>) {
+  const missionRootId = await db.getMissionRootTaskId(task.id);
+  if (missionRootId == null) return false;
+  const documents = await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+  const trDocument = documents.find((document: any) => document.typeKey === "TR" && document.documentKey === "TR");
+  if (!trDocument?.latestVersion) return false;
+  const stored = await db.getMissionDocumentVersionForTask(
+    missionRootId,
+    trDocument.id,
+    trDocument.latestVersion.version,
+    task.createdBy,
+    false,
+  );
+  const trContent = typeof stored?.version?.content === "string" ? stored.version.content : "";
+  return /\b(?:infogr[aá]fico|imagem|png|jpe?g|pdf|planilha|xlsx|csv|zip|vídeo|mp4|gif|svg)\b/i.test(trContent);
+}
+
 export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]) {
   const attachments = messages.flatMap((message) =>
     message.type === "assistant_message"
@@ -377,7 +394,18 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
       : [],
   ).filter(({ attachment }) => Boolean(attachment.url));
 
-  if (attachments.length === 0) return { complete: true, persisted: 0, skipped: 0, errors: [] as string[] };
+  if (attachments.length === 0) {
+    const required = await missionRequiresFileArtifactAttachment(task);
+    if (required) {
+      return {
+        complete: false,
+        persisted: 0,
+        skipped: 0,
+        errors: ["O TR vigente exige um entregável em arquivo, mas a Manus não forneceu nenhum anexo recuperável."],
+      };
+    }
+    return { complete: true, persisted: 0, skipped: 0, errors: [] as string[] };
+  }
   if (!task.agentId) return { complete: false, persisted: 0, skipped: 0, errors: ["Tarefa sem agente responsável."] };
 
   const ownerId = task.ownerUserId ?? task.createdBy;
@@ -394,7 +422,7 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
       const data = await downloadManusAttachment(attachment.url!);
       const filename = attachment.filename?.trim() || `manus-artifact-${attachment.file_uid || message.id || "unknown"}.bin`;
       const contentType = (attachment.content_type || "application/octet-stream").split(";")[0].trim().toLowerCase();
-      const result = await uploadTaskArtifact({
+      const uploadInput = {
         ownerId,
         taskId: task.id,
         filename,
@@ -404,13 +432,27 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
         sourceVersionUid: attachment.version_uid,
         sourceMessageId: message.id,
         sourcePath: attachment.path,
-      });
-      if (result.alreadyExists) skipped += 1;
-      else persisted += 1;
-
-      const githubMirror = await mirrorTaskArtifactToGitHub(task.id, result.path, data, result.contentHash);
-      if (githubMirror.status !== "synced") {
-        throw new Error(githubMirror.error || `Espelhamento GitHub do artefato pendente (${githubMirror.status}).`);
+      };
+      const fallbackReference = buildTaskArtifactStorageReference(uploadInput);
+      try {
+        const result = await uploadTaskArtifact(uploadInput);
+        if (result.alreadyExists) skipped += 1;
+        else persisted += 1;
+      } catch (storageError) {
+        const githubFallback = await mirrorTaskArtifactToGitHub(
+          task.id,
+          fallbackReference.path,
+          data,
+          fallbackReference.contentHash,
+        );
+        if (githubFallback.status !== "synced") {
+          const storageMessage = storageError instanceof Error ? storageError.message : String(storageError);
+          throw new Error(
+            `Bucket privado indisponível: ${storageMessage}; fallback GitHub também falhou: ${githubFallback.error || githubFallback.status}`,
+          );
+        }
+        persisted += 1;
+        console.warn(`[Manus] Artefato da tarefa SCP #${task.id} persistido no fallback GitHub: ${githubFallback.path}`);
       }
     } catch (error) {
       errors.push(`${attachment.filename || attachment.file_uid || "anexo"}: ${error instanceof Error ? error.message : String(error)}`);
@@ -434,14 +476,13 @@ function assistantText(message: ManusMessageEvent) {
 type MissionAgentUpdateResult = {
   updatedDocuments: number;
   missionContentComplete: boolean;
-  githubSyncComplete: boolean;
 };
 
 const AGENT_WRITABLE_DOCUMENT_TYPES = new Set(["BLUEPRINT", "FR", "OR", "FOR", "CHECKPOINT", "HANDOFF"]);
 const DOCUMENT_STATES = new Set(["DRAFT", "READY", "ACTIVE", "PUBLISHED"]);
 
 async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]): Promise<MissionAgentUpdateResult> {
-  if (!task.agentId) return { updatedDocuments: 0, missionContentComplete: false, githubSyncComplete: false };
+  if (!task.agentId) return { updatedDocuments: 0, missionContentComplete: false };
   const missionRootId = await db.getMissionRootTaskId(task.id);
   if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
 
@@ -599,13 +640,15 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   }
 
   const mirror = await mirrorMissionToGitHub(task.id);
-  const githubSyncComplete = mirror.status === "synced";
-  if (!githubSyncComplete) {
-    console.warn(`[Manus] Espelhamento GitHub pendente para a missão ${task.id}:`, mirror.error ?? mirror.status);
+  if (mirror.status !== "synced") {
+    console.warn(
+      `[Manus] Espelhamento GitHub pendente para a missão ${task.id}; os documentos já estão persistidos no Supabase e o espelho não bloqueia a execução:`,
+      mirror.error ?? mirror.status,
+    );
   }
 
   if (!completionCandidate || completionCandidate.execution_complete !== true) {
-    return { updatedDocuments, missionContentComplete: false, githubSyncComplete };
+    return { updatedDocuments, missionContentComplete: false };
   }
 
   const planStepIds = Array.isArray(completionCandidate.plan_step_ids)
@@ -628,7 +671,6 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   return {
     updatedDocuments,
     missionContentComplete,
-    githubSyncComplete,
   };
 }
 
@@ -856,7 +898,6 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   let agentUpdate: MissionAgentUpdateResult = {
     updatedDocuments: 0,
     missionContentComplete: false,
-    githubSyncComplete: false,
   };
   try {
     if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
@@ -884,16 +925,8 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
     }
 
-    if (agentUpdate.missionContentComplete && agentUpdate.githubSyncComplete) {
+    if (agentUpdate.missionContentComplete) {
       isDone = true;
-    } else if (agentUpdate.missionContentComplete) {
-      await db.updateTaskExecution(task.id, {
-        manusStatus: "github_sync_pending",
-        creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
-        completedAt: null,
-      });
-      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
-      return { taskId: task.id, manusStatus: "github_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
     } else {
       let knownCredits: number | null = null;
       try {
@@ -918,14 +951,6 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         waitingForCredits = true;
       } else if (normalizedStatus === "error") {
         isFailed = true;
-      } else if (!agentUpdate.githubSyncComplete) {
-        await db.updateTaskExecution(task.id, {
-          manusStatus: "github_sync_pending",
-          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
-          completedAt: null,
-        });
-        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
-        return { taskId: task.id, manusStatus: "github_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
       } else {
         // A Manus parou, mas o agente não confirmou que todas as etapas do BP terminaram.
         // Preserva o estado e não classifica a missão como DONE.

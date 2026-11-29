@@ -807,6 +807,17 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
 }
 
 /**
+ * Builds a Postgres IN predicate with one scalar bind parameter per agent ID.
+ * postgres-js does not accept numeric JS arrays as encoded ANY() parameters.
+ */
+export function buildEligibleAgentIdFilter(eligibleAgentIds: number[]) {
+  if (eligibleAgentIds.length === 0) {
+    throw new Error("A lista de agentes elegíveis não pode estar vazia.");
+  }
+  return sql`a.id IN (${sql.join(eligibleAgentIds.map((id) => sql`${id}`), sql`, `)})`;
+}
+
+/**
  * Atomically claims a STAGED task and reserves one eligible agent.
  * Explicitly selected agents are pinned; automatic assignments may be changed.
  */
@@ -870,7 +881,7 @@ export async function claimStagedTaskWithAvailableAgent(
         AND a."manusToken" IS NOT NULL
         AND a."creditsRemaining" IS NOT NULL
           AND a."creditsRemaining"::numeric > 0
-          AND a.id = ANY(${eligibleAgentIds}::int[])
+          AND ${buildEligibleAgentIdFilter(eligibleAgentIds)}
         AND NOT EXISTS (
           SELECT 1
           FROM sofia.tasks active_task

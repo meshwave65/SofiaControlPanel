@@ -117,6 +117,20 @@ function safeArtifactId(value: string) {
   return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "unknown";
 }
 
+export function buildTaskArtifactStorageReference(input: TaskArtifactUploadInput) {
+  const prefix = taskArtifactsPrefix(input.ownerId, input.taskId);
+  const filename = safeArtifactName(input.filename);
+  const contentHash = createHash("sha256").update(input.data).digest("hex");
+  const identity = input.sourceFileUid
+    ? "manus_" + safeArtifactId(input.sourceFileUid) + "_" + safeArtifactId(input.sourceVersionUid || contentHash)
+    : "sha256_" + contentHash;
+  return {
+    path: prefix + "/" + identity + "__" + filename,
+    filename,
+    contentHash,
+  };
+}
+
 async function verifyTaskArtifactStorage(
   storage: ReturnType<typeof getStorage>,
   path: string,
@@ -138,14 +152,10 @@ export async function uploadTaskArtifact(input: TaskArtifactUploadInput) {
     throw new Error("Arquivo excede o limite atual de 20 MB (" + input.data.byteLength + " bytes).");
   }
   const storage = getStorage();
+  const reference = buildTaskArtifactStorageReference(input);
+  const { path, filename, contentHash } = reference;
   const prefix = taskArtifactsPrefix(input.ownerId, input.taskId);
-  const filename = safeArtifactName(input.filename);
-  const contentHash = createHash("sha256").update(input.data).digest("hex");
-  const identity = input.sourceFileUid
-    ? "manus_" + safeArtifactId(input.sourceFileUid) + "_" + safeArtifactId(input.sourceVersionUid || contentHash)
-    : "sha256_" + contentHash;
-  const objectName = identity + "__" + filename;
-  const path = prefix + "/" + objectName;
+  const objectName = path.slice(prefix.length + 1);
 
   const existing = await storage.list(prefix, { search: objectName, limit: 5 });
   if (existing.error) {

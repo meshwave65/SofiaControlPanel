@@ -11,12 +11,17 @@ const dbMock = vi.hoisted(() => ({
   getMissionRootTaskId: vi.fn(),
   getMissionDocumentsForTask: vi.fn(),
   getMissionDocumentVersionForTask: vi.fn(),
+  createMissionDocumentWithVersion: vi.fn(),
+  createMissionDocumentRevision: vi.fn(),
 }));
 
 vi.mock("./db", () => dbMock);
-const githubMirrorMock = vi.hoisted(() => ({ mirrorTaskArtifactToGitHub: vi.fn() }));
+const githubMirrorMock = vi.hoisted(() => ({
+  mirrorMissionToGitHub: vi.fn(),
+  mirrorTaskArtifactToGitHub: vi.fn(),
+}));
 vi.mock("./githubMissionMirror", () => ({
-  mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "synced", missionKey: "fixture", path: "missions/fixture.md" }),
+  mirrorMissionToGitHub: githubMirrorMock.mirrorMissionToGitHub,
   mirrorTaskArtifactToGitHub: githubMirrorMock.mirrorTaskArtifactToGitHub,
 }));
 const storageMock = vi.hoisted(() => ({ uploadTaskArtifact: vi.fn() }));
@@ -44,7 +49,12 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       contentHash: "fixture-hash",
       alreadyExists: false,
     });
+    githubMirrorMock.mirrorMissionToGitHub.mockResolvedValue({ status: "synced", missionKey: "fixture", path: "missions/fixture.md" });
     githubMirrorMock.mirrorTaskArtifactToGitHub.mockResolvedValue({ status: "synced", path: "missions/fixture/artifacts/fixture__infografico.png" });
+    dbMock.createMissionDocumentWithVersion.mockImplementation(async (input: any) => ({
+      document: { id: 100 + String(input.documentKey).length, taskId: input.taskId, documentKey: input.documentKey, title: input.title, typeKey: input.typeKey },
+      version: { id: 200 + String(input.documentKey).length, version: 1, state: input.version.state, authorType: input.version.authorType, createdAt: new Date(), publishedAt: input.version.publishedAt, sourceDocumentVersionId: input.version.sourceDocumentVersionId, changeSummary: input.version.changeSummary },
+    }));
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
@@ -92,12 +102,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }]);
 
     expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
-    expect(githubMirrorMock.mirrorTaskArtifactToGitHub).toHaveBeenCalledWith(
-      63,
-      "users/7360/tasks/63/artifacts/fixture__infografico.png",
-      expect.any(Buffer),
-      "fixture-hash",
-    );
+    expect(githubMirrorMock.mirrorTaskArtifactToGitHub).not.toHaveBeenCalled();
     expect(storageMock.uploadTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
       ownerId: 7360,
       taskId: 63,
@@ -109,6 +114,60 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       sourcePath: "/home/ubuntu/infografico.png",
       data: expect.any(Buffer),
     }));
+  });
+
+  it("usa o GitHub somente como fallback quando o bucket privado falha", async () => {
+    storageMock.uploadTaskArtifact.mockRejectedValueOnce(new Error("bucket indisponível"));
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(Buffer.from("png-data"), {
+      status: 200,
+      headers: { "content-type": "image/png", "content-length": "8" },
+    }));
+    githubMirrorMock.mirrorTaskArtifactToGitHub.mockResolvedValueOnce({
+      status: "synced",
+      path: "missions/fixture/artifacts/infografico.png",
+    });
+
+    const result = await persistManusTaskAttachments({
+      id: 63, agentId: 26, createdBy: 7360, ownerUserId: null, title: "Imagem do SCP",
+    } as any, [{
+      id: "message-fallback",
+      type: "assistant_message",
+      assistant_message: {
+        attachments: [{
+          filename: "infografico.png",
+          content_type: "image/png",
+          url: "https://private.manuscdn.com/files/signed-fixture",
+          file_uid: "file-63",
+          version_uid: "version-1",
+        }],
+      },
+    }]);
+
+    expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
+    expect(githubMirrorMock.mirrorTaskArtifactToGitHub).toHaveBeenCalledWith(
+      63,
+      "users/7360/tasks/63/artifacts/manus_file-63_version-1__infografico.png",
+      expect.any(Buffer),
+      "fixture-hash",
+    );
+  });
+
+  it("não considera concluída uma missão com entregável em arquivo sem anexo Manus", async () => {
+    dbMock.getMissionDocumentsForTask.mockResolvedValueOnce([{
+      id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
+      latestVersion: { id: 11, version: 1, state: "VALIDATED" },
+    }]);
+    dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
+      document: { id: 1 },
+      version: { id: 11, version: 1, state: "VALIDATED", content: "Produzir um infográfico PNG." },
+    });
+
+    const result = await persistManusTaskAttachments({
+      id: 63, agentId: 26, createdBy: 7360, ownerUserId: null, title: "Imagem do SCP",
+    } as any, []);
+
+    expect(result).toMatchObject({ complete: false, persisted: 0, skipped: 0 });
+    expect(result.errors[0]).toContain("TR vigente exige um entregável em arquivo");
   });
 
   it("rejeita URL de anexo fora do domínio de download Manus", async () => {
@@ -166,6 +225,22 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     const positions = initialOrder.map((marker) => missionPrompt.indexOf(marker));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    const requiredBlueprintHeadings = [
+      "Objetivo operacional",
+      "Escopo executável",
+      "Exclusões e premissas",
+      "Etapas e unidades de trabalho",
+      "Dependências e paralelismo",
+      "Perfil/capacidade do executor",
+      "Entradas e contexto autorizado",
+      "Restrições e riscos",
+      "Critérios objetivos de aceite",
+      "Evidências exigidas",
+      "Validação e consolidação",
+      "Contingência",
+      "Bloqueios e gates pendentes",
+    ];
+    expect(requiredBlueprintHeadings.every((heading) => missionPrompt.includes(heading))).toBe(true);
     expect(fetch).toHaveBeenCalledWith(
       "https://api.manus.ai/v2/task.create",
       expect.objectContaining({
@@ -395,6 +470,72 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       completedAt: null,
     }));
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(116, 2);
+  });
+
+  it("conclui a missão quando o protocolo e o artefato estão persistidos, mesmo se o espelho GitHub falhar", async () => {
+    const validBlueprint = [
+      "## Objetivo operacional", "Produzir o resultado solicitado.",
+      "## Escopo executável", "Executar somente o escopo aprovado.",
+      "## Exclusões e premissas", "Não ampliar o escopo.",
+      "## Etapas e unidades de trabalho", "S01: produzir e validar o entregável.",
+      "## Dependências e paralelismo", "S01 é sequencial.",
+      "## Perfil/capacidade do executor", "Agente executor com acesso autorizado.",
+      "## Entradas e contexto autorizado", "TR validado e repositório indicado.",
+      "## Restrições e riscos", "Não presumir permissões.",
+      "## Critérios objetivos de aceite", "Entregável produzido e conferido.",
+      "## Evidências exigidas", "Arquivo final anexado e documentos persistidos.",
+      "## Validação e consolidação", "Verificar arquivo e documentos.",
+      "## Contingência", "Registrar qualquer falha.",
+      "## Bloqueios e gates pendentes", "BLOQUEIOS NÃO RESOLVIDOS: NENHUM",
+    ].join("\n");
+    const update = {
+      documents: [
+        { type: "CHECKPOINT", documentKey: "CHECKPOINT", title: "Checkpoint", state: "PUBLISHED", content: "Checkpoint inicial." },
+        { type: "HANDOFF", documentKey: "HANDOFF-INITIAL", title: "Handoff inicial", state: "PUBLISHED", content: "Recebido." },
+        { type: "BLUEPRINT", documentKey: "BLUEPRINT", title: "BP", state: "READY", content: validBlueprint },
+        { type: "FR", documentKey: "FR", title: "FR", state: "PUBLISHED", content: "Relatório final." },
+        { type: "FOR", documentKey: "FOR", title: "FOR", state: "PUBLISHED", content: "Registro operacional." },
+        { type: "OR", documentKey: "OR-S01", title: "OR S01", state: "PUBLISHED", content: "Etapa concluída." },
+        { type: "HANDOFF", documentKey: "HANDOFF-S01", title: "Handoff S01", state: "PUBLISHED", content: "Sem próxima etapa." },
+      ],
+      current_step_id: "S01",
+      plan_step_ids: ["S01"],
+      completed_step_ids: ["S01"],
+      execution_complete: true,
+    };
+    dbMock.getAllTasksGlobal.mockResolvedValue([{
+      id: 101, agentId: 7, manusTaskId: "fixture-manus-complete",
+      manusStatus: "running", createdBy: 5, ownerUserId: null, title: "Missão fixture",
+    }]);
+    githubMirrorMock.mirrorMissionToGitHub.mockResolvedValue({
+      status: "failed", error: "GET GitHub HTTP 401",
+    });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true, task: { status: "stopped", has_running_background_jobs: false },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        messages: [{
+          id: "completion-message",
+          type: "assistant_message",
+          assistant_message: {
+            content: "<SOFIA_MISSION_UPDATE>" + JSON.stringify(update) + "</SOFIA_MISSION_UPDATE>",
+            attachments: [],
+          },
+        }],
+        has_more: false,
+      }), { status: 200 }));
+
+    const result = await syncRunningManusTasks();
+
+    expect(result).toEqual([{ taskId: 101, manusStatus: "stopped", creditsUsed: null }]);
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(101, 3);
+    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, expect.objectContaining({
+      manusStatus: "stopped",
+      completedAt: expect.any(Date),
+    }));
+    expect(githubMirrorMock.mirrorMissionToGitHub).toHaveBeenCalled();
   });
 
   it("não marca DONE apenas porque Manus parou sem concluir e persistir o protocolo", async () => {
