@@ -38,7 +38,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0017 and dispatch boundary
+    name: PostgreSQL migrations 0010–0018 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -98,7 +98,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0017_mission_fr_and_agent_protocol_gate.sql
-      - name: Verify validated TR and linked FR dispatch without Blueprint
+      - name: Apply migration 0018 to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0018_agent_owned_mission_protocol.sql
+      - name: Verify TR-only dispatch without FR or Blueprint
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/validated-tr-dispatch-test.sql

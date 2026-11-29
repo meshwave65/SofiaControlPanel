@@ -198,34 +198,6 @@ async function generateLegacyMissionTR(input: {
   ].join("\n");
 }
 
-async function generateFinalMissionFOR(input: {
-  task: Record<string, unknown>;
-  childTasks: Array<Record<string, unknown>>;
-  documents: Array<Record<string, unknown>>;
-  messages: Array<Record<string, unknown>>;
-  consolidatedReport: string | null;
-}): Promise<string> {
-  const response = await invokeLLM({
-    messages: [
-      { role: "system", content: [
-        "Você é SOFIA e deve produzir o FOR — Relatório Operacional Final da missão.",
-        "O FOR consolida o aprendizado operacional no encerramento; não é um TR nem um log bruto.",
-        "Use exclusivamente as evidências fornecidas. Nunca transforme objetivo, plano, tentativa ou status DONE em prova de entrega.",
-        "Separe resultados comprovados, ações tentadas, falhas/bloqueios, decisões registradas, pendências e informações não localizadas.",
-        "Quando não houver evidência suficiente, declare explicitamente que o resultado não foi comprovado nos registros consultados.",
-        "Identifique a origem documental e as versões usadas. Não atribua ao operador declarações que não constem nas mensagens ou solicitação original.",
-        "Não invente métricas, economia, desempenho, autoria, datas ou causas.",
-        "Escreva em português, com resumo executivo, objetivo, execução observada, resultados com evidências, desvios e falhas, pendências, lições aprendidas e fontes consultadas."
-      ].join("\n") },
-      { role: "user", content: "Registros disponíveis para consolidação do FOR:\n" + JSON.stringify(input, null, 2).slice(0, 50000) }
-    ],
-    maxTokens: 7000,
-  });
-  const generated = extractTextContent(response.choices?.[0]?.message?.content);
-  if (!generated.trim()) throw new Error("A SOFIA não retornou conteúdo para o FOR.");
-  return generated.trim();
-}
-
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -566,101 +538,6 @@ export const appRouter = router({
             },
           });
           return { documentId: created.document.id, alreadyExists: false, state: trState };
-        }),
-      generateFOR: protectedProcedure.input(z.object({ taskId: z.number().int().positive() }))
-        .mutation(async ({ input, ctx }) => {
-          const requestedTask = await db.getTaskById(input.taskId);
-          if (!requestedTask || (requestedTask.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
-            throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
-          }
-          const missionRootId = await db.getMissionRootTaskId(input.taskId);
-          if (missionRootId == null || missionRootId !== input.taskId) {
-            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O FOR deve ser gerado na missão principal." });
-          }
-          const mission = await db.getTaskById(missionRootId);
-          if (!mission) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
-          const statusName = (await db.getTaskStatusNameById(mission.statusId))?.toUpperCase();
-          if (statusName !== "DONE") {
-            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O FOR só pode ser consolidado após o encerramento da missão (DONE)." });
-          }
-          const canViewAll = ctx.user.role === "admin";
-          const documents = await db.getMissionDocumentsForTask(missionRootId, ctx.user.id, canViewAll);
-          const existingFOR = documents.find((document) => document.typeKey === "FOR" && document.documentKey === "FOR");
-          if (existingFOR) return { documentId: existingFOR.id, alreadyExists: true };
-
-          const sourceDocuments = await Promise.all(documents.filter((document) => document.latestVersion).map(async (document) => {
-            const latest = await db.getMissionDocumentVersionForTask(
-              missionRootId, document.id, document.latestVersion!.version, ctx.user.id, canViewAll,
-            );
-            return latest ? {
-              type: document.typeKey,
-              title: document.title,
-              version: latest.version.version,
-              state: latest.version.state,
-              content: latest.version.content,
-              sourceDocumentVersionId: latest.version.sourceDocumentVersionId,
-            } : null;
-          }));
-          const childTasks = await db.getTasksByParentId(missionRootId);
-          const childSummaries = await Promise.all(childTasks.map(async (child) => ({
-            id: child.id,
-            title: child.title,
-            description: child.description,
-            status: (await db.getTaskStatusNameById(child.statusId))?.toUpperCase() ?? "UNKNOWN",
-            manusStatus: child.manusStatus,
-            hasExternalExecution: Boolean(child.manusTaskId),
-            completedAt: child.completedAt,
-          })));
-          const relatedTaskIds = [missionRootId, ...childTasks.map((child) => child.id)];
-          const messages = (await Promise.all(relatedTaskIds.map((taskId) => db.getMessagesByTaskId(taskId, 50))))
-            .flat()
-            .slice(-100)
-            .map((message) => ({ createdAt: message.createdAt, senderId: message.senderId, isAssistant: message.isAssistant, content: message.content }));
-          let consolidatedReport: string | null = null;
-          try {
-            const report = await getConsolidatedTaskReport(missionRootId);
-            consolidatedReport = typeof report === "string" ? report : report == null ? null : JSON.stringify(report);
-          } catch {
-            consolidatedReport = null;
-          }
-          const forContent = await generateFinalMissionFOR({
-            task: {
-              id: mission.id,
-              title: mission.title,
-              description: mission.description,
-              status: statusName,
-              createdAt: mission.createdAt,
-              completedAt: mission.completedAt,
-              manusStatus: mission.manusStatus,
-              hasExternalExecution: Boolean(mission.manusTaskId),
-            },
-            childTasks: childSummaries,
-            documents: sourceDocuments.filter((document) => document !== null),
-            messages,
-            consolidatedReport,
-          });
-          const created = await db.createMissionDocumentWithVersion({
-            taskId: missionRootId,
-            ownerId: ctx.user.id,
-            canViewAll,
-            typeKey: "FOR",
-            documentKey: "FOR",
-            title: "FOR — " + mission.title,
-            version: {
-              content: forContent,
-              state: "CLOSED",
-              authorType: "SOFIA",
-              provenance: {
-                origin: "MISSION_CLOSURE",
-                source: "operator_requested_final_consolidation",
-                sourceDocumentIds: documents.map((document) => document.id),
-                childTaskIds: childTasks.map((child) => child.id),
-              },
-              changeSummary: "Relatório operacional final gerado a partir dos registros e evidências disponíveis.",
-              publishedAt: new Date(),
-            },
-          });
-          return { documentId: created.document.id, alreadyExists: false };
         }),
       getVersion: protectedProcedure.input(z.object({ taskId: z.number().int().positive(), documentId: z.number().int().positive(), version: z.number().int().positive() }))
         .query(async ({ input, ctx }) => {
@@ -1162,45 +1039,17 @@ export const appRouter = router({
               publishedAt: new Date(),
             },
           });
-        const frContent = [
-          "# FR — Final Report", "", "## Objetivo da missão",
-          `Missão: ${task.title}`,
-          "Objetivo e critérios de resultado conforme o TR aprovado, versão " + validated.version + ".",
-          "", "## Desenvolvimento e evolução",
-          "Relatório iniciado após a aprovação do TR. O agente executor atualizará esta seção conforme a missão evoluir.",
-          "", "## Resultados alcançados",
-          "A apurar e registrar durante a execução, com foco no resultado em relação ao objetivo da missão.",
-          "", "## Conclusão", "Pendente de encerramento da missão.",
-        ].join("\n");
-        const fr = docs.find((document) => document.typeKey === "FR" && document.documentKey === "FR");
-        if (fr?.latestVersion?.sourceDocumentVersionId !== validated.id) {
-          const frVersion = {
-            content: frContent, state: "DRAFT", authorType: "SOFIA" as const,
-            sourceDocumentVersionId: validated.id,
-            provenance: { origin: "TR_APPROVAL", sourceTRVersion: validated.version },
-            changeSummary: fr ? "FR atualizado para refletir a nova versão aprovada do TR" : "FR inicial criado após a aprovação do TR",
-          };
-          if (fr) {
-            await db.createMissionDocumentRevision({ taskId: input.taskId, documentId: fr.id, ownerId: ctx.user.id, canViewAll: false, version: frVersion });
-          } else {
-            await db.createMissionDocumentWithVersion({
-              taskId: input.taskId, ownerId: ctx.user.id, canViewAll: false,
-              typeKey: "FR", documentKey: "FR", title: "FR — " + task.title, version: frVersion,
-            });
-          }
-        }
         if (!(await db.hasValidatedMissionTR(input.taskId))) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A versão vigente do TR não está validada." });
         }
-        // TR approval is the sole human authorization gate. Once the FR is
-        // linked to the exact validated TR version, mark the mission for automatic
-        // dispatch; the heartbeat retries it until an eligible agent is available.
+        // TR approval is the sole human authorization gate. The receiving agent
+        // creates CHECKPOINT, HANDOFF, BP, FR and FOR after dispatch; the system
+        // only queues the approved mission for an eligible agent.
         await db.updateTaskStatus(input.taskId, stagedStatusId);
         await db.updateTaskExecution(input.taskId, { manusStatus: "dispatch_pending" });
         const githubMirror = await mirrorMissionToGitHub(input.taskId);
         return {
           validatedVersion: validated.version,
-          frCreatedOrUpdated: true,
           statusId: stagedStatusId,
           manusStatus: "dispatch_pending",
           dispatchQueued: true,
@@ -1393,7 +1242,7 @@ export const appRouter = router({
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A transição para PROGRESS é exclusiva dos fluxos internos de claim atômico e retomada; a procedure genérica não pode promovê-la." });
         }
         if (requestedStatus === "STAGED" && !(await db.hasValidatedMissionTR(input.id))) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A missão não pode entrar em STAGED sem TR vigente validado; o FR inicial é criado automaticamente antes da delegação." });
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A missão não pode entrar em STAGED sem TR vigente validado; os artefatos operacionais serão criados pelo agente executor após o despacho." });
         }
         if (
           requestedStatus === "PAUSED"

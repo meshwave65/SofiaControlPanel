@@ -88,37 +88,57 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
   const currentBP = missionContext.find((document: any) => document.type === "BLUEPRINT" && document.key === "BLUEPRINT");
   const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
   const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
+  const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR"]);
+  const existingOperationalArtifactTypes = missionContext
+    .filter((document: any) => operationalDocumentTypes.has(document.type))
+    .map((document: any): string => String(document.type))
+    .filter((type, index, types) => types.indexOf(type) === index)
+    .sort();
+  const checkpointPresent = missionContext.some((document: any) => document.type === "CHECKPOINT");
+  const handoffCount = missionContext.filter((document: any) => document.type === "HANDOFF").length;
+  const existingORCount = missionContext.filter((document: any) => document.type === "OR").length;
   const missionInventoryCheck = {
-    missionKind: currentBP ? "CONTINUIDADE" : "NOVA MISSÃO",
+    missionKind: existingOperationalArtifactTypes.length === 0 ? "NOVA MISSÃO" : "CONTINUIDADE",
     trValidated: Boolean(currentTR && ["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)),
-    frLinkedToCurrentTR: Boolean(currentFR && currentFR.sourceDocumentVersionId === currentTR?.versionId),
-    bpLinkedToCurrentTR: currentBP ? currentBP.sourceDocumentVersionId === currentTR?.versionId : null,
-    existingORCount: missionContext.filter((document: any) => document.type === "OR").length,
+    existingOperationalArtifactTypes,
+    checkpointPresent,
+    handoffCount,
+    bpPresent: Boolean(currentBP),
+    bpLinkedToCurrentTR: currentBP ? currentBP.sourceDocumentVersionId === currentTR?.versionId : false,
+    frPresent: Boolean(currentFR),
+    frLinkedToCurrentTR: currentFR ? currentFR.sourceDocumentVersionId === currentTR?.versionId : false,
     forPresent: Boolean(currentFOR),
-    checkpointPresent: missionContext.some((document: any) => document.type === "CHECKPOINT"),
-    handoffCount: missionContext.filter((document: any) => document.type === "HANDOFF").length,
+    existingORCount,
+    initialProtocolMissing: [
+      !checkpointPresent ? "CHECKPOINT" : null,
+      handoffCount === 0 ? "HANDOFF" : null,
+      !currentBP ? "BLUEPRINT" : currentBP.sourceDocumentVersionId !== currentTR?.versionId ? "BLUEPRINT_REVIEW" : null,
+      !currentFR ? "FR" : currentFR.sourceDocumentVersionId !== currentTR?.versionId ? "FR_REVIEW" : null,
+      !currentFOR ? "FOR" : null,
+    ].filter(Boolean),
   };
 
   const workflowInstructions = [
     "PROTOCOLO OBRIGATÓRIO DE MISSÃO SOFIA:",
-    "0. A aprovação do TR vigente é a autorização humana suficiente para o despacho. A missão já foi delegada a você para execução: nunca a mantenha PAUSED/STAGED aguardando Blueprint, nunca solicite ao operador 'Gerar Blueprint e liberar' e nunca diga que o BP READY é pré-requisito para iniciar. O BP é um artefato produzido por você depois de receber a missão, não uma condição de despacho.",
-    "1. Sua primeira ação é conferir o inventário documental recebido, as versões e a vinculação do TR. Confirme que a versão vigente do TR está VALIDATED/ACTIVE/REORIENTED e registre no checklist se é NOVA MISSÃO ou CONTINUIDADE. Se o TR não estiver validado, reporte a inconsistência documental; não invente autorização.",
-    "2. Em uma nova missão, não invente BP, OR ou FOR anteriores. O TR aprovado e o FR draft são a base inicial. Prepare você mesmo o BP a partir do TR, persista-o como READY vinculado à versão exata do TR, e emita o primeiro CHECKPOINT e HANDOFF antes de iniciar as etapas. A criação do BP não exige aprovação adicional do operador.",
-    "3. O BP é criado pelo agente executor após a delegação. Se já existir BP mas o vínculo de versão com o TR vigente estiver inconsistente, reprepare e versiona o BP antes de executar qualquer etapa. Depois de alinhado ao TR vigente, não altere BP nem TR durante a execução.",
-    "4. Execute sequencialmente todas as etapas do BP. Antes de cada etapa, revise TR, BP, FR, FOR e o OR da etapa anterior; confirme o objetivo e os critérios de aceite da etapa atual.",
-    "5. Ao concluir cada etapa, produza um OR próprio daquela etapa, atualize o FR com a evolução e os resultados, atualize o FOR com problemas, soluções e aprendizados operacionais, e grave CHECKPOINT e HANDOFF para a próxima etapa.",
-    "6. Continue para a etapa seguinte sem aguardar aprovação adicional. Não encerre a missão enquanto houver etapa pendente.",
-    "7. FR é informativo: objetivo, desenvolvimento, resultados e conclusão da missão. FOR é operacional: consolida os ORs, problemas, soluções e aprendizados. Não misture essas finalidades.",
-    "8. TR e BP não devem ser revisados pelo fluxo de execução. Atualize os demais artefatos pertinentes.",
-    "9. Após cada etapa, emita um bloco SOFIA_MISSION_UPDATE com JSON válido, sem cercas Markdown, contendo os documentos criados/atualizados. No bloco final, inclua execution_complete=true, plan_step_ids e completed_step_ids somente quando todas as etapas estiverem concluídas; nesse bloco final, FR e FOR devem estar em state PUBLISHED.",
-    "10. Cada documento deve conter type (BLUEPRINT, FR, OR, FOR, CHECKPOINT ou HANDOFF), documentKey estável, title, state e content. Use OR-<stepId> e HANDOFF-<stepId> como documentKeys de cada etapa; CHECKPOINT, FR e FOR usam chaves estáveis. Para o BP inicial, use documentKey BLUEPRINT e state READY. Nunca inclua TR ou ORIGINAL_REQUEST na lista de atualizações.",
-    "Formato exato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"BLUEPRINT\",\"documentKey\":\"BLUEPRINT\",\"title\":\"BP — ...\",\"state\":\"READY\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
+    "0. A aprovação do TR vigente é a autorização humana suficiente para o despacho. A missão já foi delegada a você para execução: nunca a mantenha PAUSED/STAGED aguardando BP, FR, CHECKPOINT, HANDOFF ou FOR; nunca solicite ao operador que gere esses documentos ou libere novamente a missão. Todos esses artefatos operacionais são responsabilidade do agente executor após o recebimento.",
+    "1. Confira o inventário documental, as versões e a proveniência. A versão vigente do TR deve estar VALIDATED/ACTIVE/REORIENTED. Use o CHECKLIST DE INVENTÁRIO fornecido pelo SCP: se não houver nenhum artefato operacional (CHECKPOINT, HANDOFF, BLUEPRINT, FR, FOR ou OR), e existirem apenas a solicitação original e o TR, classifique como NOVA MISSÃO. Se houver qualquer artefato operacional, classifique como CONTINUIDADE. Se o TR não estiver validado, registre a inconsistência e não invente autorização.",
+    "2. Em NOVA MISSÃO, crie e persista os documentos iniciais nesta ordem obrigatória, antes de executar qualquer etapa: (1) CHECKPOINT inicial, registrando recebimento, estado e ponto de partida; (2) HANDOFF inicial, registrando contexto, responsabilidade assumida e próxima ação; (3) BP/BLUEPRINT, derivado do TR aprovado e vinculado à versão exata, em state READY; (4) FR, relatório informativo inicial, vinculado à versão exata do TR, em state DRAFT; (5) FOR, relatório operacional inicial, em state DRAFT. O FR e o FOR também são elaborados e mantidos por você, nunca pelo sistema. Não invente ORs ou resultados anteriores. A criação desses documentos não exige nova aprovação do operador.",
+    "3. Em CONTINUIDADE, leia e reconcilie todos os artefatos existentes, versões, estados, ORs e checkpoints. Preserve o histórico e não recrie documentos válidos. Se faltar algum artefato inicial ou seu vínculo estiver incorreto, crie/revise somente o necessário, respeitando a ordem CHECKPOINT, HANDOFF, BP, FR, FOR. Se o BP ou FR não estiver vinculado à versão vigente aprovada do TR, corrija-o antes de continuar. Depois de alinhados, não altere TR nem BP durante a execução.",
+    "4. Somente depois de persistir e conferir os documentos iniciais, execute sequencialmente as etapas do BP. Antes de cada etapa, revise TR, BP, FR, FOR, CHECKPOINT, HANDOFF e o OR da etapa anterior; confirme objetivo e critérios de aceite.",
+    "5. Ao concluir cada etapa, produza um OR próprio daquela etapa, atualize o FR com evolução/resultados, atualize o FOR com problemas/soluções/aprendizados e grave CHECKPOINT e HANDOFF para a próxima etapa. Persista as atualizações antes de avançar.",
+    "6. Continue para a etapa seguinte sem aguardar aprovação adicional. Não encerre enquanto houver etapa pendente ou artefato obrigatório não persistido.",
+    "7. FR é informativo: objetivo, desenvolvimento, resultados e conclusão da missão. FOR é operacional: consolida ORs, problemas, soluções e aprendizados. Não misture essas finalidades.",
+    "8. TR é a compreensão aprovada do pedido e não deve ser alterado pelo fluxo de execução. BP é o plano operacional e não deve ser modificado durante sua execução; atualize os demais artefatos pertinentes.",
+    "9. Ao final, confira a conclusão de todas as etapas, os ORs, CHECKPOINT, HANDOFF, BP, FR e FOR. Produza o OR final e atualize FR/FOR para state PUBLISHED. Só emita execution_complete=true, com plan_step_ids e completed_step_ids completos, quando todos os documentos de controle e entregáveis exigidos estiverem persistidos e conferidos.",
+    "10. Após cada etapa e no encerramento, emita um bloco SOFIA_MISSION_UPDATE com JSON válido, sem cercas Markdown, contendo os documentos criados/atualizados. Cada documento deve conter type (BLUEPRINT, FR, OR, FOR, CHECKPOINT ou HANDOFF), documentKey estável, title, state e content. Use OR-<stepId> e HANDOFF-<stepId> como documentKeys por etapa; use CHECKPOINT, BLUEPRINT, FR e FOR como chaves estáveis; para o HANDOFF inicial use HANDOFF-INITIAL. Nunca inclua TR ou ORIGINAL_REQUEST na lista de atualizações.",
+    "Formato exato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"CHECKPOINT\",\"documentKey\":\"CHECKPOINT\",\"title\":\"Checkpoint inicial — ...\",\"state\":\"PUBLISHED\",\"content\":\"...\"},{\"type\":\"HANDOFF\",\"documentKey\":\"HANDOFF-INITIAL\",\"title\":\"Handoff inicial — ...\",\"state\":\"PUBLISHED\",\"content\":\"...\"},{\"type\":\"BLUEPRINT\",\"documentKey\":\"BLUEPRINT\",\"title\":\"BP — ...\",\"state\":\"READY\",\"content\":\"...\"},{\"type\":\"FR\",\"documentKey\":\"FR\",\"title\":\"FR — ...\",\"state\":\"DRAFT\",\"content\":\"...\"},{\"type\":\"FOR\",\"documentKey\":\"FOR\",\"title\":\"FOR — ...\",\"state\":\"DRAFT\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
   ].join("\n");
 
   const prompt = [
     `Missão Sofia #${task.id}: ${task.title}`,
     task.description ? `\nSolicitação e escopo:\n${task.description}` : "",
     "\nINVENTÁRIO DOCUMENTAL VIGENTE (fonte para conferência de versões):\n" + JSON.stringify(missionContext),
+    "\nCHECKLIST DE INVENTÁRIO E CLASSIFICAÇÃO DA MISSÃO:\n" + JSON.stringify(missionInventoryCheck),
     "\n" + workflowInstructions,
     continuationContext ? `\nCheckpoint e histórico da execução anterior:\n${continuationContext}\nContinue do ponto registrado, sem repetir trabalho concluído.` : "",
     "\nAo concluir, deixe os artefatos atualizados e apresente uma síntese objetiva com resultado, evidências, limitações e próximos passos.",

@@ -76,12 +76,12 @@ try {
     sql.unsafe(missionDispatchGateMigration),
   );
 
-  const missionArtifactMigration = await readFile(
-    new URL("../drizzle/0017_mission_fr_and_agent_protocol_gate.sql", import.meta.url),
+  const missionAgentProtocolMigration = await readFile(
+    new URL("../drizzle/0018_agent_owned_mission_protocol.sql", import.meta.url),
     "utf8",
   );
-  await runStep("Require initial FR linked to validated TR; keep Blueprint agent-authored", () =>
-    sql.unsafe(missionArtifactMigration),
+  await runStep("Keep mission dispatch TR-only; agent authors CHECKPOINT, HANDOFF, BP, FR and FOR", () =>
+    sql.unsafe(missionAgentProtocolMigration),
   );
 
   const activityLogMigration = await readFile(

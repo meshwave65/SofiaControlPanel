@@ -14,6 +14,7 @@ const dbMock = vi.hoisted(() => ({
   claimStagedTask: vi.fn(),
   claimStagedTaskWithAvailableAgent: vi.fn(),
   getAgentsByOwnerId: vi.fn(),
+  getManusCredentialsForAgent: vi.fn(),
   recordAgentCreditSyncError: vi.fn(),
   updateTaskExecution: vi.fn(),
   createTask: vi.fn(),
@@ -167,6 +168,7 @@ describe("SofiaOrchestrator.startTask", () => {
       manusToken: "encrypted-token", creditsRemaining: 300,
       creditsUpdatedAt: new Date(Date.now() - 60 * 60 * 1000),
     }]);
+    dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-manus-token" });
     dbMock.getAllTasksGlobal.mockResolvedValue([stagedTask]);
     manusMock.syncAgentCredits.mockResolvedValue(100);
     await SofiaOrchestrator.refreshAgentEligibilityPool();
