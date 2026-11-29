@@ -802,8 +802,14 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         allPages: normalizedStatus === "stopped" || normalizedStatus === "error",
       });
       messagesAvailable = true;
-      const artifactResult = await persistManusTaskAttachments(task, messages);
-      artifactSyncComplete = artifactResult.complete;
+      const artifactSyncEnabled = ["running", "manual_pause_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
+      if (artifactSyncEnabled) {
+        const artifactResult = await persistManusTaskAttachments(task, messages);
+        artifactSyncComplete = artifactResult.complete;
+      } else {
+        // Não retroaplicar a nova rotina a estados legados de reconciliação documental.
+        artifactSyncComplete = true;
+      }
     } catch (error) {
       artifactSyncComplete = false;
       console.warn(`[Manus] Não foi possível recuperar/persistir anexos da tarefa ${task.id}:`, error instanceof Error ? error.message : error);
