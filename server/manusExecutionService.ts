@@ -32,11 +32,14 @@ export type ManusAttachment = {
 export type ManusMessageEvent = {
   id?: string;
   type?: string;
+  timestamp?: number;
   created_at?: string;
+  user_message?: { content?: string; attachments?: ManusAttachment[] };
   assistant_message?: {
     content?: string | Array<{ type?: string; text?: string }>;
     attachments?: ManusAttachment[];
   };
+  error_message?: { content?: string; error_type?: string };
 };
 type ManusMessagesResponse = ManusTaskResponse & {
   messages?: ManusMessageEvent[];
@@ -473,6 +476,82 @@ function assistantText(message: ManusMessageEvent) {
     .trim();
 }
 
+/**
+ * Copia a conversa visível da tarefa Manus para o Message Manager do SCP.
+ * IDs externos garantem idempotência; timestamp mantém a ordem apresentada pela Manus.
+ */
+export async function persistManusConversationMessages(
+  task: NonNullable<LocalTask>,
+  events: ManusMessageEvent[],
+) {
+  if (!task.createdBy || !task.manusTaskId) {
+    throw new Error("Tarefa Manus sem proprietário ou identificador externo.");
+  }
+
+  const types = await db.getAllMessageTypes();
+  const typeIdByName = new Map(types.map((item: any) => [
+    String(item.name).toLowerCase().replace(/[\\s_-]/g, ""),
+    item.id,
+  ]));
+  const userTypeId = typeIdByName.get("message");
+  const assistantTypeId = typeIdByName.get("reply");
+  if (!userTypeId || !assistantTypeId) {
+    throw new Error("Tipos Message/Reply não estão cadastrados no Message Manager.");
+  }
+
+  let persisted = 0;
+  let skipped = 0;
+  for (const event of [...events].reverse()) {
+    if (!event.id) {
+      if (["user_message", "assistant_message", "error_message"].includes(event.type || "")) {
+        throw new Error("Evento de conversa Manus sem ID externo; sincronização incompleta.");
+      }
+      continue;
+    }
+
+    let content = "";
+    let isAssistant = false;
+    let typeId = userTypeId;
+    if (event.type === "user_message") {
+      content = String(event.user_message?.content || "").trim();
+    } else if (event.type === "assistant_message") {
+      content = assistantText(event);
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "error_message") {
+      content = String(event.error_message?.content || "").trim();
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else {
+      continue;
+    }
+
+    if (!content) continue;
+    const timestamp = typeof event.timestamp === "number" && Number.isFinite(event.timestamp)
+      ? new Date(event.timestamp)
+      : event.created_at
+        ? new Date(event.created_at)
+        : new Date();
+    if (Number.isNaN(timestamp.getTime())) {
+      throw new Error(`Evento Manus ${event.id} contém timestamp inválido.`);
+    }
+
+    const created = await db.createManusConversationMessage({
+      taskId: task.id,
+      senderId: task.createdBy,
+      typeId,
+      content,
+      isAssistant,
+      externalMessageId: event.id,
+      createdAt: timestamp,
+    });
+    if (created) persisted += 1;
+    else skipped += 1;
+  }
+
+  return { persisted, skipped, received: events.length };
+}
+
 type MissionAgentUpdateResult = {
   updatedDocuments: number;
   missionContentComplete: boolean;
@@ -506,100 +585,6 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     if (message.type !== "assistant_message") continue;
     const messageText = assistantText(message);
     if (!messageText) continue;
-    // Preserve the complete assistant response as an immutable raw OR.
-    // Structured documents below remain independently versioned and authoritative.
-    const messageIdentity = String(message.id || createHash("sha256").update(messageText, "utf8").digest("hex"))
-      .replace(/[^A-Za-z0-9_-]/g, "_")
-      .slice(0, 48);
-    const rawChunks = messageText.match(/[\s\S]{1,80000}/g) ?? [];
-    for (let part = 0; part < rawChunks.length; part += 1) {
-      const documentKey = `OR-MANUS-${messageIdentity}${rawChunks.length > 1 ? `-${String(part + 1).padStart(3, "0")}` : ""}`;
-      const content = rawChunks[part];
-      const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
-      const existing = documents.find((document: any) => document.documentKey === documentKey);
-      if (existing?.latestVersion) {
-        const latest = await db.getMissionDocumentVersionForTask(
-          missionRootId,
-          existing.id,
-          existing.latestVersion.version,
-          task.createdBy,
-          false,
-        );
-        const previousHash = latest?.version?.contentHash
-          || (latest?.version?.content
-            ? createHash("sha256").update(latest.version.content, "utf8").digest("hex")
-            : null);
-        if (previousHash === contentHash) continue;
-      }
-      const versionInput = {
-        content,
-        state: "PUBLISHED" as const,
-        authorType: "AGENT" as const,
-        authorAgentId: task.agentId,
-        sourceDocumentVersionId: null,
-        provenance: {
-          origin: "MANUS_RAW_ASSISTANT_MESSAGE",
-          taskId: task.id,
-          manusTaskId: task.manusTaskId,
-          sourceTRVersion: trDocument.latestVersion.version,
-          messageId: message.id ?? null,
-          part: part + 1,
-          totalParts: rawChunks.length,
-        },
-        changeSummary: "Preservação integral da resposta textual original da Manus",
-        contentHash,
-        publishedAt: new Date(),
-      };
-      if (existing) {
-        const createdVersion = await db.createMissionDocumentRevision({
-          taskId: missionRootId,
-          documentId: existing.id,
-          ownerId: task.createdBy,
-          canViewAll: false,
-          version: versionInput,
-        });
-        existing.latestVersion = {
-          id: createdVersion.id,
-          version: createdVersion.version,
-          state: createdVersion.state,
-          authorType: createdVersion.authorType,
-          createdAt: createdVersion.createdAt,
-          publishedAt: createdVersion.publishedAt,
-          sourceDocumentVersionId: createdVersion.sourceDocumentVersionId,
-          changeSummary: createdVersion.changeSummary,
-        };
-      } else {
-        const title = `OR bruto Manus — ${task.title}`.slice(0, 255);
-        const created = await db.createMissionDocumentWithVersion({
-          taskId: missionRootId,
-          ownerId: task.createdBy,
-          canViewAll: false,
-          typeKey: "OR",
-          documentKey,
-          title,
-          version: versionInput,
-        });
-        documents.push({
-          id: created.document.id,
-          taskId: missionRootId,
-          documentKey,
-          title,
-          typeKey: "OR",
-          latestVersion: {
-            id: created.version.id,
-            version: created.version.version,
-            state: created.version.state,
-            authorType: created.version.authorType,
-            createdAt: created.version.createdAt,
-            publishedAt: created.version.publishedAt,
-            sourceDocumentVersionId: created.version.sourceDocumentVersionId,
-            changeSummary: created.version.changeSummary,
-          },
-        });
-      }
-      updatedDocuments += 1;
-    }
-
     const blocks = messageText.match(/<SOFIA_MISSION_UPDATE>[\s\S]*?<\/SOFIA_MISSION_UPDATE>/g) ?? [];
     for (const block of blocks) {
       let payload: any;
@@ -914,6 +899,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   // Em pausa manual com jobs ainda ativos, aguarda a confirmação antes da varredura final.
   let messages: ManusMessageEvent[] = [];
   let messagesAvailable = false;
+  let messageSyncComplete = true;
   let artifactSyncComplete = false;
   const deferArtifactScan = task.manusStatus === "manual_pause_pending"
     && normalizedStatus === "stopped"
@@ -928,6 +914,15 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         allPages: true,
       });
       messagesAvailable = true;
+      try {
+        const conversationResult = await persistManusConversationMessages(task, messages);
+        if (conversationResult.persisted > 0) {
+          console.log(`[Manus] ${conversationResult.persisted} mensagem(ns) da conversa persistida(s) no SCP para tarefa #${task.id}.`);
+        }
+      } catch (conversationError) {
+        messageSyncComplete = false;
+        console.warn(`[Manus] Falha ao persistir a conversa da tarefa #${task.id}:`, conversationError instanceof Error ? conversationError.message : conversationError);
+      }
       const artifactSyncEnabled = ["running", "manual_pause_pending", "manual_resume_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
       if (artifactSyncEnabled) {
         const artifactResult = await persistManusTaskAttachments(task, messages);
@@ -946,7 +941,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   // Só finaliza em PAUSED quando a Manus confirma stopped e nenhum job em background.
   if (task.manusStatus === "manual_pause_pending") {
     if (normalizedStatus === "stopped" && externalTask.has_running_background_jobs === false) {
-      if (!artifactSyncComplete) {
+      if (!artifactSyncComplete || !messageSyncComplete) {
         await db.updateTaskExecution(task.id, {
           manusStatus: "manual_pause_pending",
           creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
@@ -965,7 +960,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       return { taskId: task.id, manusStatus: "stopped", creditsUsed: externalTask.credit_usage ?? null };
     }
     if (normalizedStatus === "error") {
-      if (!artifactSyncComplete) {
+      if (!artifactSyncComplete || !messageSyncComplete) {
         await db.updateTaskExecution(task.id, {
           manusStatus: "manual_pause_pending",
           creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
