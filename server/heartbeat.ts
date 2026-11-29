@@ -1,7 +1,7 @@
 import * as db from "./db";
 import { notifyOwner } from "./_core/notification";
 import { invokeLLM } from "./_core/llm";
-import { syncAllAgentCredits, syncRunningManusTasks } from "./manusExecutionService";
+import { syncAllAgentCredits, syncCompletedManusTaskReports, syncRunningManusTasks } from "./manusExecutionService";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
@@ -72,6 +72,9 @@ export async function startHeartbeatSystem() {
     try {
       await syncAllAgentCredits();
       await syncRunningManusTasks();
+      // A task can become DONE in the preceding poll; recover its final report
+      // on the same lifecycle loop, with the service's idempotency guard.
+      await syncCompletedManusTaskReports();
       await SofiaOrchestrator.resumeCreditBlockedTasks();
     } catch (error) {
       console.error("[Heartbeat] Erro ao verificar créditos:", error);
