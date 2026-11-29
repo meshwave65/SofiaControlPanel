@@ -31,7 +31,8 @@ function missionKeyFor(task: MirrorTask) {
 }
 
 function pathFor(task: MirrorTask, missionKey: string) {
-  return task.githubPath || `SCP/missions/${missionKey}.md`;
+  const configuredPath = task.githubPath?.replace(/^missions\//, "SCP/missions/");
+  return configuredPath || `SCP/missions/${missionKey}.md`;
 }
 
 function markdownValue(value: unknown) {
