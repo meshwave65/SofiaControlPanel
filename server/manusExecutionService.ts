@@ -91,8 +91,8 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
   const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR"]);
   const existingOperationalArtifactTypes = missionContext
     .filter((document: any) => operationalDocumentTypes.has(document.type))
-    .map((document: any) => document.type)
-    .filter((type: string, index: number, types: string[]) => types.indexOf(type) === index)
+    .map((document: any): string => String(document.type))
+    .filter((type, index, types) => types.indexOf(type) === index)
     .sort();
   const checkpointPresent = missionContext.some((document: any) => document.type === "CHECKPOINT");
   const handoffCount = missionContext.filter((document: any) => document.type === "HANDOFF").length;
