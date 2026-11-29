@@ -1905,6 +1905,8 @@ export const appRouter = router({
               await syncManusConversationForTask(task);
             } catch (error) {
               console.warn(`[Messages] Falha ao atualizar conversa Manus da tarefa #${task.id}:`, error instanceof Error ? error.message : error);
+              // The Message Manager polls every 5s; record the attempt to avoid retrying a failed API call on every poll.
+              await db.updateTaskExecution(task.id, {});
             }
           }
         }
