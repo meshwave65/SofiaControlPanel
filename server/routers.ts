@@ -8,7 +8,7 @@ import * as db from "./db";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { TRPCError } from "@trpc/server";
 import { getConsolidatedTaskReport, listTaskArtifacts, uploadConsolidatedTaskReport } from "./controlPanelStorage";
-import { resumeManusTask, sendManusMessageAndWait, stopManusTask, syncAgentCredits } from "./manusExecutionService";
+import { resumeManusTask, sendManusMessageAndWait, stopManusTask, syncAgentCredits, syncManusConversationForTask } from "./manusExecutionService";
 import { mirrorMissionToGitHub, mirrorTaskToGitHub } from "./githubMissionMirror";
 import { invokeLLM } from "./_core/llm";
 import { buildSofiaConversation, buildSofiaGeneralConversation, extractTextContent, normalizeOperatorMessage, OPERATOR_MESSAGE_MAX_LENGTH, SOFIA_MESSAGE_TOOLS, SOFIA_GENERAL_MESSAGE_TOOLS } from "./messageService";
@@ -1894,6 +1894,17 @@ export const appRouter = router({
         const task = await db.getTaskById(input.taskId);
         if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
+        }
+        if (task.agentId && task.manusTaskId) {
+          const lastSyncedAt = task.lastSyncedAt ? new Date(task.lastSyncedAt).getTime() : 0;
+          const conversationIsStale = !Number.isFinite(lastSyncedAt) || Date.now() - lastSyncedAt >= 30_000;
+          if (conversationIsStale) {
+            try {
+              await syncManusConversationForTask(task);
+            } catch (error) {
+              console.warn(`[Messages] Falha ao atualizar conversa Manus da tarefa #${task.id}:`, error instanceof Error ? error.message : error);
+            }
+          }
         }
         return ctx.user.role === "admin" ? db.getMessagesByTaskId(input.taskId) : db.getMessagesByOwner(ctx.user.id, input.taskId);
       }),
