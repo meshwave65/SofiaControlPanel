@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import * as db from "./db";
 import { uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
-import { mirrorMissionToGitHub } from "./githubMissionMirror";
+import { mirrorMissionToGitHub, mirrorTaskArtifactToGitHub } from "./githubMissionMirror";
 
 const MANUS_API_BASE = "https://api.manus.ai/v2";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -406,6 +406,11 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
       });
       if (result.alreadyExists) skipped += 1;
       else persisted += 1;
+
+      const githubMirror = await mirrorTaskArtifactToGitHub(task.id, result.path, data, result.contentHash);
+      if (githubMirror.status !== "synced") {
+        throw new Error(githubMirror.error || `Espelhamento GitHub do artefato pendente (${githubMirror.status}).`);
+      }
     } catch (error) {
       errors.push(`${attachment.filename || attachment.file_uid || "anexo"}: ${error instanceof Error ? error.message : String(error)}`);
     }
