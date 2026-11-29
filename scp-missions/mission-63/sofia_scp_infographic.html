@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sofia Control Panel — Infográfico</title>
+<style>
+@page { size: 1440px 1820px; margin: 0; }
+*{box-sizing:border-box} body{margin:0;background:#09111f;color:#edf4ff;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:1440px;padding:76px 84px 56px;margin:0 auto;background:radial-gradient(ellipse at 78% 0%,rgba(48,100,190,.25),transparent 36%),linear-gradient(160deg,#0a1424 0%,#0b1525 60%,#101c2e 100%);overflow:hidden}
+.eyebrow{display:flex;align-items:center;gap:12px;color:#81d7ca;font-size:16px;font-weight:750;letter-spacing:.18em;text-transform:uppercase}.dot{width:11px;height:11px;border-radius:50%;background:#59d9c4;box-shadow:0 0 18px #59d9c4}
+h1{font-size:64px;line-height:1.04;letter-spacing:-.045em;margin:22px 0 15px;max-width:900px}.lead{font-size:22px;line-height:1.5;color:#b8c8dc;max-width:950px;margin:0}
+.hero{position:relative;border:1px solid #243650;border-radius:28px;padding:28px 34px;margin:42px 0 30px;background:linear-gradient(110deg,rgba(26,43,67,.96),rgba(19,34,55,.96));display:grid;grid-template-columns:1.05fr 1fr;gap:26px;align-items:center}.hero h2{font-size:24px;margin:0 0 10px}.hero p{color:#afc1d7;font-size:16px;line-height:1.55;margin:0}.mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.mini{padding:15px 12px;border-radius:15px;background:#101d2f;border:1px solid #293d57;text-align:center}.mini b{display:block;color:#71dccc;font-size:15px;margin-bottom:5px}.mini span{font-size:12px;color:#b9c8da}
+.section-title{display:flex;align-items:center;gap:14px;margin:34px 0 17px;font-size:21px;font-weight:750;letter-spacing:.01em}.section-title i{font-style:normal;color:#07121e;background:#63d8c6;border-radius:9px;padding:7px 10px;font-size:13px;letter-spacing:.04em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{background:#111e30;border:1px solid #263b55;border-radius:20px;padding:23px 22px;min-height:172px}.card .icon{width:39px;height:39px;border-radius:12px;display:grid;place-items:center;background:#1c354b;color:#71dfcf;font-size:19px;font-weight:800;margin-bottom:14px}.card h3{margin:0 0 8px;font-size:19px}.card p{margin:0;color:#aabbd0;font-size:14px;line-height:1.5}
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;align-items:stretch}.step{position:relative;padding:19px 15px;background:#121f32;border:1px solid #2a405d;border-radius:17px;min-height:132px}.step:not(:last-child):after{content:"›";position:absolute;right:-14px;top:39px;font-size:28px;color:#68d7c8;font-weight:800;z-index:2}.num{font-size:12px;color:#6de0ce;letter-spacing:.1em;font-weight:800}.step b{display:block;font-size:16px;margin:9px 0 5px}.step p{font-size:12px;line-height:1.45;color:#aebfd2;margin:0}
+.lower{display:grid;grid-template-columns:1fr 1fr;gap:17px;margin-top:17px}.panel{background:#111e30;border:1px solid #263b55;border-radius:20px;padding:22px 24px}.panel h3{font-size:18px;margin:0 0 14px}.list{display:grid;gap:10px}.row{display:flex;gap:11px;align-items:flex-start;color:#b7c7d9;font-size:14px;line-height:1.45}.tick{flex:0 0 22px;height:22px;display:grid;place-items:center;border-radius:7px;background:#163c3c;color:#6fe0cb;font-weight:900}.tag{display:inline-block;border:1px solid #31526e;border-radius:999px;padding:6px 10px;color:#86dbd0;font-size:12px;font-weight:700;margin:0 6px 7px 0}.source{margin-top:30px;padding-top:18px;border-top:1px solid #263951;color:#8295ac;font-size:12px;line-height:1.5;display:flex;justify-content:space-between;gap:22px}.source strong{color:#aebed0}
+</style></head>
+<body><main>
+<div class="eyebrow"><span class="dot"></span> MeshWave · plataforma Sofia</div>
+<h1>Sofia Control Panel</h1>
+<p class="lead">Um painel para organizar agentes e missões, acompanhar a execução e manter contexto, relatórios e arquivos no mesmo fluxo operacional.</p>
+<section class="hero">
+<div><h2>Da solicitação à execução acompanhada</h2><p>O SCP reúne interface operacional, serviços autenticados e registros da missão. Operadores acompanham o trabalho da Sofia e dos agentes, consultam mensagens e conferem os artefatos vinculados.</p></div>
+<div class="mini-grid"><div class="mini"><b>01 · Organizar</b><span>Agentes e missões</span></div><div class="mini"><b>02 · Executar</b><span>Fluxo e acompanhamento</span></div><div class="mini"><b>03 · Conferir</b><span>Relatórios e arquivos</span></div></div>
+</section>
+<div class="section-title"><i>01</i> Áreas principais do painel</div>
+<section class="grid">
+<article class="card"><div class="icon">A</div><h3>Agentes</h3><p>Área para visualizar e acompanhar os agentes disponíveis na operação.</p></article>
+<article class="card"><div class="icon">M</div><h3>Missões</h3><p>Lista e detalhes para acompanhar solicitações, estados de execução e documentos da missão.</p></article>
+<article class="card"><div class="icon">↔</div><h3>Mensagens</h3><p>Conversa vinculada à missão, solicitações, mensagens e anexos em contexto.</p></article>
+</section>
+<div class="section-title"><i>02</i> Ciclo operacional da missão</div>
+<section class="flow">
+<div class="step"><span class="num">ETAPA 01</span><b>Solicitação</b><p>Registrar o objetivo e o contexto recebido.</p></div>
+<div class="step"><span class="num">ETAPA 02</span><b>Entendimento</b><p>TR organiza escopo e critérios; validação define a compreensão aprovada.</p></div>
+<div class="step"><span class="num">ETAPA 03</span><b>Planejamento</b><p>Blueprint estrutura etapas, dependências e evidências.</p></div>
+<div class="step"><span class="num">ETAPA 04</span><b>Execução</b><p>Agentes trabalham e o painel acompanha estado e progresso.</p></div>
+<div class="step"><span class="num">ETAPA 05</span><b>Conferência</b><p>Relatórios e arquivos registram resultados e evidências.</p></div>
+</section>
+<div class="section-title"><i>03</i> Governança, contexto e evidências</div>
+<section class="lower">
+<div class="panel"><h3>Documentos que dão contexto</h3><div class="list">
+<div class="row"><span class="tick">✓</span><span><strong>TR + Blueprint</strong> — compreensão aprovada e plano de execução.</span></div>
+<div class="row"><span class="tick">✓</span><span><strong>FR + FOR</strong> — evolução informativa e registro operacional.</span></div>
+<div class="row"><span class="tick">✓</span><span><strong>Checkpoint + handoff</strong> — estado atual e continuidade do trabalho.</span></div>
+</div></div>
+<div class="panel"><h3>Segurança e artefatos</h3><div class="list">
+<div class="row"><span class="tick">✓</span><span>Identidade autenticada no backend; operações protegidas usam a sessão validada.</span></div>
+<div class="row"><span class="tick">✓</span><span>Artefatos associados ao proprietário e à missão, com armazenamento privado do SCP.</span></div>
+<div class="row"><span class="tick">✓</span><span>Downloads privados via links assinados temporários; arquivo relido e hash conferido.</span></div>
+</div></div>
+</section>
+<div class="section-title"><i>04</i> Uma visão conectada</div>
+<section class="panel"><div><span class="tag">Operador</span><span class="tag">Sofia</span><span class="tag">Agentes</span><span class="tag">Missões</span><span class="tag">Mensagens</span><span class="tag">Documentos</span><span class="tag">Storage privado</span></div><div class="row" style="margin-top:8px"><span class="tick">→</span><span>Uma superfície de controle para dar visibilidade ao trabalho, preservar a cadeia de contexto e facilitar a verificação do que foi executado.</span></div></section>
+<footer class="source"><span><strong>Fonte:</strong> repositório meshwave65/SofiaControlPanel — README, navegação, telas e módulo de storage consultados em 29 nov 2026.<br><strong>Referência:</strong> info.sevenrock.com.br · <strong>Timestamp:</strong> 2026-11-29T16:24:00Z</span><span>Sofia Control Panel · Infográfico informativo</span></footer>
+</main></body></html>
