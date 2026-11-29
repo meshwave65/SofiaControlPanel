@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ENV } from "./_core/env";
 import * as db from "./db";
 
@@ -130,6 +131,90 @@ ${metadata.map(([key, value]) => `| ${markdownValue(key)} | ${markdownValue(valu
 
 ${version.content || ""}
 `;
+}
+
+export type TaskArtifactMirrorResult = {
+  status: "synced" | "not_configured" | "failed";
+  path: string;
+  sha?: string;
+  error?: string;
+};
+
+/**
+ * Mirrors the exact binary bytes of a task artifact to the mission's GitHub archive.
+ * The storage path is accepted only when it matches the server-derived task prefix.
+ */
+export async function mirrorTaskArtifactToGitHub(
+  taskId: number,
+  storagePath: string,
+  data: Buffer,
+  expectedSha256: string,
+): Promise<TaskArtifactMirrorResult> {
+  if (!ENV.githubPat) {
+    return { status: "not_configured", path: "", error: "GITHUB_PAT não configurado no Render." };
+  }
+  const task = await db.getTaskById(taskId);
+  if (!task) return { status: "failed", path: "", error: `Missão ${taskId} não encontrada.` };
+
+  const ownerId = Number((task as any).ownerUserId ?? task.createdBy);
+  const expectedPrefix = `users/${ownerId}/tasks/${taskId}/artifacts/`;
+  if (!Number.isSafeInteger(ownerId) || ownerId <= 0 || !storagePath.startsWith(expectedPrefix)) {
+    return { status: "failed", path: "", error: "Caminho do artefato não corresponde ao proprietário/tarefa." };
+  }
+  const objectName = storagePath.slice(expectedPrefix.length);
+  if (!objectName || objectName.includes("/") || objectName === "." || objectName === "..") {
+    return { status: "failed", path: "", error: "Nome de objeto inválido para espelhamento GitHub." };
+  }
+  const actualHash = createHash("sha256").update(data).digest("hex");
+  if (actualHash !== expectedSha256) {
+    return { status: "failed", path: "", error: "SHA-256 do artefato diverge do objeto persistido no Storage." };
+  }
+
+  const missionRootId = await db.getMissionRootTaskId(taskId);
+  if (missionRootId == null) return { status: "failed", path: "", error: `Missão raiz não encontrada para ${taskId}.` };
+  const rootTask = missionRootId === task.id ? task : await db.getTaskById(missionRootId);
+  if (!rootTask) return { status: "failed", path: "", error: `Missão raiz ${missionRootId} não encontrada.` };
+
+  const missionKey = missionKeyFor(rootTask as MirrorTask);
+  const path = `missions/${missionKey}/artifacts/${objectName}`;
+  const baseUrl = `https://api.github.com/repos/${encodeURIComponent(ENV.githubOwner)}/${encodeURIComponent(ENV.githubRepo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const content = data.toString("base64");
+
+  try {
+    const current = await githubRequest<{ sha?: string; content?: string }>(
+      `${baseUrl}?ref=${encodeURIComponent(ENV.githubBranch)}`,
+      { method: "GET" },
+    );
+    if (current.response.ok && current.body?.content) {
+      const existing = current.body.content.replace(/\\s/g, "");
+      if (existing === content) {
+        return { status: "synced", path, sha: current.body.sha };
+      }
+    } else if (!current.response.ok && current.response.status !== 404) {
+      return { status: "failed", path, error: `GET GitHub HTTP ${current.response.status}` };
+    }
+
+    const result = await githubRequest<{ content?: { sha?: string }; commit?: { sha?: string } }>(baseUrl, {
+      method: "PUT",
+      body: JSON.stringify({
+        message: `chore(mission): preserve artifact ${missionKey}/${objectName}`,
+        content,
+        branch: ENV.githubBranch,
+        ...(current.response.ok && current.body?.sha ? { sha: current.body.sha } : {}),
+      }),
+    });
+    if (!result.response.ok) {
+      const detail = result.body ? JSON.stringify(result.body) : `HTTP ${result.response.status}`;
+      return { status: "failed", path, error: detail.slice(0, 1000) };
+    }
+    return { status: "synced", path, sha: result.body?.content?.sha || result.body?.commit?.sha };
+  } catch (error) {
+    return {
+      status: "failed",
+      path,
+      error: error instanceof Error ? error.message : "Falha desconhecida ao espelhar artefato no GitHub.",
+    };
+  }
 }
 
 /** Mirrors mission metadata and every latest document version, then records combined sync state. */
