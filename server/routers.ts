@@ -1896,7 +1896,9 @@ export const appRouter = router({
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
         if (task.agentId && task.manusTaskId) {
-          const lastSyncedAt = task.lastSyncedAt ? new Date(task.lastSyncedAt).getTime() : 0;
+          const lastSyncedAt = task.lastSyncedAt
+            ? (task.lastSyncedAt instanceof Date ? task.lastSyncedAt.getTime() : Date.parse(String(task.lastSyncedAt)))
+            : 0;
           const conversationIsStale = !Number.isFinite(lastSyncedAt) || Date.now() - lastSyncedAt >= 30_000;
           if (conversationIsStale) {
             try {
