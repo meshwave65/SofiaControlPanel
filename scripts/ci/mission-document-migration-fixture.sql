@@ -44,5 +44,6 @@ CREATE TABLE sofia.messages (
   "senderId" integer NOT NULL REFERENCES sofia."users"(id),
   "parentMessageId" integer,
   "typeId" integer NOT NULL,
-  content text NOT NULL
+  content text NOT NULL,
+  origin varchar(16) NOT NULL DEFAULT 'internal'
 );
