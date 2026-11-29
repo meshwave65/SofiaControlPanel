@@ -490,7 +490,7 @@ export async function persistManusConversationMessages(
 
   const types = await db.getAllMessageTypes();
   const typeIdByName = new Map(types.map((item: any) => [
-    String(item.name).toLowerCase().replace(/[\\s_-]/g, ""),
+    String(item.name).toLowerCase().replace(/[\s_-]/g, ""),
     item.id,
   ]));
   const userTypeId = typeIdByName.get("message");
