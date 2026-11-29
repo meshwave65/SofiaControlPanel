@@ -28,6 +28,8 @@ describe("Database Helpers - Type Validation", () => {
     expect(typeof db.getTasksByStatus).toBe("function");
     expect(typeof db.getTasksByAgentId).toBe("function");
     expect(typeof db.updateTaskStatus).toBe("function");
+    expect(typeof db.claimStagedTaskWithAvailableAgent).toBe("function");
+    expect(typeof db.inspectTaskAgentEligibility).toBe("function");
     
     // Messages
     expect(typeof db.createMessage).toBe("function");

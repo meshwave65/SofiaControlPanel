@@ -31,7 +31,8 @@ function missionKeyFor(task: MirrorTask) {
 }
 
 function pathFor(task: MirrorTask, missionKey: string) {
-  return task.githubPath || `missions/${missionKey}.md`;
+  const configuredPath = task.githubPath?.replace(/^missions\//, "SCP/missions/");
+  return configuredPath || `SCP/missions/${missionKey}.md`;
 }
 
 function markdownValue(value: unknown) {
@@ -176,7 +177,7 @@ export async function mirrorTaskArtifactToGitHub(
   if (!rootTask) return { status: "failed", path: "", error: `Missão raiz ${missionRootId} não encontrada.` };
 
   const missionKey = missionKeyFor(rootTask as MirrorTask);
-  const path = `missions/${missionKey}/artifacts/${objectName}`;
+  const path = `SCP/missions/${missionKey}/artifacts/${objectName}`;
   const baseUrl = `https://api.github.com/repos/${encodeURIComponent(ENV.githubOwner)}/${encodeURIComponent(ENV.githubRepo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
   const content = data.toString("base64");
 
@@ -314,7 +315,7 @@ export async function mirrorMissionDocumentsToGitHub(taskId: number, ownerId?: n
     if (!stored?.version) continue;
 
     const safeDocumentKey = String(document.documentKey).replace(/[^A-Za-z0-9_-]/g, "_");
-    const path = `missions/${missionKey}/documents/${safeDocumentKey}.md`;
+    const path = `SCP/missions/${missionKey}/documents/${safeDocumentKey}.md`;
     const baseUrl = `https://api.github.com/repos/${encodeURIComponent(ENV.githubOwner)}/${encodeURIComponent(ENV.githubRepo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
     const markdown = missionDocumentMarkdown(document, stored.version);
     const content = Buffer.from(markdown, "utf8").toString("base64");
