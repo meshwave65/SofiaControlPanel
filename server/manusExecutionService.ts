@@ -506,6 +506,100 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     if (message.type !== "assistant_message") continue;
     const messageText = assistantText(message);
     if (!messageText) continue;
+    // Preserve the complete assistant response as an immutable raw OR.
+    // Structured documents below remain independently versioned and authoritative.
+    const messageIdentity = String(message.id || createHash("sha256").update(messageText, "utf8").digest("hex"))
+      .replace(/[^A-Za-z0-9_-]/g, "_")
+      .slice(0, 48);
+    const rawChunks = messageText.match(/[\\s\\S]{1,80000}/g) ?? [];
+    for (let part = 0; part < rawChunks.length; part += 1) {
+      const documentKey = `OR-MANUS-${messageIdentity}${rawChunks.length > 1 ? `-${String(part + 1).padStart(3, "0")}` : ""}`;
+      const content = rawChunks[part];
+      const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
+      const existing = documents.find((document: any) => document.documentKey === documentKey);
+      if (existing?.latestVersion) {
+        const latest = await db.getMissionDocumentVersionForTask(
+          missionRootId,
+          existing.id,
+          existing.latestVersion.version,
+          task.createdBy,
+          false,
+        );
+        const previousHash = latest?.version?.contentHash
+          || (latest?.version?.content
+            ? createHash("sha256").update(latest.version.content, "utf8").digest("hex")
+            : null);
+        if (previousHash === contentHash) continue;
+      }
+      const versionInput = {
+        content,
+        state: "PUBLISHED" as const,
+        authorType: "AGENT" as const,
+        authorAgentId: task.agentId,
+        sourceDocumentVersionId: null,
+        provenance: {
+          origin: "MANUS_RAW_ASSISTANT_MESSAGE",
+          taskId: task.id,
+          manusTaskId: task.manusTaskId,
+          sourceTRVersion: trDocument.latestVersion.version,
+          messageId: message.id ?? null,
+          part: part + 1,
+          totalParts: rawChunks.length,
+        },
+        changeSummary: "Preservação integral da resposta textual original da Manus",
+        contentHash,
+        publishedAt: new Date(),
+      };
+      if (existing) {
+        const createdVersion = await db.createMissionDocumentRevision({
+          taskId: missionRootId,
+          documentId: existing.id,
+          ownerId: task.createdBy,
+          canViewAll: false,
+          version: versionInput,
+        });
+        existing.latestVersion = {
+          id: createdVersion.id,
+          version: createdVersion.version,
+          state: createdVersion.state,
+          authorType: createdVersion.authorType,
+          createdAt: createdVersion.createdAt,
+          publishedAt: createdVersion.publishedAt,
+          sourceDocumentVersionId: createdVersion.sourceDocumentVersionId,
+          changeSummary: createdVersion.changeSummary,
+        };
+      } else {
+        const title = `OR bruto Manus — ${task.title}`.slice(0, 255);
+        const created = await db.createMissionDocumentWithVersion({
+          taskId: missionRootId,
+          ownerId: task.createdBy,
+          canViewAll: false,
+          typeKey: "OR",
+          documentKey,
+          title,
+          version: versionInput,
+        });
+        documents.push({
+          id: created.document.id,
+          taskId: missionRootId,
+          documentKey,
+          title,
+          typeKey: "OR",
+          latestVersion: {
+            id: created.version.id,
+            version: created.version.version,
+            state: created.version.state,
+            authorType: created.version.authorType,
+            createdAt: created.version.createdAt,
+            publishedAt: created.version.publishedAt,
+            sourceDocumentVersionId: created.version.sourceDocumentVersionId,
+            changeSummary: created.version.changeSummary,
+          },
+        });
+      }
+      updatedDocuments += 1;
+    }
+
     const blocks = messageText.match(/<SOFIA_MISSION_UPDATE>[\s\S]*?<\/SOFIA_MISSION_UPDATE>/g) ?? [];
     for (const block of blocks) {
       let payload: any;
@@ -830,7 +924,8 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     try {
       messages = await listManusMessages(task, {
         limit: 200,
-        allPages: normalizedStatus === "stopped" || normalizedStatus === "error",
+        // Preserve the complete Manus conversation, not only the latest page.
+        allPages: true,
       });
       messagesAvailable = true;
       const artifactSyncEnabled = ["running", "manual_pause_pending", "manual_resume_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
