@@ -111,6 +111,14 @@ export default function TaskDetail() {
     { taskId },
     { enabled: canLoadTask && Boolean(taskQuery.data), retry: false },
   );
+  const taskArtifactsQuery = trpc.tasks.listArtifacts.useQuery(
+    { taskId },
+    {
+      enabled: canLoadTask && Boolean(taskQuery.data),
+      retry: false,
+      refetchInterval: ["running", "artifact_sync_pending"].includes(taskQuery.data?.manusStatus ?? "") ? 15000 : false,
+    },
+  );
   const documentsQuery = trpc.tasks.documents.list.useQuery(
     { taskId },
     { enabled: canLoadTask && Boolean(taskQuery.data), retry: false },
@@ -1211,9 +1219,10 @@ export default function TaskDetail() {
 
           {/* Tabs para Subtarefas e Relatórios */}
           <Tabs defaultValue="subtasks" className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="subtasks">Subtarefas ({subtasks.length})</TabsTrigger>
               <TabsTrigger value="messenger">Messenger</TabsTrigger>
+              <TabsTrigger value="files">Arquivos ({taskArtifactsQuery.data?.length ?? 0})</TabsTrigger>
               <TabsTrigger value="reports">Relatórios ({messages.length})</TabsTrigger>
               <TabsTrigger value="consolidated">Consolidado</TabsTrigger>
             </TabsList>
@@ -1325,6 +1334,58 @@ export default function TaskDetail() {
                 <Card className="cad-card">
                   <CardContent className="pt-6 text-center text-muted-foreground">
                     Nenhuma subtarefa criada. Clique em "Fatorizar Tarefa" para decompor.
+                  </CardContent>
+                </Card>
+              )}
+            </TabsContent>
+
+            {/* Arquivos recuperados do Manus e persistidos no Storage privado do SCP. */}
+            <TabsContent value="files" className="mt-6">
+              {taskArtifactsQuery.isLoading ? (
+                <Card className="cad-card">
+                  <CardContent className="pt-6 flex items-center gap-2 text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />Carregando arquivos da tarefa...
+                  </CardContent>
+                </Card>
+              ) : taskArtifactsQuery.isError ? (
+                <Card className="cad-card">
+                  <CardContent className="pt-6 text-sm text-red-500">
+                    Não foi possível listar os arquivos persistidos: {taskArtifactsQuery.error.message}
+                  </CardContent>
+                </Card>
+              ) : taskArtifactsQuery.data?.length ? (
+                <Card className="cad-card">
+                  <CardHeader>
+                    <CardTitle>Artefatos da tarefa</CardTitle>
+                    <CardDescription>Arquivos recuperados da execução Manus e armazenados no bucket privado do SCP.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {taskArtifactsQuery.data.map((artifact, index) => (
+                      <div key={`${artifact.filename}-${index}`} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
+                        <div className="min-w-0">
+                          <p className="break-all text-sm font-medium text-foreground">{artifact.filename}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {artifact.contentType}
+                            {artifact.sizeBytes > 0 ? ` · ${(artifact.sizeBytes / 1024 / 1024).toFixed(2)} MB` : ""}
+                            {artifact.createdAt ? ` · ${new Date(artifact.createdAt).toLocaleString()}` : ""}
+                          </p>
+                        </div>
+                        <a
+                          href={artifact.downloadUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-foreground/5"
+                        >
+                          <Download className="h-4 w-4" />Baixar
+                        </a>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : (
+                <Card className="cad-card">
+                  <CardContent className="pt-6 text-center text-sm text-muted-foreground">
+                    Nenhum arquivo de saída foi persistido nesta tarefa até o momento. Os anexos gerados pelo Manus serão recuperados durante a sincronização da execução.
                   </CardContent>
                 </Card>
               )}

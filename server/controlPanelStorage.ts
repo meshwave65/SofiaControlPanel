@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
 import { ENV } from "./_core/env";
 
 const BUCKET_NAME = "sofia-controlpanel-artifacts";
@@ -78,4 +79,114 @@ export async function getConsolidatedTaskReport(taskId: number) {
     content: await data.text(),
     downloadUrl: await createDownloadUrl(storage, path),
   };
+}
+
+
+export type TaskArtifactUploadInput = {
+  ownerId: number;
+  taskId: number;
+  filename: string;
+  contentType: string;
+  data: Buffer;
+  sourceFileUid?: string | null;
+  sourceVersionUid?: string | null;
+  sourceMessageId?: string | null;
+  sourcePath?: string | null;
+};
+
+const TASK_ARTIFACT_MAX_BYTES = 20 * 1024 * 1024;
+
+function taskArtifactsPrefix(ownerId: number, taskId: number) {
+  if (!Number.isSafeInteger(ownerId) || ownerId <= 0 || !Number.isSafeInteger(taskId) || taskId <= 0) {
+    throw new Error("Proprietário ou tarefa inválidos para armazenamento de artefatos.");
+  }
+  return \`users/\${ownerId}/tasks/\${taskId}/artifacts\`;
+}
+
+function safeArtifactName(value: string) {
+  const normalized = value.normalize("NFKC").replace(/[\/\\]/g, "_").replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "").slice(0, 160);
+  return normalized || "artifact.bin";
+}
+
+function safeArtifactId(value: string) {
+  return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "unknown";
+}
+
+/** Stores a Manus output in the private task directory. The path is always server-derived. */
+export async function uploadTaskArtifact(input: TaskArtifactUploadInput) {
+  if (input.data.byteLength > TASK_ARTIFACT_MAX_BYTES) {
+    throw new Error(\`Arquivo excede o limite atual de 20 MB (\${input.data.byteLength} bytes).\`);
+  }
+  const storage = getStorage();
+  const prefix = taskArtifactsPrefix(input.ownerId, input.taskId);
+  const filename = safeArtifactName(input.filename);
+  const contentHash = createHash("sha256").update(input.data).digest("hex");
+  const identity = input.sourceFileUid
+    ? \`manus_\${safeArtifactId(input.sourceFileUid)}_\${safeArtifactId(input.sourceVersionUid || contentHash)}\`
+    : \`sha256_\${contentHash}\`;
+  const objectName = \`\${identity}__\${filename}\`;
+  const path = \`\${prefix}/\${objectName}\`;
+
+  const existing = await storage.list(prefix, { search: objectName, limit: 5 });
+  if (existing.error) {
+    throw new Error(\`Não foi possível verificar a existência do artefato: \${existing.error.message}\`);
+  }
+  if ((existing.data || []).some((item) => item.name === objectName)) {
+    return { path, filename, sizeBytes: input.data.byteLength, contentHash, alreadyExists: true };
+  }
+
+  const { error } = await storage.upload(path, input.data, {
+    contentType: input.contentType || "application/octet-stream",
+    cacheControl: "3600",
+    upsert: false,
+    metadata: {
+      originalFilename: input.filename.slice(0, 255),
+      contentType: input.contentType || "application/octet-stream",
+      source: "manus",
+      sourceFileUid: input.sourceFileUid || null,
+      sourceVersionUid: input.sourceVersionUid || null,
+      sourceMessageId: input.sourceMessageId || null,
+      sourcePath: input.sourcePath || null,
+      sha256: contentHash,
+      ownerId: input.ownerId,
+      taskId: input.taskId,
+    },
+  });
+  if (error) {
+    const retryCheck = await storage.list(prefix, { search: objectName, limit: 5 });
+    if (!retryCheck.error && (retryCheck.data || []).some((item) => item.name === objectName)) {
+      return { path, filename, sizeBytes: input.data.byteLength, contentHash, alreadyExists: true };
+    }
+    throw new Error(\`Não foi possível persistir o artefato no Supabase Storage: \${error.message}\`);
+  }
+
+  return { path, filename, sizeBytes: input.data.byteLength, contentHash, alreadyExists: false };
+}
+
+/** Lists only the owner's artifacts for the requested task and returns short-lived private download URLs. */
+export async function listTaskArtifacts(taskId: number, ownerId: number) {
+  const storage = getStorage();
+  const prefix = taskArtifactsPrefix(ownerId, taskId);
+  const { data, error } = await storage.list(prefix, {
+    limit: 1000,
+    sortBy: { column: "created_at", order: "desc" },
+  });
+  if (error) throw new Error(\`Não foi possível listar os artefatos da tarefa: \${error.message}\`);
+
+  const files = (data || []).filter((item) => item.id && item.name);
+  return Promise.all(files.map(async (item) => {
+    const path = \`\${prefix}/\${item.name}\`;
+    const { data: signed, error: signedError } = await storage.createSignedUrl(path, SIGNED_URL_TTL_SECONDS, { download: true });
+    if (signedError || !signed?.signedUrl) {
+      throw new Error(\`Não foi possível gerar link privado para \${item.name}: \${signedError?.message || "URL ausente"}\`);
+    }
+    const metadata = (item.metadata || {}) as Record<string, unknown>;
+    return {
+      filename: typeof metadata.originalFilename === "string" ? metadata.originalFilename : item.name,
+      contentType: typeof metadata.contentType === "string" ? metadata.contentType : String(metadata.mimetype || "application/octet-stream"),
+      sizeBytes: Number(metadata.size ?? 0),
+      createdAt: item.created_at || item.updated_at || null,
+      downloadUrl: signed.signedUrl,
+    };
+  }));
 }

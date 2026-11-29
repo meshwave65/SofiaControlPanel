@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = vi.hoisted(() => ({
   getManusCredentialsForAgent: vi.fn(),
+  getAgentById: vi.fn(),
   updateTaskExecution: vi.fn(),
   getAllTasksGlobal: vi.fn(),
   updateAgentCredits: vi.fn(),
@@ -16,10 +17,13 @@ vi.mock("./db", () => dbMock);
 vi.mock("./githubMissionMirror", () => ({
   mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "synced", missionKey: "fixture", path: "missions/fixture.md" }),
 }));
+const storageMock = vi.hoisted(() => ({ uploadTaskArtifact: vi.fn() }));
+vi.mock("./controlPanelStorage", () => storageMock);
 
 import {
   createManusTask,
   findNewAssistantReply,
+  persistManusTaskAttachments,
   resumeManusTask,
   stopManusTask,
   syncAgentCredits,
@@ -30,6 +34,14 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
+    dbMock.getAgentById.mockResolvedValue({ id: 26, ownerId: 7360 });
+    storageMock.uploadTaskArtifact.mockResolvedValue({
+      path: "users/7360/tasks/63/artifacts/fixture__infografico.png",
+      filename: "infografico.png",
+      sizeBytes: 8,
+      contentHash: "fixture-hash",
+      alreadyExists: false,
+    });
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
@@ -50,6 +62,66 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     vi.stubGlobal("fetch", vi.fn());
   });
 
+
+  it("baixa anexo Manus e o entrega ao Storage do proprietário/tarefa corretos", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(Buffer.from("png-data"), {
+      status: 200,
+      headers: { "content-type": "image/png", "content-length": "8" },
+    }));
+
+    const result = await persistManusTaskAttachments({
+      id: 63, agentId: 26, createdBy: 7360, ownerUserId: null, title: "Imagem do SCP",
+    } as any, [{
+      id: "message-1",
+      type: "assistant_message",
+      assistant_message: {
+        content: "Infográfico gerado.",
+        attachments: [{
+          type: "image",
+          filename: "infografico.png",
+          content_type: "image/png",
+          url: "https://private.manuscdn.com/files/signed-fixture",
+          path: "/home/ubuntu/infografico.png",
+          file_uid: "file-63",
+          version_uid: "version-1",
+        }],
+      },
+    }]);
+
+    expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
+    expect(storageMock.uploadTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
+      ownerId: 7360,
+      taskId: 63,
+      filename: "infografico.png",
+      contentType: "image/png",
+      sourceFileUid: "file-63",
+      sourceVersionUid: "version-1",
+      sourceMessageId: "message-1",
+      sourcePath: "/home/ubuntu/infografico.png",
+      data: expect.any(Buffer),
+    }));
+  });
+
+  it("rejeita URL de anexo fora do domínio de download Manus", async () => {
+    const result = await persistManusTaskAttachments({
+      id: 63, agentId: 26, createdBy: 7360, ownerUserId: null, title: "Imagem do SCP",
+    } as any, [{
+      id: "message-2",
+      type: "assistant_message",
+      assistant_message: {
+        attachments: [{
+          filename: "payload.png",
+          url: "https://example.com/payload.png",
+          file_uid: "file-bad",
+          version_uid: "v1",
+        }],
+      },
+    }]);
+
+    expect(result.complete).toBe(false);
+    expect(result.errors[0]).toContain("origem HTTPS não reconhecida");
+    expect(storageMock.uploadTaskArtifact).not.toHaveBeenCalled();
+  });
 
   it("lê total_credits no nível superior da resposta atual da Manus", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
@@ -186,10 +258,12 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       manusTaskId: "fixture-manus-paused",
       manusStatus: "manual_pause_pending",
     }]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
-      ok: true,
-      task: { status: "stopped", has_running_background_jobs: false },
-    }), { status: 200 }));
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        task: { status: "stopped", has_running_background_jobs: false },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, messages: [], has_more: false }), { status: 200 }));
 
     const result = await syncRunningManusTasks();
 

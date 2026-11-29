@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as db from "./db";
+import { uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
@@ -19,8 +20,29 @@ type ManusTaskResponse = {
 };
 
 type LocalTask = Awaited<ReturnType<typeof db.getTaskById>>;
-export type ManusMessageEvent = { id?: string; type?: string; created_at?: string; assistant_message?: { content?: string | Array<{ type?: string; text?: string }> } };
-type ManusMessagesResponse = ManusTaskResponse & { messages?: ManusMessageEvent[] };
+export type ManusAttachment = {
+  type?: string;
+  filename?: string;
+  url?: string;
+  path?: string;
+  content_type?: string;
+  file_uid?: string;
+  version_uid?: string;
+};
+export type ManusMessageEvent = {
+  id?: string;
+  type?: string;
+  created_at?: string;
+  assistant_message?: {
+    content?: string | Array<{ type?: string; text?: string }>;
+    attachments?: ManusAttachment[];
+  };
+};
+type ManusMessagesResponse = ManusTaskResponse & {
+  messages?: ManusMessageEvent[];
+  has_more?: boolean;
+  next_cursor?: string;
+};
 
 function apiError(response: Response, payload: ManusTaskResponse) {
   const message = payload.error?.message || `Manus API retornou HTTP ${response.status}`;
@@ -273,16 +295,124 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
   };
 }
 
-async function listManusMessages(task: NonNullable<LocalTask>) {
+async function listManusMessages(
+  task: NonNullable<LocalTask>,
+  options: { limit?: number; allPages?: boolean } = {},
+) {
   if (!task.agentId || !task.manusTaskId) return [];
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) return [];
-  const response = await manusRequest<ManusMessagesResponse>(
-    credentials.manusToken,
-    `/task.listMessages?task_id=${encodeURIComponent(task.manusTaskId)}&order=desc&limit=20`,
-    { method: "GET" },
-  );
-  return response.messages || [];
+
+  const limit = Math.min(200, Math.max(1, options.limit ?? 20));
+  const messages: ManusMessageEvent[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  for (let page = 0; page < (options.allPages ? 100 : 1); page += 1) {
+    const params = new URLSearchParams({ task_id: task.manusTaskId, order: "desc", limit: String(limit) });
+    if (cursor) params.set("cursor", cursor);
+    const response = await manusRequest<ManusMessagesResponse>(
+      credentials.manusToken,
+      `/task.listMessages?${params.toString()}`,
+      { method: "GET" },
+    );
+    messages.push(...(response.messages || []));
+    if (!options.allPages || !response.has_more) return messages;
+    if (!response.next_cursor || seenCursors.has(response.next_cursor)) {
+      throw new Error("Paginação de mensagens Manus incompleta: cursor ausente ou repetido.");
+    }
+    seenCursors.add(response.next_cursor);
+    cursor = response.next_cursor;
+  }
+  throw new Error("A tarefa Manus excedeu o limite de 100 páginas; a recuperação dos anexos não foi considerada completa.");
+}
+
+const MAX_MANUS_ARTIFACT_BYTES = 20 * 1024 * 1024;
+
+function validateManusDownloadUrl(rawUrl: string) {
+  const url = new URL(rawUrl);
+  const hostname = url.hostname.toLowerCase();
+  if (
+    url.protocol !== "https:"
+    || (hostname !== "manuscdn.com" && !hostname.endsWith(".manuscdn.com"))
+    || (url.port && url.port !== "443")
+    || url.username
+    || url.password
+  ) {
+    throw new Error("URL de anexo Manus rejeitada: origem HTTPS não reconhecida.");
+  }
+  return url;
+}
+
+async function downloadManusAttachment(rawUrl: string) {
+  let url = validateManusDownloadUrl(rawUrl);
+  for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
+    const response = await fetch(url.toString(), {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(60_000),
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location || redirectCount === 3) throw new Error("Redirecionamento de download Manus inválido ou excessivo.");
+      url = validateManusDownloadUrl(new URL(location, url).toString());
+      continue;
+    }
+    if (!response.ok) throw new Error(`Download do anexo Manus falhou com HTTP ${response.status}.`);
+    const contentLength = Number(response.headers.get("content-length") || 0);
+    if (contentLength > MAX_MANUS_ARTIFACT_BYTES) throw new Error("Anexo Manus excede o limite atual de 20 MB.");
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.byteLength > MAX_MANUS_ARTIFACT_BYTES) throw new Error("Anexo Manus excede o limite atual de 20 MB.");
+    if (data.byteLength === 0) throw new Error("Anexo Manus retornou arquivo vazio.");
+    return data;
+  }
+  throw new Error("Não foi possível concluir o download do anexo Manus.");
+}
+
+export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]) {
+  const attachments = messages.flatMap((message) =>
+    message.type === "assistant_message"
+      ? (message.assistant_message?.attachments || []).map((attachment) => ({ message, attachment }))
+      : [],
+  ).filter(({ attachment }) => Boolean(attachment.url));
+
+  if (attachments.length === 0) return { complete: true, persisted: 0, skipped: 0, errors: [] as string[] };
+  if (!task.agentId) return { complete: false, persisted: 0, skipped: 0, errors: ["Tarefa sem agente responsável."] };
+
+  const ownerId = task.ownerUserId ?? task.createdBy;
+  const agent = await db.getAgentById(task.agentId);
+  if (!agent || agent.ownerId !== ownerId) {
+    return { complete: false, persisted: 0, skipped: 0, errors: ["O agente responsável não pertence ao proprietário registrado da tarefa."] };
+  }
+
+  let persisted = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+  for (const { message, attachment } of attachments) {
+    try {
+      const data = await downloadManusAttachment(attachment.url!);
+      const filename = attachment.filename?.trim() || `manus-artifact-${attachment.file_uid || message.id || "unknown"}.bin`;
+      const contentType = (attachment.content_type || "application/octet-stream").split(";")[0].trim().toLowerCase();
+      const result = await uploadTaskArtifact({
+        ownerId,
+        taskId: task.id,
+        filename,
+        contentType,
+        data,
+        sourceFileUid: attachment.file_uid,
+        sourceVersionUid: attachment.version_uid,
+        sourceMessageId: message.id,
+        sourcePath: attachment.path,
+      });
+      if (result.alreadyExists) skipped += 1;
+      else persisted += 1;
+    } catch (error) {
+      errors.push(`${attachment.filename || attachment.file_uid || "anexo"}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (persisted > 0) console.log(`[Manus] ${persisted} arquivo(s) persistido(s) no diretório da tarefa SCP #${task.id}.`);
+  if (errors.length > 0) console.warn(`[Manus] Falha ao persistir ${errors.length} anexo(s) da tarefa SCP #${task.id}:`, errors);
+  return { complete: errors.length === 0, persisted, skipped, errors };
 }
 
 function assistantText(message: ManusMessageEvent) {
@@ -304,9 +434,8 @@ type MissionAgentUpdateResult = {
 const AGENT_WRITABLE_DOCUMENT_TYPES = new Set(["BLUEPRINT", "FR", "OR", "FOR", "CHECKPOINT", "HANDOFF"]);
 const DOCUMENT_STATES = new Set(["DRAFT", "READY", "ACTIVE", "PUBLISHED"]);
 
-async function persistMissionAgentUpdates(task: NonNullable<LocalTask>): Promise<MissionAgentUpdateResult> {
+async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]): Promise<MissionAgentUpdateResult> {
   if (!task.agentId) return { updatedDocuments: 0, missionContentComplete: false, githubSyncComplete: false };
-  const messages = await listManusMessages(task);
   const missionRootId = await db.getMissionRootTaskId(task.id);
   if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
 
@@ -656,10 +785,44 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     return { taskId: task.id, manusStatus: "manual_resume_pending", creditsUsed: externalTask.credit_usage ?? null };
   }
 
+  // Recupera anexos durante a execução; na parada terminal percorre todas as páginas.
+  // Em pausa manual com jobs ainda ativos, aguarda a confirmação antes da varredura final.
+  let messages: ManusMessageEvent[] = [];
+  let messagesAvailable = false;
+  let artifactSyncComplete = false;
+  const deferArtifactScan = task.manusStatus === "manual_pause_pending"
+    && normalizedStatus === "stopped"
+    && externalTask.has_running_background_jobs !== false;
+  if (deferArtifactScan) {
+    artifactSyncComplete = true;
+  } else {
+    try {
+      messages = await listManusMessages(task, {
+        limit: 200,
+        allPages: normalizedStatus === "stopped" || normalizedStatus === "error",
+      });
+      messagesAvailable = true;
+      const artifactResult = await persistManusTaskAttachments(task, messages);
+      artifactSyncComplete = artifactResult.complete;
+    } catch (error) {
+      artifactSyncComplete = false;
+      console.warn(`[Manus] Não foi possível recuperar/persistir anexos da tarefa ${task.id}:`, error instanceof Error ? error.message : error);
+    }
+  }
+
   // Uma pausa solicitada pelo operador não pode ser confundida com conclusão.
   // Só finaliza em PAUSED quando a Manus confirma stopped e nenhum job em background.
   if (task.manusStatus === "manual_pause_pending") {
     if (normalizedStatus === "stopped" && externalTask.has_running_background_jobs === false) {
+      if (!artifactSyncComplete) {
+        await db.updateTaskExecution(task.id, {
+          manusStatus: "artifact_sync_pending",
+          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+          completedAt: null,
+        });
+        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
+      }
       const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
       await db.updateTaskExecution(task.id, {
         manusStatus: "stopped",
@@ -692,7 +855,8 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     githubSyncComplete: false,
   };
   try {
-    agentUpdate = await persistMissionAgentUpdates(task);
+    if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
+    agentUpdate = await persistMissionAgentUpdates(task, messages);
     if (agentUpdate.updatedDocuments > 0) {
       console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
     }
@@ -706,6 +870,15 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (normalizedStatus === "stopped" || normalizedStatus === "error") {
     // Terminal externo sozinho não prova conclusão; também pode indicar esgotamento de créditos.
     if (externalTask.has_running_background_jobs !== false) return null;
+    if (!artifactSyncComplete) {
+      await db.updateTaskExecution(task.id, {
+        manusStatus: "artifact_sync_pending",
+        creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+        completedAt: null,
+      });
+      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+      return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
+    }
 
     if (agentUpdate.missionContentComplete && agentUpdate.githubSyncComplete) {
       isDone = true;

@@ -7,7 +7,7 @@ import { z } from "zod";
 import * as db from "./db";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { TRPCError } from "@trpc/server";
-import { getConsolidatedTaskReport, uploadConsolidatedTaskReport } from "./controlPanelStorage";
+import { getConsolidatedTaskReport, listTaskArtifacts, uploadConsolidatedTaskReport } from "./controlPanelStorage";
 import { resumeManusTask, sendManusMessageAndWait, stopManusTask, syncAgentCredits } from "./manusExecutionService";
 import { mirrorMissionToGitHub, mirrorTaskToGitHub } from "./githubMissionMirror";
 import { invokeLLM } from "./_core/llm";
@@ -1458,6 +1458,16 @@ export const appRouter = router({
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada." });
         }
         return getConsolidatedTaskReport(input.taskId);
+      }),
+
+    listArtifacts: protectedProcedure
+      .input(z.object({ taskId: z.number().int().positive() }))
+      .query(async ({ input, ctx }) => {
+        const task = await db.getTaskById(input.taskId);
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada ou sem permissão de acesso." });
+        }
+        return listTaskArtifacts(task.id, task.ownerUserId ?? task.createdBy);
       }),
   }),
 
