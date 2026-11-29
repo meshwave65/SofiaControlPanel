@@ -514,20 +514,26 @@ export async function persistManusConversationMessages(
     let isAssistant = false;
     let typeId = userTypeId;
     if (event.type === "user_message") {
-      content = String(event.user_message?.content || "").trim();
+      content = String(event.user_message?.content || "");
     } else if (event.type === "assistant_message") {
-      content = assistantText(event);
+      const assistantContent = event.assistant_message?.content;
+      content = typeof assistantContent === "string"
+        ? assistantContent
+        : (assistantContent || [])
+          .filter((part) => part.type === "text" && typeof part.text === "string")
+          .map((part) => part.text)
+          .join("\\n");
       isAssistant = true;
       typeId = assistantTypeId;
     } else if (event.type === "error_message") {
-      content = String(event.error_message?.content || "").trim();
+      content = String(event.error_message?.content || "");
       isAssistant = true;
       typeId = assistantTypeId;
     } else {
       continue;
     }
 
-    if (!content) continue;
+    if (!content.trim()) continue;
     const timestamp = typeof event.timestamp === "number" && Number.isFinite(event.timestamp)
       ? new Date(event.timestamp)
       : event.created_at
