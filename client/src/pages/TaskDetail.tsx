@@ -116,7 +116,7 @@ export default function TaskDetail() {
     {
       enabled: canLoadTask && Boolean(taskQuery.data),
       retry: false,
-      refetchInterval: ["running", "artifact_sync_pending"].includes(taskQuery.data?.manusStatus ?? "") ? 15000 : false,
+      refetchInterval: ["running", "artifact_sync_pending", "manual_pause_pending"].includes(taskQuery.data?.manusStatus ?? "") ? 15000 : false,
     },
   );
   const documentsQuery = trpc.tasks.documents.list.useQuery(

@@ -816,12 +816,12 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     if (normalizedStatus === "stopped" && externalTask.has_running_background_jobs === false) {
       if (!artifactSyncComplete) {
         await db.updateTaskExecution(task.id, {
-          manusStatus: "artifact_sync_pending",
+          manusStatus: "manual_pause_pending",
           creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
           completedAt: null,
         });
         await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
-        return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
+        return { taskId: task.id, manusStatus: "manual_pause_pending", creditsUsed: externalTask.credit_usage ?? null };
       }
       const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
       await db.updateTaskExecution(task.id, {
@@ -833,6 +833,15 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       return { taskId: task.id, manusStatus: "stopped", creditsUsed: externalTask.credit_usage ?? null };
     }
     if (normalizedStatus === "error") {
+      if (!artifactSyncComplete) {
+        await db.updateTaskExecution(task.id, {
+          manusStatus: "manual_pause_pending",
+          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+          completedAt: null,
+        });
+        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        return { taskId: task.id, manusStatus: "manual_pause_pending", creditsUsed: externalTask.credit_usage ?? null };
+      }
       const failStatusId = await db.getTaskStatusIdByName("FAIL");
       await db.updateTaskExecution(task.id, {
         manusStatus: "error",

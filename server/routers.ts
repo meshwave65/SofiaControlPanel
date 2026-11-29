@@ -1464,10 +1464,14 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .query(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada ou sem permissão de acesso." });
         }
-        return listTaskArtifacts(task.id, task.ownerUserId ?? task.createdBy);
+        const ownerId = task.ownerUserId ?? task.createdBy;
+        if (ownerId !== ctx.user.id && ctx.user.role !== "admin") {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada ou sem permissão de acesso." });
+        }
+        return listTaskArtifacts(task.id, ownerId);
       }),
   }),
 
