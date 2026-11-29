@@ -555,11 +555,31 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }]);
     vi.mocked(fetch)
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: { status: "stopped", has_running_background_jobs: false, credit_usage: 12 } }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        messages: [{
+          id: "plain-assistant-message-101",
+          type: "assistant_message",
+          assistant_message: { content: "A Manus analisou o escopo, identificou um bloqueio e interrompeu a execução." },
+        }],
+      }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { total_credits: 88 } }), { status: 200 }));
 
     const result = await syncRunningManusTasks();
 
+    expect(dbMock.createMissionDocumentWithVersion).toHaveBeenCalledWith(expect.objectContaining({
+      typeKey: "OR",
+      documentKey: "OR-MANUS-plain-assistant-message-101",
+      version: expect.objectContaining({
+        state: "PUBLISHED",
+        authorType: "AGENT",
+        content: "A Manus analisou o escopo, identificou um bloqueio e interrompeu a execução.",
+        provenance: expect.objectContaining({
+          origin: "MANUS_RAW_ASSISTANT_MESSAGE",
+          messageId: "plain-assistant-message-101",
+        }),
+      }),
+    }));
     expect(result).toEqual([{ taskId: 101, manusStatus: "execution_interrupted", creditsUsed: 12 }]);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 88);
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, expect.objectContaining({
