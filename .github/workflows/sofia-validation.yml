@@ -3,6 +3,7 @@ name: SOFIA validation
 on:
   push:
     branches:
+      - main
       - feat/sofia-cognitive-control-plane
   pull_request:
     branches:
