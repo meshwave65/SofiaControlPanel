@@ -89,11 +89,11 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
   const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
   const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
   const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR"]);
-  const existingOperationalArtifactTypes = [...new Set(
-    missionContext
-      .filter((document: any) => operationalDocumentTypes.has(document.type))
-      .map((document: any) => document.type),
-  )].sort();
+  const existingOperationalArtifactTypes = missionContext
+    .filter((document: any) => operationalDocumentTypes.has(document.type))
+    .map((document: any) => document.type)
+    .filter((type: string, index: number, types: string[]) => types.indexOf(type) === index)
+    .sort();
   const checkpointPresent = missionContext.some((document: any) => document.type === "CHECKPOINT");
   const handoffCount = missionContext.filter((document: any) => document.type === "HANDOFF").length;
   const existingORCount = missionContext.filter((document: any) => document.type === "OR").length;
