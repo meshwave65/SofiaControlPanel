@@ -11,6 +11,8 @@ const dbMock = vi.hoisted(() => ({
   getMissionRootTaskId: vi.fn(),
   getMissionDocumentsForTask: vi.fn(),
   getMissionDocumentVersionForTask: vi.fn(),
+  getAllMessageTypes: vi.fn(),
+  createManusConversationMessage: vi.fn(),
   createMissionDocumentWithVersion: vi.fn(),
   createMissionDocumentRevision: vi.fn(),
 }));
@@ -37,6 +39,7 @@ vi.mock("./controlPanelStorage", () => storageMock);
 import {
   createManusTask,
   findNewAssistantReply,
+  persistManusConversationMessages,
   persistManusTaskAttachments,
   resumeManusTask,
   stopManusTask,
@@ -62,6 +65,11 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       document: { id: 100 + String(input.documentKey).length, taskId: input.taskId, documentKey: input.documentKey, title: input.title, typeKey: input.typeKey },
       version: { id: 200 + String(input.documentKey).length, version: 1, state: input.version.state, authorType: input.version.authorType, createdAt: new Date(), publishedAt: input.version.publishedAt, sourceDocumentVersionId: input.version.sourceDocumentVersionId, changeSummary: input.version.changeSummary },
     }));
+    dbMock.getAllMessageTypes.mockResolvedValue([
+      { id: 4, name: "Message" },
+      { id: 6, name: "Reply" },
+    ]);
+    dbMock.createManusConversationMessage.mockImplementation(async (input: any) => ({ id: 900 + input.externalMessageId.length, ...input }));
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
@@ -567,18 +575,17 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
 
     const result = await syncRunningManusTasks();
 
-    expect(dbMock.createMissionDocumentWithVersion).toHaveBeenCalledWith(expect.objectContaining({
+    expect(dbMock.createManusConversationMessage).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 101,
+      senderId: 7360,
+      typeId: 6,
+      isAssistant: true,
+      externalMessageId: "plain-assistant-message-101",
+      content: "A Manus analisou o escopo, identificou um bloqueio e interrompeu a execução.",
+    }));
+    expect(dbMock.createMissionDocumentWithVersion).not.toHaveBeenCalledWith(expect.objectContaining({
       typeKey: "OR",
-      documentKey: "OR-MANUS-plain-assistant-message-101",
-      version: expect.objectContaining({
-        state: "PUBLISHED",
-        authorType: "AGENT",
-        content: "A Manus analisou o escopo, identificou um bloqueio e interrompeu a execução.",
-        provenance: expect.objectContaining({
-          origin: "MANUS_RAW_ASSISTANT_MESSAGE",
-          messageId: "plain-assistant-message-101",
-        }),
-      }),
+      documentKey: expect.stringMatching(/^OR-MANUS-/),
     }));
     expect(result).toEqual([{ taskId: 101, manusStatus: "execution_interrupted", creditsUsed: 12 }]);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 88);
@@ -612,6 +619,33 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       completedAt: null,
     }));
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(102, 4);
+  });
+
+  it("persiste mensagens de entrada e respostas Manus no Message Manager, sem duplicar eventos", async () => {
+    const task = { id: 64, createdBy: 7360, agentId: 26, manusTaskId: "manus-conversation-64" } as any;
+    const events = [
+      { id: "evt-assistant-2", type: "assistant_message", timestamp: 1764374402000, assistant_message: { content: "Segunda resposta." } },
+      { id: "evt-user-1", type: "user_message", timestamp: 1764374401000, user_message: { content: "Solicitação enviada à Manus." } },
+      { id: "evt-assistant-1", type: "assistant_message", timestamp: 1764374401500, assistant_message: { content: "Primeira resposta." } },
+    ];
+
+    await expect(persistManusConversationMessages(task, events)).resolves.toEqual({
+      persisted: 3, skipped: 0, received: 3,
+    });
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 4, isAssistant: false,
+      externalMessageId: "evt-user-1", content: "Solicitação enviada à Manus.",
+      createdAt: new Date(1764374401000),
+    }));
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
+      externalMessageId: "evt-assistant-1", content: "Primeira resposta.",
+      createdAt: new Date(1764374401500),
+    }));
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(3, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
+      externalMessageId: "evt-assistant-2", content: "Segunda resposta.",
+    }));
   });
 
   it("não fabrica execução quando a resposta mockada não contém task_id", async () => {
