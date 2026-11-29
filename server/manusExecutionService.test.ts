@@ -577,7 +577,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
 
     expect(dbMock.createManusConversationMessage).toHaveBeenCalledWith(expect.objectContaining({
       taskId: 101,
-      senderId: 7360,
+      senderId: 5,
       typeId: 6,
       isAssistant: true,
       externalMessageId: "plain-assistant-message-101",
