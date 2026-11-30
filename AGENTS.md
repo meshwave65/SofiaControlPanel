@@ -2,6 +2,8 @@
 
 Antes de executar qualquer tarefa neste repositório:
 
+0. **Leitura obrigatória das diretrizes de execução.** Leia integralmente `governance/AGENT_MISSION_EXECUTION_GUIDELINES.md` antes de iniciar qualquer missão ou unidade de trabalho. Registre a versão consultada no plano, checkpoint ou OR. Esta leitura é obrigatória para todos os agentes e workers; ela complementa, sem substituir, TR, Blueprint, gates e autorizações.
+
 1. **Leia o blueprint aplicável, se existir.** Procure no repositório o blueprint vigente do produto, módulo ou missão relacionado à tarefa. Registre qual versão/arquivo consultou. Se não houver blueprint, registre essa ausência no Operational Report; não invente requisitos.
 2. **Leia a definição da tarefa.** Consulte a issue, missão, arquivo `TASKS`, ticket ou instrução formal que originou o trabalho. Confirme objetivo, critério de aceite, dependências, limites de escopo e estado. Se a tarefa não estiver definida de forma verificável ou conflitar com o blueprint, pare e solicite esclarecimento.
 3. **Reconcilie o repositório.** Leia instruções específicas do diretório, verifique `git status`, branch, commits recentes e estado remoto. Preserve alterações de outros agentes. Inspecione locks ou reivindicações pertinentes; não escolha em paralelo um item já reivindicado.
