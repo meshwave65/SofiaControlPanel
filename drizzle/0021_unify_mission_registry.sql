@@ -189,7 +189,7 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'missionparameters_taskid_fkey'
+    WHERE conname = 'missionParameters_taskId_fkey'
       AND conrelid = 'sofia."missionParameters"'::regclass
   ) THEN
     ALTER TABLE sofia."missionParameters"
