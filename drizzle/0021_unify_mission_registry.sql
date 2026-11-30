@@ -66,18 +66,9 @@ END $$;
 ALTER TABLE sofia.tasks DISABLE TRIGGER tasks_dispatch_staged;
 ALTER TABLE sofia.tasks DISABLE TRIGGER tasks_require_validated_tr;
 
-DO $$
-BEGIN
-  PERFORM setval(
-    pg_get_serial_sequence('sofia.tasks', 'id')::regclass,
-    GREATEST(COALESCE((SELECT max(id) FROM sofia.tasks), 1), 1),
-    EXISTS (SELECT 1 FROM sofia.tasks)
-  );
-END $$;
-
 WITH source_rows AS (
   SELECT
-    nextval(pg_get_serial_sequence('sofia.tasks', 'id')::regclass)::integer AS new_id,
+    (base.max_id + row_number() OVER (ORDER BY gm.id))::integer AS new_id,
     actor.id AS actor_id,
     gm.id AS legacy_id,
     gm."missionKey" AS legacy_key,
@@ -92,6 +83,7 @@ WITH source_rows AS (
     gm."createdAt" AS created_at,
     gm."updatedAt" AS updated_at
   FROM sofia."governanceMissions" gm
+  CROSS JOIN (SELECT COALESCE(max(id), 0)::bigint AS max_id FROM sofia.tasks) base
   CROSS JOIN LATERAL (
     SELECT id FROM sofia.users
     WHERE role = 'admin' AND name = 'Mesh Wave'
@@ -124,6 +116,12 @@ SELECT
   false, 'legacy_import', 'legacy_import',
   created_at, updated_at
 FROM source_rows;
+
+SELECT setval(
+  pg_get_serial_sequence('sofia.tasks', 'id')::regclass,
+  (SELECT max(id) FROM sofia.tasks),
+  true
+);
 
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_require_validated_tr;
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_dispatch_staged;
