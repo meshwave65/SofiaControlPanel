@@ -159,15 +159,16 @@ export default function Tasks() {
                 <Plus className="w-4 h-4" /> Nova Missão
               </Button>
             </DialogTrigger>
-            <DialogContent className="bg-card border-2 border-foreground/20 max-w-2xl">
-              <DialogHeader className="border-b border-foreground/10 pb-4 mb-4">
+            <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-2xl flex-col overflow-hidden border-2 border-foreground/20 bg-card">
+              <DialogHeader className="mb-4 shrink-0 border-b border-foreground/10 pb-4">
                 <DialogTitle className="text-3xl font-black uppercase italic tracking-tighter flex items-center gap-3">
                   <AlertCircle className="w-8 h-8 text-accent" />
                   Definir Nova Missão
                 </DialogTitle>
               </DialogHeader>
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain pr-2">
                   <FormField
                     control={form.control}
                     name="title"
@@ -189,7 +190,7 @@ export default function Tasks() {
                       <FormItem>
                         <FormLabel className="text-[10px] font-black uppercase tracking-widest">Instruções</FormLabel>
                         <FormControl>
-                          <Textarea placeholder="Descreva o objetivo e os critérios de conclusão da missão" {...field} className="cad-box min-h-24" />
+                          <Textarea placeholder="Descreva o objetivo e os critérios de conclusão da missão" {...field} className="cad-box min-h-24 max-h-48 resize-y overflow-y-auto field-sizing-fixed" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -281,7 +282,8 @@ export default function Tasks() {
                     />
                   </div>
 
-                  <DialogFooter className="gap-3 pt-6 border-t border-foreground/10">
+                  </div>
+                  <DialogFooter className="shrink-0 gap-3 border-t border-foreground/10 bg-card pt-4">
                     <Button type="button" variant="outline" onClick={() => setIsOpen(false)} className="uppercase font-black text-[10px] tracking-widest h-12 px-8 border-2">
                       Abortar
                     </Button>
