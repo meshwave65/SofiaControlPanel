@@ -26,14 +26,14 @@ BEGIN
       AND conrelid = 'sofia.tasks'::regclass
   ) THEN
     ALTER TABLE sofia.tasks
-      ADD CONSTRAINT tasks_missionClass_check
+      ADD CONSTRAINT "tasks_missionClass_check"
       CHECK ("missionClass" IN ('GOVERNANCE', 'OPERATIONAL', 'RESEARCH', 'PRODUCT', 'INFRASTRUCTURE', 'OTHER'));
   END IF;
 END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS tasks_legacyMissionId_unique
+CREATE UNIQUE INDEX IF NOT EXISTS "tasks_legacyMissionId_unique"
   ON sofia.tasks ("legacyMissionId");
-CREATE UNIQUE INDEX IF NOT EXISTS tasks_legacyMissionKey_unique
+CREATE UNIQUE INDEX IF NOT EXISTS "tasks_legacyMissionKey_unique"
   ON sofia.tasks ("legacyMissionKey");
 
 -- Fail closed if the source, lookup rows or expected legacy population changed.
@@ -189,16 +189,16 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'missionParameters_taskId_fkey'
+    WHERE conname = 'missionparameters_taskid_fkey'
       AND conrelid = 'sofia."missionParameters"'::regclass
   ) THEN
     ALTER TABLE sofia."missionParameters"
-      ADD CONSTRAINT missionParameters_taskId_fkey
+      ADD CONSTRAINT "missionParameters_taskId_fkey"
       FOREIGN KEY ("taskId") REFERENCES sofia.tasks(id) ON DELETE RESTRICT;
   END IF;
 END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS missionParameters_taskId_parameterKey_unique
+CREATE UNIQUE INDEX IF NOT EXISTS "missionParameters_taskId_parameterKey_unique"
   ON sofia."missionParameters" ("taskId", "parameterKey");
 CREATE INDEX IF NOT EXISTS mission_parameters_task_lookup_idx
   ON sofia."missionParameters" ("taskId", "isActive", "sortOrder");
