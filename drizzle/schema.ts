@@ -193,7 +193,7 @@ export const missionParameters = sofia.table("missionParameters", {
   legacyLookupIdx: index("mission_parameters_lookup_idx").on(table.missionKey, table.isActive, table.sortOrder),
   taskParameterUnique: uniqueIndex("missionParameters_taskId_parameterKey_unique").on(table.taskId, table.parameterKey),
   legacyKeyUnique: uniqueIndex("missionParameters_missionKey_parameterKey_key").on(table.missionKey, table.parameterKey),
-  taskIdFk: foreignKey({ columns: [table.taskId], foreignColumns: [tasks.id] }).onDelete("restrict"),
+  taskIdFk: foreignKey({ name: "missionParameters_taskId_fkey", columns: [table.taskId], foreignColumns: [tasks.id] }).onDelete("restrict"),
 }));
 
 export type MissionParameter = typeof missionParameters.$inferSelect;
