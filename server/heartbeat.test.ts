@@ -66,6 +66,15 @@ describe("GitHub mission mirror retry eligibility", () => {
     }, now, true)).toBe(true);
   });
 
+  it("does not retry a migrated legacy governance mission whose original GitHub paths are preserved separately", () => {
+    expect(isGitHubMirrorRetryCandidate({
+      id: 66,
+      missionKey: "SCP-TASK-000066",
+      githubSyncStatus: "legacy_import",
+      updatedAt: new Date(now - 120_000),
+    }, now, true)).toBe(false);
+  });
+
   it("does not retry a fully synchronized mission", () => {
     expect(isGitHubMirrorRetryCandidate({
       id: 46,
