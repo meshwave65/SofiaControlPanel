@@ -105,6 +105,8 @@ CREATE TABLE sofia."missionParameters" (
 );
 CREATE UNIQUE INDEX "missionParameters_missionKey_parameterKey_key"
   ON sofia."missionParameters" ("missionKey", "parameterKey");
+CREATE INDEX "mission_parameters_lookup_idx"
+  ON sofia."missionParameters" ("missionKey", "isActive", "sortOrder");
 
 CREATE TABLE sofia."missionParameterOptions" (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -117,6 +119,10 @@ CREATE TABLE sofia."missionParameterOptions" (
   "createdAt" timestamptz NOT NULL DEFAULT now(),
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX "mission_parameter_options_lookup_idx"
+  ON sofia."missionParameterOptions" ("parameterId", "isActive", "sortOrder");
+CREATE UNIQUE INDEX "missionParameterOptions_parameterId_value_key"
+  ON sofia."missionParameterOptions" ("parameterId", value);
 
 INSERT INTO sofia."missionParameters"
   ("missionKey", "parameterKey", label, description, "valueType", validation, "isRequired", "sortOrder")
