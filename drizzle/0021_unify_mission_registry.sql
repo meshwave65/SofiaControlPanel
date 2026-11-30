@@ -346,7 +346,7 @@ $function$;
 -- No CASCADE: unknown dependencies abort the transaction instead of being
 -- silently removed. The only FK consumer was migrated above.
 ALTER TABLE sofia."missionParameters"
-  DROP CONSTRAINT IF EXISTS "missionParameters_missionKey_fkey";
+  DROP CONSTRAINT IF EXISTS missionparameters_missionkey_fkey;
 
 DROP TABLE sofia."governanceMissions";
 
