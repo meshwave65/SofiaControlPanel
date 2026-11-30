@@ -282,7 +282,8 @@ export default function Tasks() {
                     />
                   </div>
 
-                  </div>\n                  <DialogFooter className="shrink-0 gap-3 border-t border-foreground/10 bg-card pt-4">
+                  </div>
+                  <DialogFooter className="shrink-0 gap-3 border-t border-foreground/10 bg-card pt-4">
                     <Button type="button" variant="outline" onClick={() => setIsOpen(false)} className="uppercase font-black text-[10px] tracking-widest h-12 px-8 border-2">
                       Abortar
                     </Button>
