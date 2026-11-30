@@ -2,7 +2,7 @@
 
 **Identificador:** SCP-AGENT-EXECUTION-GUIDELINES  
 **Versão:** 1.0  
-**Estado:** PROPOSTA PARA INCORPORAÇÃO  
+**Estado:** VIGENTE APÓS INTEGRAÇÃO NA MAIN  
 **Aplicação:** todos os agentes e workers que assumam ou executem missões/tarefas no SCP  
 **Natureza:** orientação operacional complementar e obrigatória de leitura
 
