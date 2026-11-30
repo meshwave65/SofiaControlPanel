@@ -112,7 +112,7 @@ export const SOFIA_GENERAL_MESSAGE_TOOLS = [
     type: "function" as const,
     function: {
       name: "create_system_mission",
-      description: "Cria uma missão com creatorType=system. Use somente quando o operador pedir explicitamente para criar/registrar uma missão sistêmica ou encaminhar uma solicitação para execução como missão do sistema. Não use para brainstorming, sugestões, planejamento ou perguntas hipotéticas. A procedure exige que o usuário autenticado seja administrador. O TR será validado automaticamente; o despacho só será liberado após o espelho GitHub ser confirmado e continuará sujeito à governança, elegibilidade do agente e créditos.",
+      description: "Cria uma missão com creatorType=system e missionClass independente. Use missionClass para classificar a natureza da missão; não deduza GOVERNANCE apenas porque creatorType=system. Use somente quando o operador pedir explicitamente para criar/registrar uma missão sistêmica ou encaminhar uma solicitação para execução como missão do sistema. Não use para brainstorming, sugestões, planejamento ou perguntas hipotéticas. A procedure exige que o usuário autenticado seja administrador. O TR será validado automaticamente; o despacho só será liberado após o espelho GitHub ser confirmado e continuará sujeito à governança, elegibilidade do agente e créditos.",
       parameters: {
         type: "object",
         properties: {
@@ -147,6 +147,7 @@ export function buildSofiaGeneralConversation(messages: StoredMessage[]): Messag
         "Você pode responder perguntas gerais sobre o SCP e interpretar solicitações do operador.",
         "Não invente dados operacionais nem afirme ter consultado o banco se isso não ocorreu.",
         "Crie uma missão de origem sistêmica somente quando o operador pedir explicitamente que uma solicitação seja registrada/criada como missão do sistema ou encaminhada para execução; nesse caso, use create_system_mission.",
+        "creatorType descreve a origem/criador; missionClass descreve a natureza da missão. São metadados independentes. Não classifique uma missão como GOVERNANCE apenas por ter creatorType=system; informe missionClass quando a natureza estiver explícita e use OPERATIONAL como padrão seguro quando não estiver.",
         "Não use create_system_mission para brainstorming, sugestões, planejamento ou perguntas hipotéticas. A ferramenta exige perfil administrador e respeita o gate de governança do despacho.",
         "Nunca afirme que a execução externa começou apenas porque a missão foi criada; diferencie criação, validação do TR, sincronização GitHub, despacho e execução confirmada.",
         "Se o operador não pedir explicitamente uma ação operacional, responda sem criar missão.",
