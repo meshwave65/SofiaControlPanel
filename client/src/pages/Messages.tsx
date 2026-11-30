@@ -358,7 +358,7 @@ export default function Messages() {
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto border-b bg-muted/10 px-5 py-4">
+              <div className="min-h-0 flex-[1_1_45%] overflow-y-auto overscroll-contain border-b bg-muted/10 px-5 py-4">
                 {selectedParentMessage ? (
                   <div className="mb-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
                     <div className="mb-1 flex items-center justify-between gap-2">
@@ -388,7 +388,7 @@ export default function Messages() {
                 )}
               </div>
 
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5">
+              <div className="flex min-h-0 flex-[1_1_55%] flex-col overflow-hidden p-5">
                 <div className="mb-3 flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-semibold">Nova interação</h3>
@@ -400,12 +400,27 @@ export default function Messages() {
                   value={messageContent}
                   onChange={(event) => setMessageContent(event.target.value)}
                   placeholder="Digite sua mensagem, pergunta, orientação ou informação..."
-                  className="min-h-[120px] flex-1 resize-none overflow-y-auto bg-background text-sm leading-6"
+                  className="min-h-0 flex-1 resize-none overflow-y-auto overscroll-contain field-sizing-fixed bg-background text-sm leading-6"
                 />
                 <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>Uma interação = pergunta / informação + resposta</span>
                   <span>{messageContent.length.toLocaleString()} caracteres</span>
                 </div>
+              {attachments.length > 0 && (
+                <div className="flex max-h-24 shrink-0 flex-wrap gap-2 overflow-y-auto border-t px-5 py-3">
+                  {attachments.map((file, index) => (
+                    <div key={`${file.name}-${index}`} className="flex max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
+                      <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <span className="max-w-[220px] truncate">{file.name}</span>
+                      <button type="button" onClick={() => removeAttachment(index)} aria-label={`Remover ${file.name}`} className="text-muted-foreground hover:text-destructive">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
               </div>
 
               <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t bg-background px-5 py-4 shadow-[0_-6px_16px_rgba(0,0,0,0.06)]">
@@ -430,21 +445,6 @@ export default function Messages() {
                     : interactionType === "create-task" ? "Criar missão" : "Enviar mensagem"}
                 </Button>
               </div>
-
-              {attachments.length > 0 && (
-                <div className="flex flex-wrap gap-2 border-t px-5 py-3">
-                  {attachments.map((file, index) => (
-                    <div key={`${file.name}-${index}`} className="flex max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
-                      <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="max-w-[220px] truncate">{file.name}</span>
-                      <button type="button" onClick={() => removeAttachment(index)} aria-label={`Remover ${file.name}`} className="text-muted-foreground hover:text-destructive">
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
 
             <aside className="flex flex-col gap-5 p-4">
               <div>
