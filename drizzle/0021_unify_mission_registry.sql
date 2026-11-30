@@ -66,39 +66,46 @@ END $$;
 ALTER TABLE sofia.tasks DISABLE TRIGGER tasks_dispatch_staged;
 ALTER TABLE sofia.tasks DISABLE TRIGGER tasks_require_validated_tr;
 
-WITH inserted AS (
-  INSERT INTO sofia.tasks (
-    "createdBy", "ownerUserId", "creatorType", "missionClass",
-    "legacyMissionId", "legacyMissionKey", "legacyStatus",
-    "legacyCanonicalPath", "legacyPath", "legacyArtifactCount",
-    "legacyCreatorUnknown", "legacyPriorityUnspecified",
-    title, description, "statusId", "priorityId",
-    "agentPinned", "githubSyncStatus", "manusStatus",
-    "createdAt", "updatedAt"
-  )
-  SELECT
-    actor.id, NULL, 'system', 'GOVERNANCE',
-    gm.id, gm."missionKey", gm.status,
-    gm."canonicalPath", gm."legacyPath", gm."artifactCount",
-    true, true,
-    gm.title, gm.description, status_row.id, priority_row.id,
-    false, 'legacy_import', 'legacy_import',
-    gm."createdAt", gm."updatedAt"
-  FROM sofia."governanceMissions" gm
-  CROSS JOIN LATERAL (
-    SELECT id FROM sofia.users
-    WHERE role = 'admin' AND name = 'Mesh Wave'
-    ORDER BY id LIMIT 1
-  ) actor
-  JOIN sofia."taskStatuses" status_row ON status_row.name = gm.status
-  CROSS JOIN LATERAL (
-    SELECT id FROM sofia."taskPriorities" WHERE name = 'Média' LIMIT 1
-  ) priority_row
-  RETURNING id
+DO $$
+BEGIN
+  PERFORM setval(
+    pg_get_serial_sequence('sofia.tasks', 'id')::regclass,
+    GREATEST(COALESCE((SELECT max(id) FROM sofia.tasks), 1), 1),
+    EXISTS (SELECT 1 FROM sofia.tasks)
+  );
+END $$;
+
+INSERT INTO sofia.tasks (
+  id, "missionKey",
+  "createdBy", "ownerUserId", "creatorType", "missionClass",
+  "legacyMissionId", "legacyMissionKey", "legacyStatus",
+  "legacyCanonicalPath", "legacyPath", "legacyArtifactCount",
+  "legacyCreatorUnknown", "legacyPriorityUnspecified",
+  title, description, "statusId", "priorityId",
+  "agentPinned", "githubSyncStatus", "manusStatus",
+  "createdAt", "updatedAt"
 )
-UPDATE sofia.tasks t
-SET "missionKey" = 'SCP-TASK-' || lpad(t.id::text, 6, '0')
-WHERE t.id IN (SELECT id FROM inserted);
+OVERRIDING SYSTEM VALUE
+SELECT
+  nextval(pg_get_serial_sequence('sofia.tasks', 'id')::regclass),
+  'SCP-TASK-' || lpad(nextval(pg_get_serial_sequence('sofia.tasks', 'id')::regclass)::text, 6, '0'),
+  actor.id, NULL, 'system', 'GOVERNANCE',
+  gm.id, gm."missionKey", gm.status,
+  gm."canonicalPath", gm."legacyPath", gm."artifactCount",
+  true, true,
+  gm.title, gm.description, status_row.id, priority_row.id,
+  false, 'legacy_import', 'legacy_import',
+  gm."createdAt", gm."updatedAt"
+FROM sofia."governanceMissions" gm
+CROSS JOIN LATERAL (
+  SELECT id FROM sofia.users
+  WHERE role = 'admin' AND name = 'Mesh Wave'
+  ORDER BY id LIMIT 1
+) actor
+JOIN sofia."taskStatuses" status_row ON status_row.name = gm.status
+CROSS JOIN LATERAL (
+  SELECT id FROM sofia."taskPriorities" WHERE name = 'Média' LIMIT 1
+) priority_row;
 
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_require_validated_tr;
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_dispatch_staged;
