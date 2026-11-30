@@ -294,6 +294,7 @@ export async function createTask(data: {
   agentPinned?: boolean;
   createdBy: number;
   creatorType?: "user" | "system";
+  missionClass?: "GOVERNANCE" | "OPERATIONAL" | "RESEARCH" | "PRODUCT" | "INFRASTRUCTURE" | "OTHER";
   title: string;
   description?: string;
   statusId: number;
@@ -309,6 +310,7 @@ export async function createTask(data: {
   const result = await db.insert(tasks).values({
     ...data,
     creatorType: data.creatorType ?? "user",
+    missionClass: data.missionClass ?? "OPERATIONAL",
     agentPinned: data.agentPinned ?? data.agentId !== undefined,
   }).returning({ id: tasks.id });
 
@@ -350,6 +352,7 @@ export async function createMissionWithInitialDocuments(input: {
         // Human missions wait for TR approval; system missions are promoted to STAGED after auto-approval.
         statusId: pausedStatus.id,
         creatorType: input.task.creatorType ?? "user",
+        missionClass: input.task.missionClass ?? "OPERATIONAL",
         agentPinned: input.task.agentPinned ?? input.task.agentId !== undefined,
       })
       .returning();
