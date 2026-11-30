@@ -40,6 +40,7 @@ UPDATE sofia.tasks
 SET "priorityId" = (SELECT id FROM sofia."taskPriorities" WHERE name = 'Média')
 WHERE "priorityId" IS NULL;
 ALTER TABLE sofia.tasks ALTER COLUMN "priorityId" SET NOT NULL;
+ALTER TABLE sofia.tasks ALTER COLUMN "priorityId" SET DEFAULT 1;
 ALTER TABLE sofia.tasks
   ADD CONSTRAINT tasks_priorityId_fkey
   FOREIGN KEY ("priorityId") REFERENCES sofia."taskPriorities"(id) ON DELETE RESTRICT;
