@@ -55,7 +55,7 @@ SELECT
   (SELECT id FROM sofia."taskStatuses" WHERE name = 'DONE'),
   (SELECT id FROM sofia."taskPriorities" WHERE name = 'Média'),
   'user', 'SCP-TASK-000021', now(), now()
-FROM sofia.users WHERE name = 'Mesh Wave' AND role = 'admin' LIMIT 1;
+FROM sofia.users WHERE name = 'Mesh Wave' AND "role" = 'admin' LIMIT 1;
 
 CREATE TABLE sofia."governanceMissions" (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
