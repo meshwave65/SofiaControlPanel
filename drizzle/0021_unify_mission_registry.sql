@@ -46,7 +46,7 @@ BEGIN
     RAISE EXCEPTION 'Expected 34 legacy governance missions; found %',
       (SELECT count(*) FROM sofia."governanceMissions");
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM sofia.users WHERE role = 'admin' AND name = 'Mesh Wave') THEN
+  IF NOT EXISTS (SELECT 1 FROM sofia.users WHERE "role" = 'admin' AND name = 'Mesh Wave') THEN
     RAISE EXCEPTION 'System migration actor Mesh Wave (admin) was not found';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM sofia."taskPriorities" WHERE name = 'Média') THEN
@@ -89,7 +89,7 @@ WITH source_rows AS (
       COALESCE(max((regexp_match("missionKey", '^SCP-TASK-([0-9]+)
   CROSS JOIN LATERAL (
     SELECT id FROM sofia.users
-    WHERE role = 'admin' AND name = 'Mesh Wave'
+    WHERE "role" = 'admin' AND name = 'Mesh Wave'
     ORDER BY id LIMIT 1
   ) actor
   JOIN sofia."taskStatuses" status_row ON status_row.name = gm.status
@@ -354,7 +354,7 @@ COMMIT;
   ) base
   CROSS JOIN LATERAL (
     SELECT id FROM sofia.users
-    WHERE role = 'admin' AND name = 'Mesh Wave'
+    WHERE "role" = 'admin' AND name = 'Mesh Wave'
     ORDER BY id LIMIT 1
   ) actor
   JOIN sofia."taskStatuses" status_row ON status_row.name = gm.status
