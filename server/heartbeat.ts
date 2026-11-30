@@ -139,8 +139,17 @@ async function checkAgentStatus() {
  */
 export function isDispatchRetryCandidate(manusStatus: string | null | undefined): boolean {
   return manusStatus === "dispatch_pending"
+    || manusStatus === "waiting_for_github_sync"
     || manusStatus === "waiting_for_available_agent"
     || manusStatus === "waiting_for_pinned_agent";
+}
+
+export function isDispatchHeartbeatCandidate(task: {
+  manusStatus?: string | null;
+  githubSyncStatus?: string | null;
+}): boolean {
+  return isDispatchRetryCandidate(task.manusStatus)
+    && (task.manusStatus !== "waiting_for_github_sync" || task.githubSyncStatus === "synced");
 }
 
 /**
@@ -221,7 +230,7 @@ async function dispatchWaitingTasks() {
     const stagedStatusId = await db.getTaskStatusIdByName("STAGED");
     const tasks = (await db.getAllTasksGlobal()).filter((task) =>
       task.statusId === stagedStatusId
-      && isDispatchRetryCandidate(task.manusStatus)
+      && isDispatchHeartbeatCandidate(task)
     );
 
     for (const task of tasks) {
