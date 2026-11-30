@@ -1,3 +1,5 @@
+BEGIN;
+
 -- 0021: one canonical mission registry.
 -- Governance mission metadata is folded into sofia.tasks. Historical keys and
 -- GitHub paths remain on the canonical task row. Parameter catalogs keep their
@@ -307,3 +309,5 @@ ALTER TABLE sofia."missionParameters"
   DROP CONSTRAINT IF EXISTS "missionParameters_missionKey_fkey";
 
 DROP TABLE sofia."governanceMissions";
+
+COMMIT;
