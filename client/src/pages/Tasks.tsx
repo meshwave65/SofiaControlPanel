@@ -167,7 +167,8 @@ export default function Tasks() {
                 </DialogTitle>
               </DialogHeader>
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">\n                  <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain pr-2">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain pr-2">
                   <FormField
                     control={form.control}
                     name="title"
