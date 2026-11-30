@@ -206,6 +206,7 @@ async function createSystemMission(input: {
   title: string;
   description?: string;
   operatorId: number;
+  missionClass?: "GOVERNANCE" | "OPERATIONAL" | "RESEARCH" | "PRODUCT" | "INFRASTRUCTURE" | "OTHER";
 }) {
   let activeDocumentTypes: Awaited<ReturnType<typeof db.getMissionDocumentTypes>>;
   try {
@@ -264,6 +265,7 @@ async function createSystemMission(input: {
       task: {
         createdBy: input.operatorId,
         creatorType: "system",
+        missionClass: input.missionClass ?? "OPERATIONAL",
         title: input.title,
         description: input.description,
         statusId: pausedStatusId,
@@ -1206,6 +1208,7 @@ export const appRouter = router({
         agentId: z.number().optional(),
         title: z.string().min(1),
         description: z.string().optional(),
+        missionClass: z.enum(["GOVERNANCE", "OPERATIONAL", "RESEARCH", "PRODUCT", "INFRASTRUCTURE", "OTHER"]).optional(),
         statusId: z.number(),
         priorityId: z.number(),
         parentTaskId: z.number().optional(),
@@ -1273,6 +1276,7 @@ export const appRouter = router({
             task: {
               agentId: input.agentId,
               createdBy: ctx.user.id,
+              missionClass: input.missionClass ?? "OPERATIONAL",
               title: input.title,
               description: input.description,
               statusId: pausedStatusId,
@@ -1337,11 +1341,13 @@ export const appRouter = router({
       .input(z.object({
         title: z.string().trim().min(1).max(255),
         description: z.string().trim().max(OPERATOR_MESSAGE_MAX_LENGTH).optional(),
+        missionClass: z.enum(["GOVERNANCE", "OPERATIONAL", "RESEARCH", "PRODUCT", "INFRASTRUCTURE", "OTHER"]).optional(),
       }))
       .mutation(async ({ input, ctx }) => createSystemMission({
         title: input.title,
         description: input.description,
         operatorId: ctx.user.id,
+        missionClass: input.missionClass,
       })),
 
     getById: protectedProcedure
