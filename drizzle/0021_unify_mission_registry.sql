@@ -5,8 +5,6 @@
 -- This migration is intentionally not part of startup bootstrap; apply through
 -- the approved Supabase migration procedure after the application release is ready.
 
-BEGIN;
-
 ALTER TABLE sofia.tasks
   ADD COLUMN IF NOT EXISTS "missionClass" varchar(32) NOT NULL DEFAULT 'OPERATIONAL',
   ADD COLUMN IF NOT EXISTS "legacyMissionId" integer,
@@ -32,9 +30,9 @@ BEGIN
 END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_legacyMissionId_unique
-  ON sofia.tasks ("legacyMissionId") WHERE "legacyMissionId" IS NOT NULL;
+  ON sofia.tasks ("legacyMissionId");
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_legacyMissionKey_unique
-  ON sofia.tasks ("legacyMissionKey") WHERE "legacyMissionKey" IS NOT NULL;
+  ON sofia.tasks ("legacyMissionKey");
 
 -- Fail closed if the expected legacy registry or required lookup rows changed.
 DO $$
@@ -309,5 +307,3 @@ ALTER TABLE sofia."missionParameters"
   DROP CONSTRAINT IF EXISTS "missionParameters_missionKey_fkey";
 
 DROP TABLE sofia."governanceMissions";
-
-COMMIT;
