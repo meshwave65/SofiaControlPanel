@@ -419,7 +419,6 @@ export default function Messages() {
                   ))}
                 </div>
               )}
-            </div>
 
               </div>
 
@@ -445,6 +444,8 @@ export default function Messages() {
                     : interactionType === "create-task" ? "Criar missão" : "Enviar mensagem"}
                 </Button>
               </div>
+
+            </div>
 
             <aside className="flex flex-col gap-5 p-4">
               <div>
