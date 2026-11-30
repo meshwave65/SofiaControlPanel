@@ -118,6 +118,11 @@ export const SOFIA_GENERAL_MESSAGE_TOOLS = [
         properties: {
           title: { type: "string", minLength: 1, maxLength: 255 },
           description: { type: "string", maxLength: OPERATOR_MESSAGE_MAX_LENGTH },
+          missionClass: {
+            type: "string",
+            enum: ["GOVERNANCE", "OPERATIONAL", "RESEARCH", "PRODUCT", "INFRASTRUCTURE", "OTHER"],
+            description: "Natureza da missão. Independente de creatorType; use GOVERNANCE apenas quando a missão for de governança.",
+          },
         },
         required: ["title"],
         additionalProperties: false,
