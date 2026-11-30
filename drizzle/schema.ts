@@ -190,6 +190,7 @@ export const missionParameters = sofia.table("missionParameters", {
   updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
   taskIdIdx: index("mission_parameters_task_lookup_idx").on(table.taskId, table.isActive, table.sortOrder),
+  legacyLookupIdx: index("mission_parameters_lookup_idx").on(table.missionKey, table.isActive, table.sortOrder),
   taskParameterUnique: uniqueIndex("missionParameters_taskId_parameterKey_unique").on(table.taskId, table.parameterKey),
   legacyKeyUnique: uniqueIndex("missionParameters_missionKey_parameterKey_key").on(table.missionKey, table.parameterKey),
   taskIdFk: foreignKey({ columns: [table.taskId], foreignColumns: [tasks.id] }).onDelete("restrict"),
@@ -209,7 +210,8 @@ export const missionParameterOptions = sofia.table("missionParameterOptions", {
   createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
-  parameterIdIdx: index("missionParameterOptions_parameterId_idx").on(table.parameterId),
+  parameterLookupIdx: index("mission_parameter_options_lookup_idx").on(table.parameterId, table.isActive, table.sortOrder),
+  parameterValueUnique: uniqueIndex("missionParameterOptions_parameterId_value_key").on(table.parameterId, table.value),
   parameterIdFk: foreignKey({ columns: [table.parameterId], foreignColumns: [missionParameters.id] }).onDelete("cascade"),
 }));
 
