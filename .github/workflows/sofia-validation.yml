@@ -39,7 +39,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0020 and dispatch boundary
+    name: PostgreSQL migrations 0010–0022 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -115,6 +115,23 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/manus-conversation-message-test.sql
+
+      - name: Prepare legacy mission registry fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/mission-registry-fixture.sql
+      - name: Apply migration 0021 expand phase to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0021_expand_mission_registry.sql
+      - name: Apply migration 0022 contract phase to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0022_unify_mission_registry.sql
+      - name: Verify canonical mission registry and parameter compatibility
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/mission-registry-unification-test.sql
       - name: Verify TR-only dispatch without FR or Blueprint
         env:
           PGPASSWORD: postgres

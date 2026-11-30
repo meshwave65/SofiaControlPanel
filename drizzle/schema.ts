@@ -102,6 +102,15 @@ export const tasks = sofia.table(
     createdBy: integer("createdBy").notNull(),
     ownerUserId: integer("ownerUserId"),
     creatorType: varchar("creatorType", { length: 16 }).default("user").notNull(),
+    missionClass: varchar("missionClass", { length: 32 }).default("OPERATIONAL").notNull(),
+    legacyMissionId: integer("legacyMissionId"),
+    legacyMissionKey: varchar("legacyMissionKey", { length: 64 }),
+    legacyStatus: varchar("legacyStatus", { length: 32 }),
+    legacyCanonicalPath: varchar("legacyCanonicalPath", { length: 512 }),
+    legacyPath: varchar("legacyPath", { length: 512 }),
+    legacyArtifactCount: integer("legacyArtifactCount"),
+    legacyCreatorUnknown: boolean("legacyCreatorUnknown").default(false).notNull(),
+    legacyPriorityUnspecified: boolean("legacyPriorityUnspecified").default(false).notNull(),
     missionKey: varchar("missionKey", { length: 64 }).unique(),
     githubPath: varchar("githubPath", { length: 512 }),
     githubSha: varchar("githubSha", { length: 128 }),
@@ -127,6 +136,8 @@ export const tasks = sofia.table(
     statusIdIdx: index("tasks_statusId_idx").on(table.statusId),
     createdByIdx: index("tasks_createdBy_idx").on(table.createdBy),
     ownerUserIdIdx: index("tasks_ownerUserId_idx").on(table.ownerUserId),
+    legacyMissionIdUnique: uniqueIndex("tasks_legacyMissionId_unique").on(table.legacyMissionId),
+    legacyMissionKeyUnique: uniqueIndex("tasks_legacyMissionKey_unique").on(table.legacyMissionKey),
     ownerUserIdFk: foreignKey({
       columns: [table.ownerUserId],
       foreignColumns: [users.id],
@@ -156,6 +167,56 @@ export const tasks = sofia.table(
 
 export type Task = typeof tasks.$inferSelect;
 export type InsertTask = typeof tasks.$inferInsert;
+
+
+// ============================================
+// MISSION PARAMETER CATALOG (LEGACY KEYS + CANONICAL TASK FK)
+// ============================================
+
+export const missionParameters = sofia.table("missionParameters", {
+  id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+  missionKey: varchar("missionKey", { length: 64 }).notNull(),
+  taskId: integer("taskId").notNull(),
+  parameterKey: varchar("parameterKey", { length: 128 }).notNull(),
+  label: text("label").notNull(),
+  description: text("description").notNull(),
+  valueType: varchar("valueType", { length: 32 }).notNull(),
+  validation: jsonb("validation").notNull().default({}),
+  isRequired: boolean("isRequired").notNull().default(false),
+  sortOrder: integer("sortOrder").notNull().default(0),
+  isActive: boolean("isActive").notNull().default(true),
+  version: integer("version").notNull().default(1),
+  createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  taskIdIdx: index("mission_parameters_task_lookup_idx").on(table.taskId, table.isActive, table.sortOrder),
+  legacyLookupIdx: index("mission_parameters_lookup_idx").on(table.missionKey, table.isActive, table.sortOrder),
+  taskParameterUnique: uniqueIndex("missionParameters_taskId_parameterKey_unique").on(table.taskId, table.parameterKey),
+  legacyKeyUnique: uniqueIndex("missionParameters_missionKey_parameterKey_key").on(table.missionKey, table.parameterKey),
+  taskIdFk: foreignKey({ name: "missionParameters_taskId_fkey", columns: [table.taskId], foreignColumns: [tasks.id] }).onDelete("restrict"),
+}));
+
+export type MissionParameter = typeof missionParameters.$inferSelect;
+export type InsertMissionParameter = typeof missionParameters.$inferInsert;
+
+export const missionParameterOptions = sofia.table("missionParameterOptions", {
+  id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+  parameterId: integer("parameterId").notNull(),
+  value: text("value").notNull(),
+  label: text("label").notNull(),
+  description: text("description").notNull(),
+  sortOrder: integer("sortOrder").notNull().default(0),
+  isActive: boolean("isActive").notNull().default(true),
+  createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  parameterLookupIdx: index("mission_parameter_options_lookup_idx").on(table.parameterId, table.isActive, table.sortOrder),
+  parameterValueUnique: uniqueIndex("missionParameterOptions_parameterId_value_key").on(table.parameterId, table.value),
+  parameterIdFk: foreignKey({ columns: [table.parameterId], foreignColumns: [missionParameters.id] }).onDelete("cascade"),
+}));
+
+export type MissionParameterOption = typeof missionParameterOptions.$inferSelect;
+export type InsertMissionParameterOption = typeof missionParameterOptions.$inferInsert;
 
 // ============================================
 // MESSAGE SYSTEM TABLES
@@ -546,6 +607,22 @@ export const tasksRelations = relations(tasks, ({ one, many }) => ({
   messages: many(messages),
   activityLogs: many(activityLogs),
   arcAssessments: many(arcAssessments),
+  missionParameters: many(missionParameters),
+}));
+
+export const missionParametersRelations = relations(missionParameters, ({ one, many }) => ({
+  task: one(tasks, {
+    fields: [missionParameters.taskId],
+    references: [tasks.id],
+  }),
+  options: many(missionParameterOptions),
+}));
+
+export const missionParameterOptionsRelations = relations(missionParameterOptions, ({ one }) => ({
+  parameter: one(missionParameters, {
+    fields: [missionParameterOptions.parameterId],
+    references: [missionParameters.id],
+  }),
 }));
 
 export const arcPoliciesRelations = relations(arcPolicies, ({ many }) => ({

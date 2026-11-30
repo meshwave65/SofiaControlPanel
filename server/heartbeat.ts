@@ -31,6 +31,7 @@ export function isGitHubMirrorRetryCandidate(
   nowMs = Date.now(),
   hasGitHubPat = Boolean(process.env.GITHUB_PAT),
 ): boolean {
+  if (task.githubSyncStatus === "legacy_import") return false;
   if (!hasGitHubPat || (!task.missionKey && !task.githubPath)) return false;
   if (task.githubSyncStatus === "synced" && task.githubPath && task.githubSha) return false;
   const lastUpdate = task.updatedAt ? new Date(task.updatedAt).getTime() : 0;
