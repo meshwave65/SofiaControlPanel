@@ -75,6 +75,33 @@ BEGIN
   );
 END $$;
 
+WITH source_rows AS (
+  SELECT
+    nextval(pg_get_serial_sequence('sofia.tasks', 'id')::regclass)::integer AS new_id,
+    actor.id AS actor_id,
+    gm.id AS legacy_id,
+    gm."missionKey" AS legacy_key,
+    gm.status AS legacy_status,
+    gm."canonicalPath" AS canonical_path,
+    gm."legacyPath" AS legacy_path,
+    gm."artifactCount" AS artifact_count,
+    gm.title,
+    gm.description,
+    status_row.id AS status_id,
+    priority_row.id AS priority_id,
+    gm."createdAt" AS created_at,
+    gm."updatedAt" AS updated_at
+  FROM sofia."governanceMissions" gm
+  CROSS JOIN LATERAL (
+    SELECT id FROM sofia.users
+    WHERE role = 'admin' AND name = 'Mesh Wave'
+    ORDER BY id LIMIT 1
+  ) actor
+  JOIN sofia."taskStatuses" status_row ON status_row.name = gm.status
+  CROSS JOIN LATERAL (
+    SELECT id FROM sofia."taskPriorities" WHERE name = 'Média' LIMIT 1
+  ) priority_row
+)
 INSERT INTO sofia.tasks (
   id, "missionKey",
   "createdBy", "ownerUserId", "creatorType", "missionClass",
@@ -87,25 +114,16 @@ INSERT INTO sofia.tasks (
 )
 OVERRIDING SYSTEM VALUE
 SELECT
-  nextval(pg_get_serial_sequence('sofia.tasks', 'id')::regclass),
-  'SCP-TASK-' || lpad(nextval(pg_get_serial_sequence('sofia.tasks', 'id')::regclass)::text, 6, '0'),
-  actor.id, NULL, 'system', 'GOVERNANCE',
-  gm.id, gm."missionKey", gm.status,
-  gm."canonicalPath", gm."legacyPath", gm."artifactCount",
+  new_id,
+  'SCP-TASK-' || lpad(new_id::text, 6, '0'),
+  actor_id, NULL, 'system', 'GOVERNANCE',
+  legacy_id, legacy_key, legacy_status,
+  canonical_path, legacy_path, artifact_count,
   true, true,
-  gm.title, gm.description, status_row.id, priority_row.id,
+  title, description, status_id, priority_id,
   false, 'legacy_import', 'legacy_import',
-  gm."createdAt", gm."updatedAt"
-FROM sofia."governanceMissions" gm
-CROSS JOIN LATERAL (
-  SELECT id FROM sofia.users
-  WHERE role = 'admin' AND name = 'Mesh Wave'
-  ORDER BY id LIMIT 1
-) actor
-JOIN sofia."taskStatuses" status_row ON status_row.name = gm.status
-CROSS JOIN LATERAL (
-  SELECT id FROM sofia."taskPriorities" WHERE name = 'Média' LIMIT 1
-) priority_row;
+  created_at, updated_at
+FROM source_rows;
 
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_require_validated_tr;
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_dispatch_staged;
