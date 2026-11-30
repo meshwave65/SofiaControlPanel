@@ -108,6 +108,22 @@ export const SOFIA_GENERAL_MESSAGE_TOOLS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "create_system_mission",
+      description: "Cria uma missão com creatorType=system. Use somente quando o operador pedir explicitamente para criar/registrar uma missão sistêmica ou encaminhar uma solicitação para execução como missão do sistema. Não use para brainstorming, sugestões, planejamento ou perguntas hipotéticas. A procedure exige que o usuário autenticado seja administrador. O TR será validado automaticamente; o despacho só será liberado após o espelho GitHub ser confirmado e continuará sujeito à governança, elegibilidade do agente e créditos.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", minLength: 1, maxLength: 255 },
+          description: { type: "string", maxLength: OPERATOR_MESSAGE_MAX_LENGTH },
+        },
+        required: ["title"],
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 /** Constrói o contexto da conversa geral, sem missão e sem ferramentas operacionais de missão. */
@@ -125,8 +141,10 @@ export function buildSofiaGeneralConversation(messages: StoredMessage[]): Messag
         "Responda em português do Brasil, de forma objetiva, contextual e útil.",
         "Você pode responder perguntas gerais sobre o SCP e interpretar solicitações do operador.",
         "Não invente dados operacionais nem afirme ter consultado o banco se isso não ocorreu.",
-        "Não execute nem alegue executar alterações sistêmicas, criar missões ou encaminhar ordens.",
-        "Quando uma solicitação exigir ação operacional, esclareça o próximo passo necessário e aguarde autorização/fluxo apropriado.",
+        "Crie uma missão de origem sistêmica somente quando o operador pedir explicitamente que uma solicitação seja registrada/criada como missão do sistema ou encaminhada para execução; nesse caso, use create_system_mission.",
+        "Não use create_system_mission para brainstorming, sugestões, planejamento ou perguntas hipotéticas. A ferramenta exige perfil administrador e respeita o gate de governança do despacho.",
+        "Nunca afirme que a execução externa começou apenas porque a missão foi criada; diferencie criação, validação do TR, sincronização GitHub, despacho e execução confirmada.",
+        "Se o operador não pedir explicitamente uma ação operacional, responda sem criar missão.",
         "Diferencie claramente informação, sugestão, decisão e ação efetivamente realizada."
       ].join("\n"),
     },

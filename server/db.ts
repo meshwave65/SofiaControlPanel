@@ -325,9 +325,9 @@ export async function createTask(data: {
 
 
 /**
- * Creates a human-origin mission and its immutable source request + initial TR
- * in one database transaction. A failure cannot leave a mission without its
- * mandatory initial documents.
+ * Creates a mission and its immutable source request + initial TR in one
+ * database transaction. System-origin missions also receive automatic TR approval
+ * and an initial FR; a failure cannot leave a mission without its mandatory documents.
  */
 export async function createMissionWithInitialDocuments(input: {
   task: Parameters<typeof createTask>[0];
@@ -465,7 +465,7 @@ export async function createMissionWithInitialDocuments(input: {
         .from(taskStatuses).where(eq(taskStatuses.name, "STAGED")).limit(1);
       if (!stagedStatus) throw new Error("STAGED task status is missing");
       const [stagedTask] = await transaction.update(tasks)
-        .set({ statusId: stagedStatus.id, manusStatus: "awaiting_agent", updatedAt: new Date() })
+        .set({ statusId: stagedStatus.id, manusStatus: "waiting_for_github_sync", updatedAt: new Date() })
         .where(eq(tasks.id, insertedTask.id))
         .returning();
       return stagedTask;

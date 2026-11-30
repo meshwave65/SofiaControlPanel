@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDispatchRetryCandidate, isGitHubMirrorRetryCandidate, isProgressAgentWaitRecoveryCandidate } from "./heartbeat";
+import { isDispatchHeartbeatCandidate, isDispatchRetryCandidate, isGitHubMirrorRetryCandidate, isProgressAgentWaitRecoveryCandidate } from "./heartbeat";
 
 describe("dispatch retry eligibility", () => {
   it("retries a persisted dispatch_pending marker", () => {
@@ -9,6 +9,22 @@ describe("dispatch retry eligibility", () => {
   it("continues retrying tasks waiting for an available or pinned agent", () => {
     expect(isDispatchRetryCandidate("waiting_for_available_agent")).toBe(true);
     expect(isDispatchRetryCandidate("waiting_for_pinned_agent")).toBe(true);
+  });
+
+  it("waits for a confirmed GitHub mirror before dispatching a system mission", () => {
+    expect(isDispatchRetryCandidate("waiting_for_github_sync")).toBe(true);
+    expect(isDispatchHeartbeatCandidate({
+      manusStatus: "waiting_for_github_sync",
+      githubSyncStatus: "pending",
+    })).toBe(false);
+    expect(isDispatchHeartbeatCandidate({
+      manusStatus: "waiting_for_github_sync",
+      githubSyncStatus: "synced",
+    })).toBe(true);
+    expect(isDispatchHeartbeatCandidate({
+      manusStatus: "dispatch_pending",
+      githubSyncStatus: "pending",
+    })).toBe(true);
   });
 
   it("does not retry unrelated or terminal execution states", () => {
