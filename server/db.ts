@@ -325,9 +325,9 @@ export async function createTask(data: {
 
 
 /**
- * Creates a human-origin mission and its immutable source request + initial TR
- * in one database transaction. A failure cannot leave a mission without its
- * mandatory initial documents.
+ * Creates a mission and its immutable source request + initial TR in one
+ * database transaction. System-origin missions also receive automatic TR approval
+ * and an initial FR; a failure cannot leave a mission without its mandatory documents.
  */
 export async function createMissionWithInitialDocuments(input: {
   task: Parameters<typeof createTask>[0];
