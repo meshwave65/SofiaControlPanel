@@ -202,6 +202,135 @@ async function generateLegacyMissionTR(input: {
   ].join("\n");
 }
 
+async function createSystemMission(input: {
+  title: string;
+  description?: string;
+  operatorId: number;
+}) {
+  let activeDocumentTypes: Awaited<ReturnType<typeof db.getMissionDocumentTypes>>;
+  try {
+    activeDocumentTypes = await db.getMissionDocumentTypes();
+  } catch (error) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "O catálogo documental da missão não está disponível. A criação sistêmica foi bloqueada.",
+      cause: error,
+    });
+  }
+
+  const activeTypeKeys = new Set(activeDocumentTypes.map((documentType) => documentType.typeKey));
+  const requiredTypeKeys = ["ORIGINAL_REQUEST", "TR", "BLUEPRINT", "FR", "CHECKPOINT", "HANDOFF"];
+  const missingTypeKeys = requiredTypeKeys.filter((typeKey) => !activeTypeKeys.has(typeKey));
+  if (missingTypeKeys.length > 0) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "Tipos documentais obrigatórios inativos ou ausentes: " + missingTypeKeys.join(", "),
+    });
+  }
+
+  const lookups = await db.getLookups();
+  const defaultPriority = lookups.priorities.find((priority) => priority.name.toLowerCase() === "baixa")
+    ?? [...lookups.priorities].sort((a, b) => a.level - b.level)[0];
+  if (!defaultPriority) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Nenhuma prioridade está configurada para a missão." });
+  }
+
+  const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
+  let trContent: string;
+  try {
+    trContent = await generateInitialMissionTR(input.title, input.description, "system");
+  } catch (error) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "A SOFIA não conseguiu gerar o TR inicial. Nenhuma missão sistêmica foi criada.",
+      cause: error,
+    });
+  }
+
+  const originalContent = [
+    "# Solicitação sistêmica — " + input.title,
+    "",
+    "**Origem:** SOFIA (missão criada por solicitação administrativa explícita).",
+    "**Solicitante registrado:** usuário #" + input.operatorId,
+    "**Registrada em:** " + new Date().toISOString(),
+    "",
+    "## Descrição original",
+    input.description?.trim() || "Nenhuma descrição adicional foi fornecida.",
+  ].join("\n");
+
+  let created: Awaited<ReturnType<typeof db.createMissionWithInitialDocuments>>;
+  try {
+    created = await db.createMissionWithInitialDocuments({
+      task: {
+        createdBy: input.operatorId,
+        creatorType: "system",
+        title: input.title,
+        description: input.description,
+        statusId: pausedStatusId,
+        priorityId: defaultPriority.id,
+        manusStatus: "waiting_for_github_sync",
+      },
+      originalRequest: {
+        content: originalContent,
+        state: "PUBLISHED",
+        authorType: "SOFIA",
+        provenance: { origin: "SOFIA", source: "tasks.createSystem", requestedByUserId: input.operatorId },
+        changeSummary: "Solicitação sistêmica original preservada como snapshot imutável",
+        publishedAt: new Date(),
+      },
+      tr: {
+        content: trContent,
+        state: "VALIDATED",
+        authorType: "SOFIA",
+        provenance: { origin: "SOFIA", source: "tasks.createSystem", automaticApproval: true },
+        changeSummary: "TR validado automaticamente pelo fluxo de criação de missão sistêmica",
+        publishedAt: new Date(),
+      },
+    });
+  } catch (error) {
+    console.error("[Tasks] Atomic system mission/document creation failed:", error);
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "A missão sistêmica e seus documentos iniciais não puderam ser persistidos. Nenhuma missão parcial foi criada.",
+      cause: error,
+    });
+  }
+
+  let mirror: Awaited<ReturnType<typeof mirrorMissionToGitHub>> | null = null;
+  let mirrorError: string | null = null;
+  try {
+    mirror = await mirrorMissionToGitHub(created.id);
+  } catch (error) {
+    mirrorError = error instanceof Error ? error.message : "Falha desconhecida ao espelhar a missão no GitHub.";
+    console.error("[Tasks] System mission created but GitHub mirror failed:", error);
+  }
+
+  let dispatchStatus: "dispatch_pending" | "waiting_for_github_sync" = "waiting_for_github_sync";
+  if (mirror?.status === "synced") {
+    try {
+      await db.updateTaskExecution(created.id, { manusStatus: "dispatch_pending" });
+      dispatchStatus = "dispatch_pending";
+    } catch (error) {
+      console.error("[Tasks] System mission mirror is synced but dispatch marker could not be updated:", error);
+    }
+  }
+
+  return {
+    ...created,
+    missionKey: mirror?.missionKey ?? created.missionKey,
+    githubPath: mirror?.path ?? created.githubPath,
+    githubSha: mirror?.sha ?? created.githubSha,
+    githubSyncStatus: mirror?.status ?? "failed",
+    githubSyncError: mirror?.error ?? mirrorError,
+    trState: "VALIDATED",
+    priorityName: defaultPriority.name,
+    dispatchStatus,
+    dispatchNote: dispatchStatus === "dispatch_pending"
+      ? "Missão STAGED. O heartbeat do SCP fará o despacho automático após verificar governança, agente elegível e créditos."
+      : "Missão STAGED, mas o despacho aguarda a sincronização confirmada dos registros no GitHub.",
+  };
+}
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -1209,130 +1338,11 @@ export const appRouter = router({
         title: z.string().trim().min(1).max(255),
         description: z.string().trim().max(OPERATOR_MESSAGE_MAX_LENGTH).optional(),
       }))
-      .mutation(async ({ input, ctx }) => {
-        let activeDocumentTypes: Awaited<ReturnType<typeof db.getMissionDocumentTypes>>;
-        try {
-          activeDocumentTypes = await db.getMissionDocumentTypes();
-        } catch (error) {
-          throw new TRPCError({
-            code: "PRECONDITION_FAILED",
-            message: "O catálogo documental da missão não está disponível. A criação sistêmica foi bloqueada.",
-            cause: error,
-          });
-        }
-
-        const activeTypeKeys = new Set(activeDocumentTypes.map((documentType) => documentType.typeKey));
-        const requiredTypeKeys = ["ORIGINAL_REQUEST", "TR", "BLUEPRINT", "FR", "CHECKPOINT", "HANDOFF"];
-        const missingTypeKeys = requiredTypeKeys.filter((typeKey) => !activeTypeKeys.has(typeKey));
-        if (missingTypeKeys.length > 0) {
-          throw new TRPCError({
-            code: "PRECONDITION_FAILED",
-            message: "Tipos documentais obrigatórios inativos ou ausentes: " + missingTypeKeys.join(", "),
-          });
-        }
-
-        const lookups = await db.getLookups();
-        const defaultPriority = lookups.priorities.find((priority) => priority.name.toLowerCase() === "baixa")
-          ?? [...lookups.priorities].sort((a, b) => a.level - b.level)[0];
-        if (!defaultPriority) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Nenhuma prioridade está configurada para a missão." });
-        }
-
-        const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
-        let trContent: string;
-        try {
-          trContent = await generateInitialMissionTR(input.title, input.description, "system");
-        } catch (error) {
-          throw new TRPCError({
-            code: "PRECONDITION_FAILED",
-            message: "A SOFIA não conseguiu gerar o TR inicial. Nenhuma missão sistêmica foi criada.",
-            cause: error,
-          });
-        }
-
-        const originalContent = [
-          "# Solicitação sistêmica — " + input.title,
-          "",
-          "**Origem:** SOFIA (missão criada por solicitação administrativa).",
-          "**Solicitante registrado:** usuário #" + ctx.user.id,
-          "**Registrada em:** " + new Date().toISOString(),
-          "",
-          "## Descrição original",
-          input.description?.trim() || "Nenhuma descrição adicional foi fornecida.",
-        ].join("\n");
-
-        let created: Awaited<ReturnType<typeof db.createMissionWithInitialDocuments>>;
-        try {
-          created = await db.createMissionWithInitialDocuments({
-            task: {
-              createdBy: ctx.user.id,
-              creatorType: "system",
-              title: input.title,
-              description: input.description,
-              statusId: pausedStatusId,
-              priorityId: defaultPriority.id,
-              manusStatus: "waiting_for_github_sync",
-            },
-            originalRequest: {
-              content: originalContent,
-              state: "PUBLISHED",
-              authorType: "SOFIA",
-              provenance: { origin: "SOFIA", source: "tasks.createSystem", requestedByUserId: ctx.user.id },
-              changeSummary: "Solicitação sistêmica original preservada como snapshot imutável",
-              publishedAt: new Date(),
-            },
-            tr: {
-              content: trContent,
-              state: "VALIDATED",
-              authorType: "SOFIA",
-              provenance: { origin: "SOFIA", source: "tasks.createSystem", automaticApproval: true },
-              changeSummary: "TR validado automaticamente pelo fluxo de criação de missão sistêmica",
-              publishedAt: new Date(),
-            },
-          });
-        } catch (error) {
-          console.error("[Tasks] Atomic system mission/document creation failed:", error);
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "A missão sistêmica e seus documentos iniciais não puderam ser persistidos. Nenhuma missão parcial foi criada.",
-            cause: error,
-          });
-        }
-
-        let mirror: Awaited<ReturnType<typeof mirrorMissionToGitHub>> | null = null;
-        let mirrorError: string | null = null;
-        try {
-          mirror = await mirrorMissionToGitHub(created.id);
-        } catch (error) {
-          mirrorError = error instanceof Error ? error.message : "Falha desconhecida ao espelhar a missão no GitHub.";
-          console.error("[Tasks] System mission created but GitHub mirror failed:", error);
-        }
-
-        let dispatchStatus: "dispatch_pending" | "waiting_for_github_sync" = "waiting_for_github_sync";
-        if (mirror?.status === "synced") {
-          try {
-            await db.updateTaskExecution(created.id, { manusStatus: "dispatch_pending" });
-            dispatchStatus = "dispatch_pending";
-          } catch (error) {
-            console.error("[Tasks] System mission mirror is synced but dispatch marker could not be updated:", error);
-          }
-        }
-
-        return {
-          ...created,
-          missionKey: mirror?.missionKey ?? created.missionKey,
-          githubPath: mirror?.path ?? created.githubPath,
-          githubSha: mirror?.sha ?? created.githubSha,
-          githubSyncStatus: mirror?.status ?? "failed",
-          githubSyncError: mirror?.error ?? mirrorError,
-          trState: "VALIDATED",
-          priorityName: defaultPriority.name,
-          dispatchStatus,
-          dispatchNote: dispatchStatus === "dispatch_pending"
-            ? "Missão STAGED. O heartbeat do SCP fará o despacho automático após verificar governança, agente elegível e créditos."
-            : "Missão STAGED, mas o despacho aguarda a sincronização confirmada dos registros no GitHub.",
-        };
-      }),
+      .mutation(async ({ input, ctx }) => createSystemMission({
+        title: input.title,
+        description: input.description,
+        operatorId: ctx.user.id,
+      })),
 
     getById: protectedProcedure
       .input(z.object({ id: z.number().int().positive() }))
@@ -1687,11 +1697,46 @@ export const appRouter = router({
             maxTokens: 2500,
           });
           const assistantTurn = response.choices?.[0]?.message;
+          const systemMissionCall = assistantTurn?.tool_calls?.find(
+            (call) => call.function.name === "create_system_mission"
+          );
           const overviewCall = assistantTurn?.tool_calls?.find(
             (call) => call.function.name === "inspect_task_overview"
           );
 
-          if (overviewCall) {
+          if (systemMissionCall) {
+            if (ctx.user.role !== "admin") {
+              assistantContent = "A criação de missões de origem sistêmica exige perfil administrador. Nenhuma missão foi criada.";
+            } else {
+              try {
+                const toolInput = z.object({
+                  title: z.string().trim().min(1).max(255),
+                  description: z.string().trim().max(OPERATOR_MESSAGE_MAX_LENGTH).optional(),
+                }).parse(JSON.parse(systemMissionCall.function.arguments || "{}"));
+                const systemMission = await createSystemMission({
+                  title: toolInput.title,
+                  description: toolInput.description,
+                  operatorId: ctx.user.id,
+                });
+                assistantContent = [
+                  "Missão de origem sistêmica criada e registrada.",
+                  "ID: #" + systemMission.id,
+                  "Chave: " + (systemMission.missionKey ?? "pendente"),
+                  "TR: VALIDATED automaticamente pela política de missão sistêmica.",
+                  "Estado: STAGED.",
+                  "Sincronização GitHub: " + systemMission.githubSyncStatus + ".",
+                  systemMission.dispatchStatus === "dispatch_pending"
+                    ? "Despacho: liberado para o heartbeat. A execução ainda depende das verificações de governança, agente elegível e créditos."
+                    : "Despacho: aguardando sincronização confirmada no GitHub; o heartbeat tentará novamente após a reconciliação.",
+                ].join("\n");
+              } catch (error) {
+                console.error("[Messages] System mission tool failed:", error);
+                assistantContent = "A SOFIA não conseguiu criar a missão sistêmica. " +
+                  (error instanceof Error ? error.message : "Ocorreu um erro inesperado.");
+                responseStatus = "failed";
+              }
+            }
+          } else if (overviewCall) {
             const accountTasks = await db.getAllTasks(ctx.user.id, ctx.user.role === "admin");
             const taskSnapshots = await Promise.all(accountTasks.map(async (task) => ({
               id: task.id,
