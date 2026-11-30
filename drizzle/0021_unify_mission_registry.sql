@@ -120,11 +120,22 @@ SELECT
   created_at, updated_at
 FROM source_rows;
 
-SELECT setval(
-  pg_get_serial_sequence('sofia.tasks', 'id')::regclass,
-  (SELECT max(id) FROM sofia.tasks),
-  true
-);
+DO $
+DECLARE
+  task_id_sequence regclass;
+  sequence_last_value bigint;
+  maximum_task_id bigint;
+BEGIN
+  task_id_sequence := pg_get_serial_sequence('sofia.tasks', 'id')::regclass;
+  EXECUTE format('SELECT last_value FROM %s', task_id_sequence)
+    INTO sequence_last_value;
+  SELECT max(id) INTO maximum_task_id FROM sofia.tasks;
+  PERFORM setval(
+    task_id_sequence,
+    GREATEST(COALESCE(maximum_task_id, 1), COALESCE(sequence_last_value, 1)),
+    true
+  );
+END $;
 
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_require_validated_tr;
 ALTER TABLE sofia.tasks ENABLE TRIGGER tasks_dispatch_staged;
