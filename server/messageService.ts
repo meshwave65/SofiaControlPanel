@@ -117,7 +117,7 @@ export const SOFIA_GENERAL_MESSAGE_TOOLS = [
         type: "object",
         properties: {
           title: { type: "string", minLength: 1, maxLength: 255 },
-          description: { type: "string", maxLength: 20000 },
+          description: { type: "string", maxLength: OPERATOR_MESSAGE_MAX_LENGTH },
         },
         required: ["title"],
         additionalProperties: false,
