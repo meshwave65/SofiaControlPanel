@@ -74,7 +74,7 @@ const MAX_MANUS_PROMPT_CHARS = Math.floor(MAX_MANUS_ESTIMATED_TOKENS * MANUS_CHA
 
 export function estimateManusPromptTokens(prompt: string): number {
   // Conservative local estimate: Portuguese prose, JSON and punctuation tend to
-  // tokenize more densely than plain English. Keep 10% headroom below Manus' 5k cap.
+  // tokenize more densely than plain English. Keep about 8% headroom below Manus' 5k cap.
   return Math.ceil(prompt.length / MANUS_CHARS_PER_ESTIMATED_TOKEN);
 }
 
