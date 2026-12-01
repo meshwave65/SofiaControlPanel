@@ -1,6 +1,6 @@
 import * as db from "./db";
 import { Task } from "../drizzle/schema";
-import { createManusTask, getManusCheckpoint, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
+import { createManusTask, getManusCheckpoint, prepareManusTaskPrompt, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
 /**
