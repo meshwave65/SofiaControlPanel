@@ -24,6 +24,7 @@ const dbMock = vi.hoisted(() => ({
 
 const manusMock = vi.hoisted(() => ({
   createManusTask: vi.fn(),
+  prepareManusTaskPrompt: vi.fn(),
   sendManusMessage: vi.fn(),
   syncAgentCredits: vi.fn(),
 }));
@@ -67,6 +68,7 @@ describe("SofiaOrchestrator.processTask", () => {
     vi.clearAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
+    manusMock.prepareManusTaskPrompt.mockResolvedValue("prompt dentro do orçamento");
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
     dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
@@ -147,6 +149,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    manusMock.prepareManusTaskPrompt.mockResolvedValue("prompt dentro do orçamento");
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
@@ -231,6 +234,18 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
     expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
+  });
+
+  it("pre-validates the prompt before reserving an agent", async () => {
+    dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
+    manusMock.prepareManusTaskPrompt.mockRejectedValueOnce(new Error("prompt exceeds safe budget"));
+
+    await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("prompt exceeds safe budget");
+
+    expect(manusMock.prepareManusTaskPrompt).toHaveBeenCalledWith(stagedTask);
+    expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
+    expect(manusMock.createManusTask).not.toHaveBeenCalled();
+    expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
   });
 
   it("dispatches a staged mission with validated TR even when no Blueprint exists", async () => {
@@ -319,7 +334,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(30, expect.objectContaining({
       manusStatus: "dispatch_failed",
-      completedAt: expect.any(Date),
+      completedAt: null,
     }));
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(30, 5);
     expect(dbMock.createActivityLog).toHaveBeenCalledWith(expect.objectContaining({

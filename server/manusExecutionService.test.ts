@@ -38,6 +38,8 @@ vi.mock("./controlPanelStorage", () => storageMock);
 
 import {
   createManusTask,
+  prepareManusTaskPrompt,
+  estimateManusPromptTokens,
   findNewAssistantReply,
   persistManusConversationMessages,
   persistManusTaskAttachments,
@@ -236,7 +238,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
     expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR"]');
-    const initialOrder = ["(1) CHECKPOINT inicial", "(2) HANDOFF inicial", "(3) BP/BLUEPRINT", "(4) FR,", "(5) FOR,"];
+    const initialOrder = ["CHECKPOINT", "HANDOFF-INITIAL", "BP READY vinculado ao TR", "FR DRAFT vinculado ao TR", "FOR DRAFT"];
     const positions = initialOrder.map((marker) => missionPrompt.indexOf(marker));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -267,6 +269,61 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       manusTaskId: "fixture-manus-1",
       manusStatus: "running",
     });
+  });
+
+  it("mantém o prompt abaixo do orçamento seguro e não duplica a solicitação original", async () => {
+    const prompt = await prepareManusTaskPrompt({
+      id: 101,
+      title: "Missão fixture",
+      description: "DESCRIÇÃO DUPLICADA QUE NÃO DEVE SER ENVIADA",
+      createdBy: 5,
+    } as any);
+
+    expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
+    expect(prompt).toContain("TR (preservar integralmente)");
+    expect(prompt).not.toContain("DESCRIÇÃO DUPLICADA");
+    expect(prompt).toContain("CHECKLIST:");
+  });
+
+  it("mantém o TR integral da TAREFA 100 dentro do orçamento de pré-despacho", async () => {
+    dbMock.getMissionDocumentsForTask.mockResolvedValueOnce([
+      {
+        id: 109, documentKey: "ORIGINAL_REQUEST", typeKey: "ORIGINAL_REQUEST",
+        latestVersion: { id: 1601, version: 1, state: "PUBLISHED" },
+      },
+      {
+        id: 110, documentKey: "TR", typeKey: "TR",
+        latestVersion: { id: 1603, version: 2, state: "VALIDATED", sourceDocumentVersionId: null },
+      },
+    ]);
+    dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
+      document: { id: 110 },
+      version: { id: 1603, version: 2, state: "VALIDATED", content: "T".repeat(9213) },
+    });
+
+    const prompt = await prepareManusTaskPrompt({
+      id: 100,
+      title: "Inventário geral de missões e tarefas do SCP",
+      description: "A descrição original não deve ser repetida.",
+      createdBy: 1425,
+    } as any);
+
+    expect(prompt).toContain("T".repeat(9213));
+    expect(prompt).not.toContain("A descrição original não deve ser repetida.");
+    expect(prompt.length).toBeLessThanOrEqual(11500);
+    expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
+  });
+
+  it("bloqueia pré-validação quando o TR obrigatório ultrapassa o orçamento seguro", async () => {
+    dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
+      document: { id: 1 },
+      version: { id: 11, version: 1, state: "VALIDATED", content: "TR ".repeat(10000) },
+    });
+
+    await expect(prepareManusTaskPrompt({
+      id: 101, title: "TR excessivo", createdBy: 5,
+    } as any)).rejects.toThrow("Nenhuma reserva de agente foi realizada");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("classifica como continuidade quando já existe checkpoint, mesmo sem Blueprint", async () => {

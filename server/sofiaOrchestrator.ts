@@ -1,6 +1,6 @@
 import * as db from "./db";
 import { Task } from "../drizzle/schema";
-import { createManusTask, getManusCheckpoint, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
+import { createManusTask, getManusCheckpoint, prepareManusTaskPrompt, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
 /**
@@ -355,6 +355,9 @@ export class SofiaOrchestrator {
     if (!(await db.hasValidatedMissionTR(taskId))) {
       throw new Error("Execução bloqueada: a missão exige TR validado. O Blueprint será elaborado pelo agente após o recebimento.");
     }
+    // Build and validate the complete Manus payload before reserving an agent.
+    // An oversized prompt must leave the task STAGED and the agent pool untouched.
+    const preparedPrompt = await prepareManusTaskPrompt(task);
     const progressStatusId = await db.getTaskStatusIdByName(STATUS_PROGRESS);
 
     // Use the periodically refreshed eligibility inventory; the database only performs
@@ -421,7 +424,7 @@ export class SofiaOrchestrator {
         };
       }
 
-      const execution = await createManusTask(claimedTask);
+      const execution = await createManusTask(claimedTask, undefined, preparedPrompt);
       return {
         task: claimedTask,
         started: true,
@@ -435,7 +438,7 @@ export class SofiaOrchestrator {
       try {
         await db.updateTaskExecution(taskId, {
           manusStatus: "dispatch_failed",
-          completedAt: new Date(),
+          completedAt: null,
         });
         await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName("FAIL"));
         await syncTaskMirror(taskId);

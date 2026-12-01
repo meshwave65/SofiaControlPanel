@@ -68,20 +68,29 @@ async function manusRequest<T extends ManusTaskResponse>(token: string, path: st
   return payload;
 }
 
-export async function createManusTask(task: NonNullable<LocalTask>, continuationContext?: string) {
-  if (!task.agentId) throw new Error("A missão precisa de um agente responsável antes da execução.");
+const MAX_MANUS_ESTIMATED_TOKENS = 4600;
+const MANUS_CHARS_PER_ESTIMATED_TOKEN = 2.5;
+const MAX_MANUS_PROMPT_CHARS = Math.floor(MAX_MANUS_ESTIMATED_TOKENS * MANUS_CHARS_PER_ESTIMATED_TOKEN);
 
-  const credentials = await db.getManusCredentialsForAgent(task.agentId);
-  if (!credentials?.manusToken) {
-    throw new Error("O agente não possui uma API key Manus configurada.");
-  }
+export function estimateManusPromptTokens(prompt: string): number {
+  // Conservative local estimate: Portuguese prose, JSON and punctuation tend to
+  // tokenize more densely than plain English. Keep about 8% headroom below Manus' 5k cap.
+  return Math.ceil(prompt.length / MANUS_CHARS_PER_ESTIMATED_TOKEN);
+}
 
+export async function prepareManusTaskPrompt(
+  task: NonNullable<LocalTask>,
+  continuationContext?: string,
+): Promise<string> {
   const missionRootId = await db.getMissionRootTaskId(task.id);
   const missionDocs = missionRootId == null
     ? []
     : await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+
+  const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR"]);
   const missionContext = await Promise.all(missionDocs.map(async (document: any) => {
-    if (!document.latestVersion) {
+    const latest = document.latestVersion;
+    if (!latest) {
       return {
         type: document.typeKey,
         key: document.documentKey,
@@ -92,28 +101,36 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
         content: null,
       };
     }
-    const stored = await db.getMissionDocumentVersionForTask(
-      missionRootId!,
-      document.id,
-      document.latestVersion.version,
-      task.createdBy,
-      false,
-    );
+
+    // ORIGINAL_REQUEST is intentionally not copied into the prompt: its scope is
+    // already represented by the approved TR, avoiding the duplication that caused
+    // the 5,000-token rejection. Keep the document metadata for traceability.
+    const includeContent = document.typeKey === "TR" || operationalDocumentTypes.has(document.typeKey);
+    const stored = includeContent
+      ? await db.getMissionDocumentVersionForTask(
+        missionRootId!,
+        document.id,
+        latest.version,
+        task.createdBy,
+        false,
+      )
+      : null;
+
     return {
       type: document.typeKey,
       key: document.documentKey,
-      version: document.latestVersion.version,
-      versionId: document.latestVersion.id,
-      state: document.latestVersion.state,
-      sourceDocumentVersionId: document.latestVersion.sourceDocumentVersionId ?? null,
-      content: stored?.version?.content?.slice(0, 16000) ?? null,
+      version: latest.version,
+      versionId: latest.id,
+      state: latest.state,
+      sourceDocumentVersionId: latest.sourceDocumentVersionId ?? null,
+      content: stored?.version?.content ?? null,
     };
   }));
+
   const currentTR = missionContext.find((document: any) => document.type === "TR" && document.key === "TR");
   const currentBP = missionContext.find((document: any) => document.type === "BLUEPRINT" && document.key === "BLUEPRINT");
   const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
   const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
-  const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR"]);
   const existingOperationalArtifactTypes = missionContext
     .filter((document: any) => operationalDocumentTypes.has(document.type))
     .map((document: any): string => String(document.type))
@@ -144,32 +161,87 @@ export async function createManusTask(task: NonNullable<LocalTask>, continuation
   };
 
   const workflowInstructions = [
-    "PROTOCOLO OBRIGATÓRIO DE MISSÃO SOFIA:",
-    "0. A aprovação do TR vigente é a autorização humana suficiente para o despacho. A missão já foi delegada a você para execução: nunca a mantenha PAUSED/STAGED aguardando BP, FR, CHECKPOINT, HANDOFF ou FOR; nunca solicite ao operador que gere esses documentos ou libere novamente a missão. Todos esses artefatos operacionais são responsabilidade do agente executor após o recebimento.",
-    "1. Confira o inventário documental, as versões e a proveniência. A versão vigente do TR deve estar VALIDATED/ACTIVE/REORIENTED. Use o CHECKLIST DE INVENTÁRIO fornecido pelo SCP: se não houver nenhum artefato operacional (CHECKPOINT, HANDOFF, BLUEPRINT, FR, FOR ou OR), e existirem apenas a solicitação original e o TR, classifique como NOVA MISSÃO. Se houver qualquer artefato operacional, classifique como CONTINUIDADE. Se o TR não estiver validado, registre a inconsistência e não invente autorização.",
-    "2. Em NOVA MISSÃO, crie e persista os documentos iniciais nesta ordem obrigatória, antes de executar qualquer etapa: (1) CHECKPOINT inicial, registrando recebimento, estado e ponto de partida; (2) HANDOFF inicial, registrando contexto, responsabilidade assumida e próxima ação; (3) BP/BLUEPRINT, derivado do TR aprovado e vinculado à versão exata, em state READY; (4) FR, relatório informativo inicial, vinculado à versão exata do TR, em state DRAFT; (5) FOR, relatório operacional inicial, em state DRAFT. O FR e o FOR também são elaborados e mantidos por você, nunca pelo sistema. Não invente ORs ou resultados anteriores. A criação desses documentos não exige nova aprovação do operador. O BP deve usar exatamente estes títulos próprios, em linhas separadas e nesta ordem: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes. Cada seção deve conter conteúdo. Na última seção, declare literalmente BLOQUEIOS NÃO RESOLVIDOS: NENHUM somente se não houver bloqueios reais; caso contrário, liste os bloqueios sem declarar ausência deles.",
-    "3. Em CONTINUIDADE, leia e reconcilie todos os artefatos existentes, versões, estados, ORs e checkpoints. Preserve o histórico e não recrie documentos válidos. Se faltar algum artefato inicial ou seu vínculo estiver incorreto, crie/revise somente o necessário, respeitando a ordem CHECKPOINT, HANDOFF, BP, FR, FOR. Se o BP ou FR não estiver vinculado à versão vigente aprovada do TR, corrija-o antes de continuar. Depois de alinhados, não altere TR nem BP durante a execução.",
-    "4. Somente depois de persistir e conferir os documentos iniciais, execute sequencialmente as etapas do BP. Antes de cada etapa, revise TR, BP, FR, FOR, CHECKPOINT, HANDOFF e o OR da etapa anterior; confirme objetivo e critérios de aceite.",
-    "5. Ao concluir cada etapa, produza um OR próprio daquela etapa, atualize o FR com evolução/resultados, atualize o FOR com problemas/soluções/aprendizados e grave CHECKPOINT e HANDOFF para a próxima etapa. Persista as atualizações antes de avançar.",
-    "6. Continue para a etapa seguinte sem aguardar aprovação adicional. Não encerre enquanto houver etapa pendente ou artefato obrigatório não persistido.",
-    "7. FR é informativo: objetivo, desenvolvimento, resultados e conclusão da missão. FOR é operacional: consolida ORs, problemas, soluções e aprendizados. Não misture essas finalidades.",
-    "8. TR é a compreensão aprovada do pedido e não deve ser alterado pelo fluxo de execução. BP é o plano operacional e não deve ser modificado durante sua execução; atualize os demais artefatos pertinentes.",
-    "9. Ao final, confira a conclusão de todas as etapas, os ORs, CHECKPOINT, HANDOFF, BP, FR e FOR. Produza o OR final e atualize FR/FOR para state PUBLISHED. Só emita execution_complete=true, com plan_step_ids e completed_step_ids completos, quando todos os documentos de controle e entregáveis exigidos estiverem persistidos e conferidos.",
-    "10. Após cada etapa e no encerramento, emita um bloco SOFIA_MISSION_UPDATE com JSON válido, sem cercas Markdown, contendo os documentos criados/atualizados. Cada documento deve conter type (BLUEPRINT, FR, OR, FOR, CHECKPOINT ou HANDOFF), documentKey estável, title, state e content. Use OR-<stepId> e HANDOFF-<stepId> como documentKeys por etapa; use CHECKPOINT, BLUEPRINT, FR e FOR como chaves estáveis; para o HANDOFF inicial use HANDOFF-INITIAL. Nunca inclua TR ou ORIGINAL_REQUEST na lista de atualizações.",
-    "11. Todo arquivo produzido como entregável (código, imagem, PDF, planilha, ZIP, diagrama ou outro binário) deve ser anexado à mensagem Manus correspondente, com nome e tipo corretos. Não considere suficiente apenas citar um caminho local ou dizer que o arquivo foi criado. O SCP captura os anexos automaticamente e verifica sua persistência; não omita anexos de entregáveis concluídos.",
-    "Formato exato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"CHECKPOINT\",\"documentKey\":\"CHECKPOINT\",\"title\":\"Checkpoint inicial — ...\",\"state\":\"PUBLISHED\",\"content\":\"...\"},{\"type\":\"HANDOFF\",\"documentKey\":\"HANDOFF-INITIAL\",\"title\":\"Handoff inicial — ...\",\"state\":\"PUBLISHED\",\"content\":\"...\"},{\"type\":\"BLUEPRINT\",\"documentKey\":\"BLUEPRINT\",\"title\":\"BP — ...\",\"state\":\"READY\",\"content\":\"...\"},{\"type\":\"FR\",\"documentKey\":\"FR\",\"title\":\"FR — ...\",\"state\":\"DRAFT\",\"content\":\"...\"},{\"type\":\"FOR\",\"documentKey\":\"FOR\",\"title\":\"FOR — ...\",\"state\":\"DRAFT\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
-  ].join("\n");
+    "TR VALIDADO autoriza o despacho; não solicite nova aprovação.",
+    "Confira inventário e proveniência: sem artefatos operacionais = NOVA MISSÃO; caso contrário = CONTINUIDADE. Não invente dados.",
+    "NOVA MISSÃO: persista, nesta ordem, CHECKPOINT, HANDOFF-INITIAL, BP READY vinculado ao TR, FR DRAFT vinculado ao TR e FOR DRAFT.",
+    "O BP deve conter, nesta ordem: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes.",
+    "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija só ausências/vínculos. Não altere TR ou BP durante a execução.",
+    "Execute etapas do BP sequencialmente; antes/depois confira e persista OR-<stepId>, FR, FOR, CHECKPOINT e HANDOFF. Não aguarde aprovação.",
+    "FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados.",
+    "Só declare execution_complete=true com etapas, documentos e entregáveis persistidos/conferidos. Anexe arquivos à mensagem Manus.",
+    "Emita <SOFIA_MISSION_UPDATE> com JSON válido: documents (type, documentKey, title, state, content), current_step_id, plan_step_ids, completed_step_ids, execution_complete. Nunca atualize TR/ORIGINAL_REQUEST.",
+  ];
 
-  const prompt = [
-    `Missão Sofia #${task.id}: ${task.title}`,
-    task.description ? `\nSolicitação e escopo:\n${task.description}` : "",
-    "\nINVENTÁRIO DOCUMENTAL VIGENTE (fonte para conferência de versões):\n" + JSON.stringify(missionContext),
-    "\nCHECKLIST DE INVENTÁRIO E CLASSIFICAÇÃO DA MISSÃO:\n" + JSON.stringify(missionInventoryCheck),
-    "\n" + workflowInstructions,
-    continuationContext ? `\nCheckpoint e histórico da execução anterior:\n${continuationContext}\nContinue do ponto registrado, sem repetir trabalho concluído.` : "",
-    "\nAo concluir, deixe os artefatos atualizados e apresente uma síntese objetiva com resultado, evidências, limitações e próximos passos.",
-  ].join("\n");
+  const documentMetadata = missionContext.filter((document: any) => document.type !== "ORIGINAL_REQUEST").map(({ content: _content, ...metadata }: any) => metadata);
+  const promptParts = [
+    "Missão Sofia #" + task.id + ": " + task.title,
+    currentTR?.content
+      ? "TR (preservar integralmente):\n" + currentTR.content
+      : "Descrição da tarefa:\n" + (task.description ?? ""),
+    "DOCS:\n" + JSON.stringify(documentMetadata),
+    "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
+    workflowInstructions.join("\n"),
+    "Formato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"...\",\"documentKey\":\"...\",\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
+    "Relate resultado, evidências e pendências ao final.",
+  ];
 
+  if (continuationContext) {
+    const continuation = "CHECKPOINT/HISTÓRICO DE CONTINUIDADE:\n" + continuationContext.slice(0, 1200) + (continuationContext.length > 1200 ? "\n[Histórico reduzido por limite; consulte a versão persistida.]": "");
+    promptParts.splice(promptParts.length - 1, 0, continuation);
+  }
+
+  // Include operational artifact contents only when the complete document fits.
+  // Otherwise retain its version/state metadata and direct the executor to reconcile
+  // the persisted source, rather than silently truncating a control document.
+  const basePrompt = promptParts.join("\n\n");
+  if (estimateManusPromptTokens(basePrompt) > MAX_MANUS_ESTIMATED_TOKENS) {
+    throw new Error(
+      "Pré-validação do dispatch: o contexto obrigatório excede o orçamento seguro de " +
+      MAX_MANUS_ESTIMATED_TOKENS + " tokens estimados (" +
+      estimateManusPromptTokens(basePrompt) + "). Nenhuma reserva de agente foi realizada.",
+    );
+  }
+
+  let prompt = basePrompt;
+  const optionalDocs = missionContext
+    .filter((document: any) => operationalDocumentTypes.has(document.type) && document.content)
+    .sort((a: any, b: any) => {
+      const priority = ["CHECKPOINT", "HANDOFF", "BLUEPRINT", "FR", "FOR", "OR"];
+      return priority.indexOf(a.type) - priority.indexOf(b.type);
+    });
+
+  for (const document of optionalDocs) {
+    const section = "ARTEFATO VIGENTE " + document.type + " / " + document.key +
+      " (v" + document.version + ", " + document.state + "):\n" + document.content;
+    const candidate = prompt + "\n\n" + section;
+    if (estimateManusPromptTokens(candidate) <= MAX_MANUS_ESTIMATED_TOKENS) {
+      prompt = candidate;
+    }
+  }
+
+  const estimatedTokens = estimateManusPromptTokens(prompt);
+  if (prompt.length > MAX_MANUS_PROMPT_CHARS || estimatedTokens > MAX_MANUS_ESTIMATED_TOKENS) {
+    throw new Error(
+      "Pré-validação do dispatch: prompt excede o orçamento seguro (" +
+      estimatedTokens + "/" + MAX_MANUS_ESTIMATED_TOKENS + " tokens estimados).",
+    );
+  }
+  return prompt;
+}
+
+export async function createManusTask(
+  task: NonNullable<LocalTask>,
+  continuationContext?: string,
+  preparedPrompt?: string,
+) {
+  if (!task.agentId) throw new Error("A missão precisa de um agente responsável antes da execução.");
+
+  const credentials = await db.getManusCredentialsForAgent(task.agentId);
+  if (!credentials?.manusToken) {
+    throw new Error("O agente não possui uma API key Manus configurada.");
+  }
+
+  const prompt = preparedPrompt ?? await prepareManusTaskPrompt(task, continuationContext);
   const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
     method: "POST",
     body: JSON.stringify({
