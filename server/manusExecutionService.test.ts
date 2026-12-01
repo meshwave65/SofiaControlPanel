@@ -282,7 +282,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
     expect(prompt).toContain("TR (preservar integralmente)");
     expect(prompt).not.toContain("DESCRIÇÃO DUPLICADA");
-    expect(prompt).toContain("CHECKLIST DE INVENTÁRIO");
+    expect(prompt).toContain("CHECKLIST:");
   });
 
   it("bloqueia pré-validação quando o TR obrigatório ultrapassa o orçamento seguro", async () => {
