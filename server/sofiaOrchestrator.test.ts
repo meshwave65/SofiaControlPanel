@@ -149,6 +149,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    manusMock.prepareManusTaskPrompt.mockResolvedValue("prompt dentro do orçamento");
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
