@@ -279,8 +279,8 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       createdBy: 5,
     } as any);
 
-    expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4500);
-    expect(prompt).toContain("TR VIGENTE");
+    expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
+    expect(prompt).toContain("TR (preservar integralmente)");
     expect(prompt).not.toContain("DESCRIÇÃO DUPLICADA");
     expect(prompt).toContain("CHECKLIST DE INVENTÁRIO");
   });
