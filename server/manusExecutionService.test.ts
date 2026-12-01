@@ -38,6 +38,8 @@ vi.mock("./controlPanelStorage", () => storageMock);
 
 import {
   createManusTask,
+  prepareManusTaskPrompt,
+  estimateManusPromptTokens,
   findNewAssistantReply,
   persistManusConversationMessages,
   persistManusTaskAttachments,
@@ -267,6 +269,32 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       manusTaskId: "fixture-manus-1",
       manusStatus: "running",
     });
+  });
+
+  it("mantém o prompt abaixo do orçamento seguro e não duplica a solicitação original", async () => {
+    const prompt = await prepareManusTaskPrompt({
+      id: 101,
+      title: "Missão fixture",
+      description: "DESCRIÇÃO DUPLICADA QUE NÃO DEVE SER ENVIADA",
+      createdBy: 5,
+    } as any);
+
+    expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4500);
+    expect(prompt).toContain("TR VIGENTE");
+    expect(prompt).not.toContain("DESCRIÇÃO DUPLICADA");
+    expect(prompt).toContain("CHECKLIST DE INVENTÁRIO");
+  });
+
+  it("bloqueia pré-validação quando o TR obrigatório ultrapassa o orçamento seguro", async () => {
+    dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
+      document: { id: 1 },
+      version: { id: 11, version: 1, state: "VALIDATED", content: "TR ".repeat(10000) },
+    });
+
+    await expect(prepareManusTaskPrompt({
+      id: 101, title: "TR excessivo", createdBy: 5,
+    } as any)).rejects.toThrow("Nenhuma reserva de agente foi realizada");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("classifica como continuidade quando já existe checkpoint, mesmo sem Blueprint", async () => {
