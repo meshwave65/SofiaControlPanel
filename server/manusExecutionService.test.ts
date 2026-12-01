@@ -285,6 +285,35 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(prompt).toContain("CHECKLIST:");
   });
 
+  it("mantém o TR integral da TAREFA 100 dentro do orçamento de pré-despacho", async () => {
+    dbMock.getMissionDocumentsForTask.mockResolvedValueOnce([
+      {
+        id: 109, documentKey: "ORIGINAL_REQUEST", typeKey: "ORIGINAL_REQUEST",
+        latestVersion: { id: 1601, version: 1, state: "PUBLISHED" },
+      },
+      {
+        id: 110, documentKey: "TR", typeKey: "TR",
+        latestVersion: { id: 1603, version: 2, state: "VALIDATED", sourceDocumentVersionId: null },
+      },
+    ]);
+    dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
+      document: { id: 110 },
+      version: { id: 1603, version: 2, state: "VALIDATED", content: "T".repeat(9213) },
+    });
+
+    const prompt = await prepareManusTaskPrompt({
+      id: 100,
+      title: "Inventário geral de missões e tarefas do SCP",
+      description: "A descrição original não deve ser repetida.",
+      createdBy: 1425,
+    } as any);
+
+    expect(prompt).toContain("T".repeat(9213));
+    expect(prompt).not.toContain("A descrição original não deve ser repetida.");
+    expect(prompt.length).toBeLessThanOrEqual(11500);
+    expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
+  });
+
   it("bloqueia pré-validação quando o TR obrigatório ultrapassa o orçamento seguro", async () => {
     dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
       document: { id: 1 },
