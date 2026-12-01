@@ -11,7 +11,7 @@
 | source | SofiaControlPanel interface |
 | creator | user:1425 |
 | creatorType | user |
-| statusId | 5 |
+| statusId | 2 |
 | priorityId | 1 |
 | parentTaskId |  |
 | dueDate |  |
