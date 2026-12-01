@@ -238,7 +238,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
     expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR"]');
-    const initialOrder = ["(1) CHECKPOINT inicial", "(2) HANDOFF inicial", "(3) BP/BLUEPRINT", "(4) FR,", "(5) FOR,"];
+    const initialOrder = ["CHECKPOINT", "HANDOFF-INITIAL", "BP READY vinculado ao TR", "FR DRAFT vinculado ao TR", "FOR DRAFT"];
     const positions = initialOrder.map((marker) => missionPrompt.indexOf(marker));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
