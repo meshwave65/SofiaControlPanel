@@ -68,7 +68,7 @@ async function manusRequest<T extends ManusTaskResponse>(token: string, path: st
   return payload;
 }
 
-const MAX_MANUS_ESTIMATED_TOKENS = 4500;
+const MAX_MANUS_ESTIMATED_TOKENS = 4600;
 const MANUS_CHARS_PER_ESTIMATED_TOKEN = 2.5;
 const MAX_MANUS_PROMPT_CHARS = Math.floor(MAX_MANUS_ESTIMATED_TOKENS * MANUS_CHARS_PER_ESTIMATED_TOKEN);
 
@@ -176,13 +176,13 @@ export async function prepareManusTaskPrompt(
   const promptParts = [
     "Missão Sofia #" + task.id + ": " + task.title,
     currentTR?.content
-      ? "TR VIGENTE (fonte aprovada; preservar integralmente):\n" + currentTR.content
+      ? "TR (preservar integralmente):\n" + currentTR.content
       : "Descrição da tarefa:\n" + (task.description ?? ""),
-    "INVENTÁRIO DOCUMENTAL (metadados e proveniência):\n" + JSON.stringify(documentMetadata),
-    "CHECKLIST DE INVENTÁRIO:\n" + JSON.stringify(missionInventoryCheck),
+    "DOCS:\n" + JSON.stringify(documentMetadata),
+    "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
     "Formato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"...\",\"documentKey\":\"...\",\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
-    "Conclua com resultado, evidências, limitações e próximos passos.",
+    "Relate resultado, evidências e pendências ao final.",
   ];
 
   if (continuationContext) {
