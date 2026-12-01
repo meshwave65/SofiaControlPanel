@@ -161,15 +161,15 @@ export async function prepareManusTaskPrompt(
   };
 
   const workflowInstructions = [
-    "PROTOCOLO SOFIA: a aprovação do TR vigente autoriza o despacho; não peça nova liberação nem aguarde BP, FR, CHECKPOINT, HANDOFF ou FOR.",
-    "Confira versões, estados e proveniência. TR deve estar VALIDATED/ACTIVE/REORIENTED. Sem artefatos operacionais, classifique NOVA MISSÃO; com qualquer um, CONTINUIDADE. Não invente autorização nem histórico.",
-    "NOVA MISSÃO: persista, nesta ordem, CHECKPOINT inicial, HANDOFF-INITIAL, BLUEPRINT (READY, derivado e vinculado ao TR), FR (DRAFT, vinculado ao TR) e FOR (DRAFT).",
-    "O BLUEPRINT deve conter, nesta ordem, seções com conteúdo: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes.",
-    "CONTINUIDADE: reconcilie os artefatos e versões existentes; preserve histórico, não recrie documentos válidos e corrija apenas ausências ou vínculos incorretos. Não altere TR nem BP durante a execução.",
-    "Execute as etapas do BP sequencialmente. Antes de cada etapa, confira TR, BP, FR, FOR, CHECKPOINT, HANDOFF e OR anterior. Após cada etapa, persista OR-<stepId>, atualize FR/FOR, CHECKPOINT e HANDOFF antes de avançar. Não aguarde aprovação adicional.",
-    "FR é informativo (objetivo, desenvolvimento, resultados e conclusão); FOR é operacional (ORs, problemas, soluções e aprendizados). Não misture finalidades.",
-    "Só declare execution_complete=true após todas as etapas, ORs, documentos de controle e entregáveis estarem persistidos e conferidos. Anexe à mensagem Manus cada arquivo/binário produzido; não basta citar caminho.",
-    "Emita <SOFIA_MISSION_UPDATE> com JSON válido, sem Markdown, contendo documents (type, documentKey, title, state, content), current_step_id, plan_step_ids, completed_step_ids e execution_complete. Nunca atualize TR ou ORIGINAL_REQUEST.",
+    "TR validado autoriza o despacho; não peça nova liberação nem aguarde artefatos prévios.",
+    "Confira versões/proveniência. Sem artefatos operacionais: NOVA MISSÃO; com qualquer um: CONTINUIDADE. Não invente dados.",
+    "NOVA MISSÃO: persista nesta ordem CHECKPOINT, HANDOFF-INITIAL, BLUEPRINT READY vinculado ao TR, FR DRAFT vinculado ao TR e FOR DRAFT.",
+    "O BP deve conter, nesta ordem: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes.",
+    "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija somente ausências/vínculos. Não altere TR nem BP durante a execução.",
+    "Execute etapas do BP sequencialmente. Antes/depois de cada etapa confira e persista OR-<stepId>, FR, FOR, CHECKPOINT e HANDOFF. Não aguarde nova aprovação.",
+    "FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados. Não misture finalidades.",
+    "Só declare execution_complete=true com todas as etapas, documentos e entregáveis persistidos/verificados. Anexe arquivos à mensagem Manus.",
+    "Emita <SOFIA_MISSION_UPDATE> com JSON válido: documents (type, documentKey, title, state, content), current_step_id, plan_step_ids, completed_step_ids e execution_complete. Nunca atualize TR/ORIGINAL_REQUEST.",
   ];
 
   const documentMetadata = missionContext.map(({ content: _content, ...metadata }: any) => metadata);
@@ -181,12 +181,12 @@ export async function prepareManusTaskPrompt(
     "INVENTÁRIO DOCUMENTAL (metadados e proveniência):\n" + JSON.stringify(documentMetadata),
     "CHECKLIST DE INVENTÁRIO:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
-    "Formato de atualização: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"CHECKPOINT\",\"documentKey\":\"CHECKPOINT\",\"title\":\"Checkpoint inicial — ...\",\"state\":\"PUBLISHED\",\"content\":\"...\"},{\"type\":\"HANDOFF\",\"documentKey\":\"HANDOFF-INITIAL\",\"title\":\"Handoff inicial — ...\",\"state\":\"PUBLISHED\",\"content\":\"...\"},{\"type\":\"BLUEPRINT\",\"documentKey\":\"BLUEPRINT\",\"title\":\"BP — ...\",\"state\":\"READY\",\"content\":\"...\"},{\"type\":\"FR\",\"documentKey\":\"FR\",\"title\":\"FR — ...\",\"state\":\"DRAFT\",\"content\":\"...\"},{\"type\":\"FOR\",\"documentKey\":\"FOR\",\"title\":\"FOR — ...\",\"state\":\"DRAFT\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
+    "Formato obrigatório: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"CHECKPOINT|HANDOFF|BLUEPRINT|FR|FOR|OR\",\"documentKey\":\"...\" ,\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
     "Ao concluir, apresente resultado, evidências, limitações e próximos passos.",
   ];
 
   if (continuationContext) {
-    const continuation = "CHECKPOINT/HISTÓRICO DE CONTINUIDADE:\n" + continuationContext;
+    const continuation = "CHECKPOINT/HISTÓRICO DE CONTINUIDADE:\n" + continuationContext.slice(0, 1200) + (continuationContext.length > 1200 ? "\n[Histórico reduzido por limite; consulte a versão persistida.]": "");
     promptParts.splice(promptParts.length - 1, 0, continuation);
   }
 
