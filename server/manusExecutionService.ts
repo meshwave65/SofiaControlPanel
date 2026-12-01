@@ -161,18 +161,18 @@ export async function prepareManusTaskPrompt(
   };
 
   const workflowInstructions = [
-    "TR validado autoriza o despacho; não peça nova liberação nem aguarde artefatos prévios.",
-    "Confira versões/proveniência. Sem artefatos operacionais: NOVA MISSÃO; com qualquer um: CONTINUIDADE. Não invente dados.",
-    "NOVA MISSÃO: persista nesta ordem CHECKPOINT, HANDOFF-INITIAL, BLUEPRINT READY vinculado ao TR, FR DRAFT vinculado ao TR e FOR DRAFT.",
+    "TR VALIDADO autoriza o despacho; não solicite nova aprovação.",
+    "Confira inventário e proveniência: sem artefatos operacionais = NOVA MISSÃO; caso contrário = CONTINUIDADE. Não invente dados.",
+    "NOVA MISSÃO: persista, nesta ordem, CHECKPOINT, HANDOFF-INITIAL, BP READY vinculado ao TR, FR DRAFT vinculado ao TR e FOR DRAFT.",
     "O BP deve conter, nesta ordem: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes.",
-    "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija somente ausências/vínculos. Não altere TR nem BP durante a execução.",
-    "Execute etapas do BP sequencialmente. Antes/depois de cada etapa confira e persista OR-<stepId>, FR, FOR, CHECKPOINT e HANDOFF. Não aguarde nova aprovação.",
-    "FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados. Não misture finalidades.",
-    "Só declare execution_complete=true com todas as etapas, documentos e entregáveis persistidos/verificados. Anexe arquivos à mensagem Manus.",
-    "Emita <SOFIA_MISSION_UPDATE> com JSON válido: documents (type, documentKey, title, state, content), current_step_id, plan_step_ids, completed_step_ids e execution_complete. Nunca atualize TR/ORIGINAL_REQUEST.",
+    "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija só ausências/vínculos. Não altere TR ou BP durante a execução.",
+    "Execute etapas do BP sequencialmente; antes/depois confira e persista OR-<stepId>, FR, FOR, CHECKPOINT e HANDOFF. Não aguarde aprovação.",
+    "FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados.",
+    "Só declare execution_complete=true com etapas, documentos e entregáveis persistidos/conferidos. Anexe arquivos à mensagem Manus.",
+    "Emita <SOFIA_MISSION_UPDATE> com JSON válido: documents (type, documentKey, title, state, content), current_step_id, plan_step_ids, completed_step_ids, execution_complete. Nunca atualize TR/ORIGINAL_REQUEST.",
   ];
 
-  const documentMetadata = missionContext.map(({ content: _content, ...metadata }: any) => metadata);
+  const documentMetadata = missionContext.filter((document: any) => document.type !== "ORIGINAL_REQUEST").map(({ content: _content, ...metadata }: any) => metadata);
   const promptParts = [
     "Missão Sofia #" + task.id + ": " + task.title,
     currentTR?.content
@@ -181,8 +181,8 @@ export async function prepareManusTaskPrompt(
     "INVENTÁRIO DOCUMENTAL (metadados e proveniência):\n" + JSON.stringify(documentMetadata),
     "CHECKLIST DE INVENTÁRIO:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
-    "Formato obrigatório: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"CHECKPOINT|HANDOFF|BLUEPRINT|FR|FOR|OR\",\"documentKey\":\"...\" ,\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[\"S01\"],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
-    "Ao concluir, apresente resultado, evidências, limitações e próximos passos.",
+    "Formato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"...\",\"documentKey\":\"...\",\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
+    "Conclua com resultado, evidências, limitações e próximos passos.",
   ];
 
   if (continuationContext) {
