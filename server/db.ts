@@ -1137,7 +1137,7 @@ export async function createManusConversationMessage(data: {
 
   const [message] = await database.insert(messages).values({
     ...data,
-    origin: "manus",
+    origin: "external",
   }).onConflictDoNothing({
     target: [messages.taskId, messages.externalMessageId],
   }).returning();
