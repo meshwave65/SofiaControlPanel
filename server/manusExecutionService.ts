@@ -261,13 +261,6 @@ export async function prepareManusTaskPayload(
   };
 }
 
-export async function prepareManusTaskPrompt(
-  task: NonNullable<LocalTask>,
-  continuationContext?: string,
-): Promise<string> {
-  return (await prepareManusTaskPayload(task, continuationContext)).text;
-}
-
 async function uploadManusPromptAttachment(
   token: string,
   attachment: ManusPromptAttachment,
