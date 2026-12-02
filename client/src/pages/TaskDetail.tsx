@@ -189,7 +189,7 @@ export default function TaskDetail() {
     if (taskQuery.data?.manusStatus === "execution_interrupted") {
       void taskArtifactsQuery.refetch();
     }
-  }, [taskQuery.data?.manusStatus]);
+  }, [taskQuery.data?.manusStatus, taskArtifactsQuery.refetch]);
 
   const selectedVersion = selectedVersionNumber ?? selectedDocument?.latestVersion?.version ?? 0;
   const trDocument = documents.find((document) => document.typeKey === "TR" && document.documentKey === "TR");
