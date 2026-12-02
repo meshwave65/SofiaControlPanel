@@ -563,9 +563,65 @@ export default function TaskDetail() {
                   Não foi possível carregar o catálogo documental. {documentsQuery.error.message}
                 </div>
               ) : selectedArtifactPath ? (
-                <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground space-y-2">
-                  <p className="font-medium text-foreground">{selectedArtifact?.filename ?? "Arquivo selecionado"}</p>
-                  <p>O arquivo está persistido no bucket e foi localizado pelo seletor. A visualização do conteúdo será implementada na etapa 2.</p>
+                <div className="space-y-3">
+                  {!selectedArtifact ? (
+                    <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">
+                      {taskArtifactsQuery.isLoading ? "Carregando arquivo..." : "O arquivo selecionado não está disponível na lista atual. Atualize a lista de arquivos."}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="break-all font-medium text-foreground">{selectedArtifact.filename}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {selectedArtifact.contentType}
+                            {selectedArtifact.sizeBytes > 0 ? ` · ${(selectedArtifact.sizeBytes / 1024 / 1024).toFixed(2)} MB` : ""}
+                            {selectedArtifact.createdAt ? ` · ${new Date(selectedArtifact.createdAt).toLocaleString()}` : ""}
+                          </p>
+                        </div>
+                        <a
+                          href={selectedArtifact.downloadUrl}
+                          className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-foreground/5"
+                        >
+                          <Download className="h-4 w-4" />Baixar arquivo
+                        </a>
+                      </div>
+                      {selectedArtifact.contentType.startsWith("image/") ? (
+                        <div className="flex max-h-[720px] min-h-40 items-center justify-center overflow-auto rounded-md border bg-muted/20 p-3">
+                          <img src={selectedArtifact.previewUrl} alt={selectedArtifact.filename} className="max-h-[680px] max-w-full object-contain" />
+                        </div>
+                      ) : selectedArtifact.contentType === "application/pdf" || selectedArtifact.contentType === "image/svg+xml" ? (
+                        <iframe
+                          title={`Visualização de ${selectedArtifact.filename}`}
+                          src={selectedArtifact.previewUrl}
+                          className="h-[720px] w-full rounded-md border bg-white"
+                        />
+                      ) : selectedArtifact.contentType.startsWith("audio/") ? (
+                        <div className="rounded-md border p-4">
+                          <audio controls preload="metadata" className="w-full" src={selectedArtifact.previewUrl}>
+                            Seu navegador não oferece suporte à reprodução deste áudio.
+                          </audio>
+                        </div>
+                      ) : selectedArtifact.contentType.startsWith("video/") ? (
+                        <video controls preload="metadata" className="max-h-[720px] w-full rounded-md border bg-black" src={selectedArtifact.previewUrl}>
+                          Seu navegador não oferece suporte à reprodução deste vídeo.
+                        </video>
+                      ) : selectedArtifact.contentType.startsWith("text/")
+                        || /^(application\/(json|xml|javascript|x-javascript)|application\/ld\+json)$/.test(selectedArtifact.contentType) ? (
+                        <iframe
+                          title={`Visualização de ${selectedArtifact.filename}`}
+                          src={selectedArtifact.previewUrl}
+                          sandbox=""
+                          className="h-[620px] w-full rounded-md border bg-background"
+                        />
+                      ) : (
+                        <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">
+                          <p className="font-medium text-foreground">Pré-visualização não disponível para este formato no navegador.</p>
+                          <p className="mt-1">Use “Baixar arquivo” para abrir o documento no aplicativo compatível. O arquivo permanece armazenado na missão.</p>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               ) : !selectedDocument ? (
                 <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground space-y-3">
