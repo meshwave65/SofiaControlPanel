@@ -191,8 +191,10 @@ export async function prepareManusTaskPayload(
     "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija só ausências/vínculos. Não altere TR ou BP durante a execução.",
     "Execute etapas do BP sequencialmente; antes/depois confira e persista OR-<stepId>, FR, FOR, CHECKPOINT e HANDOFF. Não aguarde aprovação.",
     "FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados.",
-    "Só declare execution_complete=true com etapas, documentos e entregáveis persistidos/conferidos. Anexe arquivos à mensagem Manus.",
-    "Emita <SOFIA_MISSION_UPDATE> com JSON válido: documents (type, documentKey, title, state, content), current_step_id, plan_step_ids, completed_step_ids, execution_complete. Nunca atualize TR/ORIGINAL_REQUEST.",
+    "Quando precisar delegar uma parte executável a uma missão filha, NÃO crie subtarefa/child task nativa na Manus e não declare que criou uma filha apenas em texto. Solicite a criação pelo SCP preenchendo child_missions no bloco SOFIA_MISSION_UPDATE.",
+    "Cada child_missions deve conter objetos com key estável e única (ex.: C01), title, description objetiva e missionClass. O SCP criará a tarefa filha real vinculada à missão principal e acionará o despacho automático; não invente ID SCP nem declare despacho antes da confirmação.",
+    "Só declare execution_complete=true com etapas, documentos, entregáveis e solicitações de filhas persistidos/conferidos. Anexe os arquivos à mensagem Manus.",
+    "Emita <SOFIA_MISSION_UPDATE> com JSON válido: documents (type, documentKey, title, state, content), child_missions (opcional: key, title, description, missionClass), current_step_id, plan_step_ids, completed_step_ids, execution_complete. Nunca atualize TR/ORIGINAL_REQUEST.",
   ];
 
   const documentMetadata = missionContext.filter((document: any) => document.type !== "ORIGINAL_REQUEST").map(({ content: _content, ...metadata }: any) => metadata);
@@ -204,7 +206,7 @@ export async function prepareManusTaskPayload(
     "DOCS:\n" + JSON.stringify(documentMetadata),
     "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
-    "Formato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"...\",\"documentKey\":\"...\",\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
+    "Formato: <SOFIA_MISSION_UPDATE>{\"documents\":[{\"type\":\"...\",\"documentKey\":\"...\",\"title\":\"...\",\"state\":\"...\",\"content\":\"...\"}],\"child_missions\":[{\"key\":\"C01\",\"title\":\"...\",\"description\":\"...\",\"missionClass\":\"OPERATIONAL\"}],\"current_step_id\":\"S01\",\"plan_step_ids\":[],\"completed_step_ids\":[],\"execution_complete\":false}</SOFIA_MISSION_UPDATE>",
     "Relate resultado, evidências e pendências ao final.",
   ];
 
@@ -1212,6 +1214,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
 
   let agentUpdate: MissionAgentUpdateResult = {
     updatedDocuments: 0,
+    createdChildTasks: 0,
     missionContentComplete: false,
   };
   try {
