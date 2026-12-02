@@ -668,7 +668,7 @@ export default function TaskDetail() {
                           />
                         )
                       ) : selectedArtifact.contentType.startsWith("text/")
-                        || /^(application\/(json|xml|javascript|x-javascript)|application\/ld\\+json)$/.test(selectedArtifact.contentType) ? (
+                        || /^(application\/(json|xml|javascript|x-javascript)|application\/ld\+json)$/.test(selectedArtifact.contentType) ? (
                         <iframe
                           title={`Visualização de ${selectedArtifact.filename}`}
                           src={selectedArtifact.previewUrl}
