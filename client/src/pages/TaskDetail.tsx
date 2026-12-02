@@ -133,13 +133,17 @@ export default function TaskDetail() {
     onError: (error) => toast.error(error.message || "Não foi possível reconstruir o TR."),
   });
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null);
+  const [selectedArtifactPath, setSelectedArtifactPath] = useState<string | null>(null);
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number | null>(null);
   const [selectedActionUnitId, setSelectedActionUnitId] = useState<string | null>(null);
   const [trCorrection, setTrCorrection] = useState("");
   const documents = documentsQuery.data ?? [];
-  const selectedDocument = documents.find((document) => document.id === selectedDocumentId)
+  const selectedDocument = selectedArtifactPath ? null : (
+    documents.find((document) => document.id === selectedDocumentId)
     ?? documents.find((document) => document.typeKey === "TR" && document.documentKey === "TR")
-    ?? null;
+    ?? null
+  );
+  const selectedArtifact = (taskArtifactsQuery.data ?? []).find((artifact) => artifact.storagePath === selectedArtifactPath) ?? null;
   const selectedVersion = selectedVersionNumber ?? selectedDocument?.latestVersion?.version ?? 0;
   const trDocument = documents.find((document) => document.typeKey === "TR" && document.documentKey === "TR");
   const blueprintDocument = documents.find((document) => document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT");
@@ -515,20 +519,38 @@ export default function TaskDetail() {
                   <select
                     id="mission-document-select"
                     className="cad-box w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    value={selectedDocument?.id ?? ""}
+                    value={selectedArtifactPath ? `artifact:${selectedArtifactPath}` : selectedDocument ? `document:${selectedDocument.id}` : ""}
                     onChange={(event) => {
-                      setSelectedDocumentId(event.target.value ? Number(event.target.value) : null);
+                      const value = event.target.value;
+                      if (value.startsWith("artifact:")) {
+                        setSelectedArtifactPath(value.slice("artifact:".length));
+                        setSelectedDocumentId(null);
+                      } else if (value.startsWith("document:")) {
+                        setSelectedArtifactPath(null);
+                        setSelectedDocumentId(Number(value.slice("document:".length)));
+                      } else {
+                        setSelectedArtifactPath(null);
+                        setSelectedDocumentId(null);
+                      }
                       setSelectedVersionNumber(null);
                     }}
-                    disabled={documentsQuery.isLoading || documents.length === 0}
+                    disabled={documentsQuery.isLoading || taskArtifactsQuery.isLoading || (documents.length === 0 && (taskArtifactsQuery.data ?? []).length === 0)}
                   >
-                    {documents.length === 0 && <option value="">Nenhum documento disponível</option>}
+                    {documents.length === 0 && (taskArtifactsQuery.data ?? []).length === 0 && <option value="">Nenhum arquivo disponível</option>}
                     {documents.map((document) => (
-                      <option key={document.id} value={document.id}>
+                      <option key={`document:${document.id}`} value={`document:${document.id}`}>
                         {document.typeLabel} — {document.title}
                       </option>
                     ))}
+                    {(taskArtifactsQuery.data ?? []).map((artifact) => (
+                      <option key={`artifact:${artifact.storagePath}`} value={`artifact:${artifact.storagePath}`}>
+                        Arquivo — {artifact.filename}
+                      </option>
+                    ))}
                   </select>
+                  {taskArtifactsQuery.isError && (
+                    <p className="mt-2 text-xs text-red-500">Não foi possível carregar os arquivos do bucket: {taskArtifactsQuery.error.message}</p>
+                  )}
 
                 </div>
               </div>
@@ -539,6 +561,11 @@ export default function TaskDetail() {
               ) : documentsQuery.isError ? (
                 <div className="rounded-md border border-red-500/30 p-4 text-sm text-red-500">
                   Não foi possível carregar o catálogo documental. {documentsQuery.error.message}
+                </div>
+              ) : selectedArtifactPath ? (
+                <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground space-y-2">
+                  <p className="font-medium text-foreground">{selectedArtifact?.filename ?? "Arquivo selecionado"}</p>
+                  <p>O arquivo está persistido no bucket e foi localizado pelo seletor. A visualização do conteúdo será implementada na etapa 2.</p>
                 </div>
               ) : !selectedDocument ? (
                 <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground space-y-3">
