@@ -18,6 +18,24 @@ type ManusTaskResponse = {
   };
   error?: { code?: string; message?: string };
 };
+type ManusFileResponse = ManusTaskResponse & {
+  file?: {
+    id?: string;
+    filename?: string;
+    status?: "pending" | "uploaded" | "deleted" | "error";
+    error_message?: string | null;
+  };
+  upload_url?: string;
+};
+type ManusPromptAttachment = {
+  filename: string;
+  content: string;
+  contentType: string;
+};
+type PreparedManusTaskPayload = {
+  text: string;
+  attachments: ManusPromptAttachment[];
+};
 
 type LocalTask = Awaited<ReturnType<typeof db.getTaskById>>;
 export type ManusAttachment = {
@@ -68,9 +86,11 @@ async function manusRequest<T extends ManusTaskResponse>(token: string, path: st
   return payload;
 }
 
+// Manus limits combined message text to approximately 5,000 estimated tokens.
+// Keep a small safety margin for the operational instructions; mission documents
+// are attached as files and therefore do not consume this text budget.
 const MAX_MANUS_ESTIMATED_TOKENS = 4600;
 const MANUS_CHARS_PER_ESTIMATED_TOKEN = 2.5;
-const MAX_MANUS_PROMPT_CHARS = Math.floor(MAX_MANUS_ESTIMATED_TOKENS * MANUS_CHARS_PER_ESTIMATED_TOKEN);
 
 export function estimateManusPromptTokens(prompt: string): number {
   // Conservative local estimate: Portuguese prose, JSON and punctuation tend to
@@ -78,10 +98,10 @@ export function estimateManusPromptTokens(prompt: string): number {
   return Math.ceil(prompt.length / MANUS_CHARS_PER_ESTIMATED_TOKEN);
 }
 
-export async function prepareManusTaskPrompt(
+export async function prepareManusTaskPayload(
   task: NonNullable<LocalTask>,
   continuationContext?: string,
-): Promise<string> {
+): Promise<PreparedManusTaskPayload> {
   const missionRootId = await db.getMissionRootTaskId(task.id);
   const missionDocs = missionRootId == null
     ? []
@@ -128,6 +148,9 @@ export async function prepareManusTaskPrompt(
   }));
 
   const currentTR = missionContext.find((document: any) => document.type === "TR" && document.key === "TR");
+  if (!currentTR?.content) {
+    throw new Error("O TR validado da missão não foi recuperado integralmente. O dispatch foi interrompido para não iniciar a execução sem o escopo aprovado.");
+  }
   const currentBP = missionContext.find((document: any) => document.type === "BLUEPRINT" && document.key === "BLUEPRINT");
   const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
   const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
@@ -176,7 +199,7 @@ export async function prepareManusTaskPrompt(
   const promptParts = [
     "Missão Sofia #" + task.id + ": " + task.title,
     currentTR?.content
-      ? "TR (preservar integralmente):\n" + currentTR.content
+      ? "O TR validado e integral está anexado a esta mensagem como arquivo. Leia o anexo completo antes de planejar ou executar. O TR é a fonte normativa do escopo; não o resuma, não o substitua e não solicite nova aprovação."
       : "Descrição da tarefa:\n" + (task.description ?? ""),
     "DOCS:\n" + JSON.stringify(documentMetadata),
     "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
@@ -220,19 +243,72 @@ export async function prepareManusTaskPrompt(
   }
 
   const estimatedTokens = estimateManusPromptTokens(prompt);
-  if (prompt.length > MAX_MANUS_PROMPT_CHARS || estimatedTokens > MAX_MANUS_ESTIMATED_TOKENS) {
+  if (estimatedTokens > MAX_MANUS_ESTIMATED_TOKENS) {
     throw new Error(
-      "Pré-validação do dispatch: prompt excede o orçamento seguro (" +
-      estimatedTokens + "/" + MAX_MANUS_ESTIMATED_TOKENS + " tokens estimados).",
+      "Pré-validação do dispatch: as instruções operacionais excedem o orçamento de segurança para texto da API Manus (" +
+      estimatedTokens + "/" + MAX_MANUS_ESTIMATED_TOKENS + " tokens estimados). O TR não é contabilizado aqui porque será anexado como arquivo.",
     );
   }
-  return prompt;
+  return {
+    text: prompt,
+    attachments: currentTR?.content
+      ? [{
+        filename: "TR-Missao-" + task.id + "-v" + currentTR.version + ".md",
+        content: currentTR.content,
+        contentType: "text/markdown; charset=utf-8",
+      }]
+      : [],
+  };
+}
+
+async function uploadManusPromptAttachment(
+  token: string,
+  attachment: ManusPromptAttachment,
+): Promise<string> {
+  const created = await manusRequest<ManusFileResponse>(token, "/file.upload", {
+    method: "POST",
+    body: JSON.stringify({ filename: attachment.filename }),
+  });
+  const fileId = created.file?.id;
+  const uploadUrl = created.upload_url;
+  if (!fileId || !uploadUrl) {
+    throw new Error("A Manus não retornou file_id e upload_url para o anexo do TR.");
+  }
+
+  const uploadResponse = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": attachment.contentType },
+    body: Buffer.from(attachment.content, "utf8"),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!uploadResponse.ok) {
+    throw new Error("Falha ao enviar o TR para a Manus (HTTP " + uploadResponse.status + ").");
+  }
+
+  let detail: ManusFileResponse | null = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    detail = await manusRequest<ManusFileResponse>(
+      token,
+      "/file.detail?file_id=" + encodeURIComponent(fileId),
+      { method: "GET" },
+    );
+    if (detail.file?.status === "uploaded" || detail.file?.status === "error") break;
+    if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  if (detail?.file?.status !== "uploaded") {
+    throw new Error(
+      "A Manus não confirmou o upload integral do TR (status: " +
+      (detail?.file?.status ?? "desconhecido") + "). " +
+      (detail?.file?.error_message ?? ""),
+    );
+  }
+  return fileId;
 }
 
 export async function createManusTask(
   task: NonNullable<LocalTask>,
   continuationContext?: string,
-  preparedPrompt?: string,
+  preparedPrompt?: string | PreparedManusTaskPayload,
 ) {
   if (!task.agentId) throw new Error("A missão precisa de um agente responsável antes da execução.");
 
@@ -241,14 +317,26 @@ export async function createManusTask(
     throw new Error("O agente não possui uma API key Manus configurada.");
   }
 
-  const prompt = preparedPrompt ?? await prepareManusTaskPrompt(task, continuationContext);
+  const prepared = typeof preparedPrompt === "string"
+    ? { text: preparedPrompt, attachments: [] as ManusPromptAttachment[] }
+    : preparedPrompt ?? await prepareManusTaskPayload(task, continuationContext);
+  const uploadedFileIds = await Promise.all(
+    prepared.attachments.map((attachment) => uploadManusPromptAttachment(credentials.manusToken, attachment)),
+  );
+  const content = [
+    { type: "text", text: prepared.text, visibility: "visible" },
+    ...uploadedFileIds.map((fileId, index) => ({
+      type: "file",
+      file_id: fileId,
+      filename: prepared.attachments[index].filename,
+      mime_type: prepared.attachments[index].contentType.split(";")[0],
+    })),
+  ];
   const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
     method: "POST",
     body: JSON.stringify({
       title: task.title,
-      message: {
-        content: [{ type: "text", text: prompt, visibility: "visible" }],
-      },
+      message: { content },
       interactive_mode: false,
       agent_profile: "standard",
       share_visibility: "private",
