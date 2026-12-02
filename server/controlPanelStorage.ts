@@ -209,9 +209,15 @@ export async function listTaskArtifacts(taskId: number, ownerId: number) {
   const files = (data || []).filter((item) => item.id && item.name);
   return Promise.all(files.map(async (item) => {
     const path = prefix + "/" + item.name;
-    const { data: signed, error: signedError } = await storage.createSignedUrl(path, SIGNED_URL_TTL_SECONDS, { download: true });
-    if (signedError || !signed?.signedUrl) {
-      throw new Error("Não foi possível gerar link privado para " + item.name + ": " + (signedError?.message || "URL ausente"));
+    const [{ data: download, error: downloadError }, { data: preview, error: previewError }] = await Promise.all([
+      storage.createSignedUrl(path, SIGNED_URL_TTL_SECONDS, { download: true }),
+      storage.createSignedUrl(path, SIGNED_URL_TTL_SECONDS),
+    ]);
+    if (downloadError || !download?.signedUrl) {
+      throw new Error("Não foi possível gerar link privado para baixar " + item.name + ": " + (downloadError?.message || "URL ausente"));
+    }
+    if (previewError || !preview?.signedUrl) {
+      throw new Error("Não foi possível gerar link privado para visualizar " + item.name + ": " + (previewError?.message || "URL ausente"));
     }
     const metadata = (item.metadata || {}) as Record<string, unknown>;
     const separatorIndex = item.name.lastIndexOf("__");
@@ -222,7 +228,8 @@ export async function listTaskArtifacts(taskId: number, ownerId: number) {
       contentType: typeof metadata.contentType === "string" ? metadata.contentType : String(metadata.mimetype || "application/octet-stream"),
       sizeBytes: Number(metadata.size ?? 0),
       createdAt: item.created_at || item.updated_at || null,
-      downloadUrl: signed.signedUrl,
+      downloadUrl: download.signedUrl,
+      previewUrl: preview.signedUrl,
     };
   }));
 }
