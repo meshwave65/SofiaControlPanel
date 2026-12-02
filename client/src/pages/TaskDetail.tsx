@@ -144,6 +144,44 @@ export default function TaskDetail() {
     ?? null
   );
   const selectedArtifact = (taskArtifactsQuery.data ?? []).find((artifact) => artifact.storagePath === selectedArtifactPath) ?? null;
+  const selectedArtifactExtension = selectedArtifact?.filename.split(".").pop()?.toLowerCase() ?? "";
+  const isMarkdownArtifact = ["md", "markdown"].includes(selectedArtifactExtension);
+  const isHtmlArtifact = ["html", "htm"].includes(selectedArtifactExtension);
+  const needsTextFetchPreview = Boolean(selectedArtifact && (isMarkdownArtifact || isHtmlArtifact));
+  const [artifactTextPreview, setArtifactTextPreview] = useState<string | null>(null);
+  const [artifactTextPreviewError, setArtifactTextPreviewError] = useState<string | null>(null);
+  const [artifactTextPreviewLoading, setArtifactTextPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    if (!selectedArtifact || !needsTextFetchPreview) {
+      setArtifactTextPreview(null);
+      setArtifactTextPreviewError(null);
+      setArtifactTextPreviewLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setArtifactTextPreview(null);
+    setArtifactTextPreviewError(null);
+    setArtifactTextPreviewLoading(true);
+
+    fetch(selectedArtifact.previewUrl, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Falha HTTP ${response.status} ao carregar o conteúdo.`);
+        return response.text();
+      })
+      .then((content) => setArtifactTextPreview(content))
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setArtifactTextPreviewError(error instanceof Error ? error.message : "Não foi possível carregar o conteúdo.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setArtifactTextPreviewLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [selectedArtifact?.storagePath, selectedArtifact?.previewUrl, needsTextFetchPreview]);
   const selectedVersion = selectedVersionNumber ?? selectedDocument?.latestVersion?.version ?? 0;
   const trDocument = documents.find((document) => document.typeKey === "TR" && document.documentKey === "TR");
   const blueprintDocument = documents.find((document) => document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT");
@@ -606,8 +644,31 @@ export default function TaskDetail() {
                         <video controls preload="metadata" className="max-h-[720px] w-full rounded-md border bg-black" src={selectedArtifact.previewUrl}>
                           Seu navegador não oferece suporte à reprodução deste vídeo.
                         </video>
+                      ) : isMarkdownArtifact ? (
+                        <div className="overflow-auto rounded-md border bg-background p-4">
+                          {artifactTextPreviewLoading ? (
+                            <p className="text-sm text-muted-foreground">Carregando Markdown...</p>
+                          ) : artifactTextPreviewError ? (
+                            <p className="text-sm text-red-500">{artifactTextPreviewError}</p>
+                          ) : (
+                            <pre className="whitespace-pre-wrap break-words text-sm leading-6">{artifactTextPreview ?? ""}</pre>
+                          )}
+                        </div>
+                      ) : isHtmlArtifact ? (
+                        artifactTextPreviewLoading ? (
+                          <div className="rounded-md border p-4 text-sm text-muted-foreground">Carregando HTML...</div>
+                        ) : artifactTextPreviewError ? (
+                          <div className="rounded-md border p-4 text-sm text-red-500">{artifactTextPreviewError}</div>
+                        ) : (
+                          <iframe
+                            title={`Visualização de ${selectedArtifact.filename}`}
+                            srcDoc={artifactTextPreview ?? ""}
+                            sandbox=""
+                            className="h-[620px] w-full rounded-md border bg-white"
+                          />
+                        )
                       ) : selectedArtifact.contentType.startsWith("text/")
-                        || /^(application\/(json|xml|javascript|x-javascript)|application\/ld\+json)$/.test(selectedArtifact.contentType) ? (
+                        || /^(application\\/(json|xml|javascript|x-javascript)|application\\/ld\\+json)$/.test(selectedArtifact.contentType) ? (
                         <iframe
                           title={`Visualização de ${selectedArtifact.filename}`}
                           src={selectedArtifact.previewUrl}
