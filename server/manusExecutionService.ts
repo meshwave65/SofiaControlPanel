@@ -148,6 +148,9 @@ export async function prepareManusTaskPayload(
   }));
 
   const currentTR = missionContext.find((document: any) => document.type === "TR" && document.key === "TR");
+  if (!currentTR?.content) {
+    throw new Error("O TR validado da missão não foi recuperado integralmente. O dispatch foi interrompido para não iniciar a execução sem o escopo aprovado.");
+  }
   const currentBP = missionContext.find((document: any) => document.type === "BLUEPRINT" && document.key === "BLUEPRINT");
   const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
   const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
@@ -289,16 +292,21 @@ async function uploadManusPromptAttachment(
     throw new Error("Falha ao enviar o TR para a Manus (HTTP " + uploadResponse.status + ").");
   }
 
-  const detail = await manusRequest<ManusFileResponse>(
-    token,
-    "/file.detail?file_id=" + encodeURIComponent(fileId),
-    { method: "GET" },
-  );
-  if (detail.file?.status !== "uploaded") {
+  let detail: ManusFileResponse | null = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    detail = await manusRequest<ManusFileResponse>(
+      token,
+      "/file.detail?file_id=" + encodeURIComponent(fileId),
+      { method: "GET" },
+    );
+    if (detail.file?.status === "uploaded" || detail.file?.status === "error") break;
+    if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  if (detail?.file?.status !== "uploaded") {
     throw new Error(
       "A Manus não confirmou o upload integral do TR (status: " +
-      (detail.file?.status ?? "desconhecido") + "). " +
-      (detail.file?.error_message ?? ""),
+      (detail?.file?.status ?? "desconhecido") + "). " +
+      (detail?.file?.error_message ?? ""),
     );
   }
   return fileId;
@@ -324,7 +332,12 @@ export async function createManusTask(
   );
   const content = [
     { type: "text", text: prepared.text, visibility: "visible" },
-    ...uploadedFileIds.map((fileId) => ({ type: "file", file_id: fileId })),
+    ...uploadedFileIds.map((fileId, index) => ({
+      type: "file",
+      file_id: fileId,
+      filename: prepared.attachments[index].filename,
+      mime_type: prepared.attachments[index].contentType.split(";")[0],
+    })),
   ];
   const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
     method: "POST",
