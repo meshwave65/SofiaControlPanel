@@ -182,6 +182,15 @@ export default function TaskDetail() {
 
     return () => controller.abort();
   }, [selectedArtifact?.storagePath, selectedArtifact?.previewUrl, needsTextFetchPreview]);
+
+  // Recarrega uma vez os artefatos quando a reconciliação externa termina/interrompe.
+  // O polling contínuo é reservado aos estados de sincronização ativa.
+  useEffect(() => {
+    if (taskQuery.data?.manusStatus === "execution_interrupted") {
+      void taskArtifactsQuery.refetch();
+    }
+  }, [taskQuery.data?.manusStatus]);
+
   const selectedVersion = selectedVersionNumber ?? selectedDocument?.latestVersion?.version ?? 0;
   const trDocument = documents.find((document) => document.typeKey === "TR" && document.documentKey === "TR");
   const blueprintDocument = documents.find((document) => document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT");
