@@ -732,6 +732,7 @@ export async function persistManusConversationMessages(
 
 type MissionAgentUpdateResult = {
   updatedDocuments: number;
+  createdChildTasks: number;
   missionContentComplete: boolean;
 };
 
@@ -739,7 +740,7 @@ const AGENT_WRITABLE_DOCUMENT_TYPES = new Set(["BLUEPRINT", "FR", "OR", "FOR", "
 const DOCUMENT_STATES = new Set(["DRAFT", "READY", "ACTIVE", "PUBLISHED"]);
 
 async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]): Promise<MissionAgentUpdateResult> {
-  if (!task.agentId) return { updatedDocuments: 0, missionContentComplete: false };
+  if (!task.agentId) return { updatedDocuments: 0, createdChildTasks: 0, missionContentComplete: false };
   const missionRootId = await db.getMissionRootTaskId(task.id);
   if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
 
@@ -756,6 +757,8 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   if (!trVersion) throw new Error("Conteúdo da versão vigente do TR não está disponível.");
 
   let updatedDocuments = 0;
+  let createdChildTasks = 0;
+  let childMissionCreationComplete = true;
   let completionCandidate: any = null;
   const orderedMessages = [...messages].reverse();
 
@@ -774,6 +777,49 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
         continue;
       }
       if (typeof payload.execution_complete === "boolean") completionCandidate = payload;
+
+      if (payload.child_missions !== undefined) {
+        if (!Array.isArray(payload.child_missions) || payload.child_missions.length > 10 || task.id !== missionRootId) {
+          childMissionCreationComplete = false;
+          console.warn(`[Manus] Solicitação de missão filha inválida ou fora da missão raiz #${task.id}.`);
+        } else {
+          for (const childRequest of payload.child_missions) {
+            const key = typeof childRequest?.key === "string" ? childRequest.key.trim().toUpperCase() : "";
+            const childTitle = typeof childRequest?.title === "string" ? childRequest.title.trim() : "";
+            const childDescription = typeof childRequest?.description === "string" ? childRequest.description.trim() : "";
+            const allowedClasses = ["GOVERNANCE", "OPERATIONAL", "RESEARCH", "PRODUCT", "INFRASTRUCTURE", "OTHER"];
+            const requestedClass = typeof childRequest?.missionClass === "string" ? childRequest.missionClass.toUpperCase() : "OPERATIONAL";
+            const missionClass = allowedClasses.includes(requestedClass) ? requestedClass as
+              "GOVERNANCE" | "OPERATIONAL" | "RESEARCH" | "PRODUCT" | "INFRASTRUCTURE" | "OTHER" : "OPERATIONAL";
+            if (!/^[A-Z0-9_-]{1,32}$/.test(key) || !childTitle || !childDescription) {
+              childMissionCreationComplete = false;
+              console.warn(`[Manus] Solicitação de missão filha incompleta na missão #${task.id}; ignorada.`);
+              continue;
+            }
+            try {
+              const childResult = await db.createSystemChildTask({
+                parentTaskId: missionRootId,
+                ownerId: task.createdBy,
+                key,
+                title: childTitle,
+                description: childDescription,
+                missionClass,
+              });
+              if (childResult.created) createdChildTasks += 1;
+              console.log(
+                `[Manus] Missão filha SCP #${childResult.task.id} ${childResult.created ? "criada" : "já existente"} sob a missão #${missionRootId}; estado ${childResult.task.statusId}.`,
+              );
+            } catch (error) {
+              childMissionCreationComplete = false;
+              console.warn(
+                `[Manus] Não foi possível criar a missão filha ${key} da missão #${task.id}:`,
+                error instanceof Error ? error.message : error,
+              );
+            }
+          }
+        }
+      }
+
       if (!Array.isArray(payload.documents)) continue;
 
       for (const item of payload.documents) {
@@ -905,7 +951,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   }
 
   if (!completionCandidate || completionCandidate.execution_complete !== true) {
-    return { updatedDocuments, missionContentComplete: false };
+    return { updatedDocuments, createdChildTasks, missionContentComplete: false };
   }
 
   const planStepIds = Array.isArray(completionCandidate.plan_step_ids)
@@ -924,9 +970,10 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     && ["READY", "ACTIVE"].includes(latestByKey.get("BLUEPRINT")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FR")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FOR")?.latestVersion?.state);
-  const missionContentComplete = allStepsComplete && requiredArtifactsExist;
+  const missionContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete;
   return {
     updatedDocuments,
+    createdChildTasks,
     missionContentComplete,
   };
 }
