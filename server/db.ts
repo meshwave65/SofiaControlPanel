@@ -517,6 +517,108 @@ export async function getTasksByParentId(parentTaskId: number) {
   return db.select().from(tasks).where(eq(tasks.parentTaskId, parentTaskId)).orderBy(desc(tasks.createdAt));
 }
 
+/**
+ * Creates an idempotent system-owned child execution task under an active root mission.
+ * The STAGED insert invokes the existing database dispatch trigger; no agent or
+ * external execution is fabricated by this helper.
+ */
+export async function createSystemChildTask(input: {
+  parentTaskId: number;
+  ownerId: number;
+  key: string;
+  title: string;
+  description: string;
+  missionClass?: "GOVERNANCE" | "OPERATIONAL" | "RESEARCH" | "PRODUCT" | "INFRASTRUCTURE" | "OTHER";
+}) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const key = input.key.trim().toUpperCase();
+  const title = input.title.trim();
+  if (!/^[A-Z0-9_-]{1,32}$/.test(key)) throw new Error("Chave da missão filha inválida.");
+  if (!title || title.length > 220) throw new Error("Título da missão filha inválido.");
+  if (input.description.length > 100_000) throw new Error("Descrição da missão filha excede o limite permitido.");
+
+  return database.transaction(async (tx) => {
+    const [parent] = await tx.select({
+      id: tasks.id,
+      createdBy: tasks.createdBy,
+      parentTaskId: tasks.parentTaskId,
+      priorityId: tasks.priorityId,
+      statusName: taskStatuses.name,
+    })
+      .from(tasks)
+      .innerJoin(taskStatuses, eq(tasks.statusId, taskStatuses.id))
+      .where(eq(tasks.id, input.parentTaskId))
+      .for("update")
+      .limit(1);
+
+    if (!parent || parent.createdBy !== input.ownerId || parent.parentTaskId !== null) {
+      throw new Error("A missão filha precisa pertencer a uma missão principal do mesmo proprietário.");
+    }
+    if (!["STAGED", "PROGRESS"].includes(parent.statusName.toUpperCase())) {
+      throw new Error("A missão principal precisa estar STAGED ou PROGRESS para criar e despachar uma filha automaticamente.");
+    }
+
+    const [latestTR] = await tx.select({ state: missionDocumentVersions.state })
+      .from(missionDocuments)
+      .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+      .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+      .where(and(
+        eq(missionDocuments.taskId, parent.id),
+        eq(missionDocuments.documentKey, "TR"),
+        eq(missionDocumentTypes.typeKey, "TR"),
+      ))
+      .orderBy(desc(missionDocumentVersions.version))
+      .limit(1);
+    if (!latestTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(latestTR.state)) {
+      throw new Error("A missão principal não possui TR vigente validado; a filha não pode ser despachada.");
+    }
+
+    const childTitle = key + " — " + title;
+    const [existing] = await tx.select().from(tasks)
+      .where(and(eq(tasks.parentTaskId, parent.id), eq(tasks.title, childTitle)))
+      .limit(1);
+    if (existing) {
+      if (existing.creatorType !== "system") {
+        throw new Error("Já existe uma tarefa com esta chave, mas ela não foi criada pelo sistema.");
+      }
+      return { task: existing, created: false };
+    }
+
+    const [stagedStatus] = await tx.select({ id: taskStatuses.id })
+      .from(taskStatuses)
+      .where(eq(taskStatuses.name, "STAGED"))
+      .limit(1);
+    if (!stagedStatus) throw new Error("STAGED task status is missing.");
+
+    const [inserted] = await tx.insert(tasks).values({
+      createdBy: parent.createdBy,
+      creatorType: "system",
+      missionClass: input.missionClass ?? "OPERATIONAL",
+      title: childTitle,
+      description: input.description.trim(),
+      statusId: stagedStatus.id,
+      priorityId: parent.priorityId,
+      parentTaskId: parent.id,
+      agentId: null,
+      agentPinned: false,
+      manusStatus: "dispatch_pending",
+      githubSyncStatus: "pending",
+    }).returning();
+
+    if (!inserted) throw new Error("A missão filha não pôde ser criada.");
+    const missionKey = `SCP-TASK-${String(inserted.id).padStart(6, "0")}`;
+    const [child] = await tx.update(tasks)
+      .set({ missionKey, updatedAt: new Date() })
+      .where(eq(tasks.id, inserted.id))
+      .returning();
+    if (!child) throw new Error("A missão filha foi inserida, mas seus metadados não foram finalizados.");
+
+    return { task: child, created: true };
+  });
+}
+
 export async function getTasksByStatus(statusId: number) {
   const db = await getDb();
   if (!db) return [];
