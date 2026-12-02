@@ -214,8 +214,11 @@ export async function listTaskArtifacts(taskId: number, ownerId: number) {
       throw new Error("Não foi possível gerar link privado para " + item.name + ": " + (signedError?.message || "URL ausente"));
     }
     const metadata = (item.metadata || {}) as Record<string, unknown>;
+    const separatorIndex = item.name.lastIndexOf("__");
+    const readableStorageName = separatorIndex >= 0 ? item.name.slice(separatorIndex + 2) : item.name;
     return {
-      filename: typeof metadata.originalFilename === "string" ? metadata.originalFilename : item.name,
+      filename: typeof metadata.originalFilename === "string" ? metadata.originalFilename : readableStorageName,
+      storagePath: path,
       contentType: typeof metadata.contentType === "string" ? metadata.contentType : String(metadata.mimetype || "application/octet-stream"),
       sizeBytes: Number(metadata.size ?? 0),
       createdAt: item.created_at || item.updated_at || null,
