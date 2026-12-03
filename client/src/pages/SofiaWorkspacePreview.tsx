@@ -174,7 +174,7 @@ export default function SofiaWorkspacePreview() {
             <button className={`sp-voice-main ${voiceActive ? "active" : ""}`} onClick={() => setVoiceActive(!voiceActive)}>
               {voiceActive ? <AudioLines /> : <Mic />}<span>{voiceActive ? "ENCERRAR VOZ" : "INICIAR CONVERSA"}</span>
             </button>
-            <div className="sp-audio-row"><span><Volume2 /> Voz da SOFIA</span><span>Neutra · Padrão</span></div>
+            <div className="sp-audio-row"><span><Volume2 /> Voz da SOFIA</span><span>Feminina · Padrão</span></div>
             <div className="sp-audio-meter"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
           </div>
 
