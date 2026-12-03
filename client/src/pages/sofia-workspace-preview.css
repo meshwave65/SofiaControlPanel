@@ -193,3 +193,200 @@
   .sp-tool-button span,.sp-shortcut-hint { display: none; }
   .sp-panel-tabs { display: none; }
 }
+
+
+/* Mobile-first navigation: the conversation remains the base layer;
+   side panels open above it as temporary drawers. */
+.sp-mobile-nav-button { display: none; }
+@media (max-width: 700px) {
+  .sofia-preview {
+    display: block;
+    height: 100dvh;
+    min-height: 560px;
+    overflow: hidden;
+  }
+  .sp-center {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+  }
+  .sp-mobile-nav-button {
+    display: inline-grid;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--sp-line);
+    background: rgba(255,255,255,.035);
+  }
+  .sp-top-actions { flex: 0 0 auto; }
+  .sp-top-actions .sp-icon-button:not(.sp-mobile-nav-button) { display: none; }
+
+  .sp-panel.sp-left,
+  .sp-panel.sp-right {
+    position: absolute;
+    z-index: 30;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    width: min(86vw, 340px);
+    height: 100%;
+    padding: 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: #0d1426;
+    box-shadow: 0 0 45px rgba(0,0,0,.5);
+    transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility .28s;
+  }
+  .sp-panel.sp-left {
+    left: 0;
+    right: auto;
+    border-right: 1px solid rgba(143,169,236,.25);
+    transform: translateX(-105%);
+  }
+  .sp-panel.sp-right {
+    right: 0;
+    left: auto;
+    border-left: 1px solid rgba(143,169,236,.25);
+    transform: translateX(105%);
+  }
+  .sp-panel.sp-left.mobile-open,
+  .sp-panel.sp-right.mobile-open {
+    visibility: visible;
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+  .sp-panel.sp-left.is-collapsed,
+  .sp-panel.sp-right.is-collapsed {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .sp-panel.sp-left.mobile-open {
+    display: flex;
+    align-items: stretch;
+  }
+  .sp-panel.sp-right.mobile-open {
+    display: flex;
+    align-items: stretch;
+  }
+
+  /* Restore the full side-panel contents while a drawer is open. */
+  .sp-left.mobile-open .sp-brand { justify-content: flex-start; }
+  .sp-left.mobile-open .sp-brand > div:nth-child(2),
+  .sp-left.mobile-open .sp-profile,
+  .sp-left.mobile-open .sp-nav-label,
+  .sp-left.mobile-open .sp-nav button span,
+  .sp-left.mobile-open .sp-nav button kbd,
+  .sp-left.mobile-open .sp-quick-list,
+  .sp-left.mobile-open .sp-left-bottom { display: flex; }
+  .sp-left.mobile-open .sp-brand > div:nth-child(2) { flex-direction: column; }
+  .sp-left.mobile-open .sp-nav-label { display: block; }
+  .sp-left.mobile-open .sp-profile { display: flex; }
+  .sp-left.mobile-open .sp-nav { margin-top: 0; }
+  .sp-left.mobile-open .sp-nav button {
+    justify-content: flex-start;
+    padding: 0 11px;
+  }
+  .sp-left.mobile-open .sp-nav button span { display: inline; }
+  .sp-left.mobile-open .sp-nav button kbd { display: inline; }
+  .sp-left.mobile-open .sp-quick-list { display: grid; }
+  .sp-left.mobile-open .sp-left-bottom { display: block; }
+  .sp-left.mobile-open .sp-collapse { display: inline-grid; }
+
+  .sp-right.mobile-open .sp-right-heading,
+  .sp-right.mobile-open .sp-voice-controls,
+  .sp-right.mobile-open .sp-context-card,
+  .sp-right.mobile-open .sp-right-footer { display: flex; }
+  .sp-right.mobile-open .sp-right-heading { justify-content: flex-end; }
+  .sp-right.mobile-open .sp-voice-controls,
+  .sp-right.mobile-open .sp-context-card { display: block; }
+  .sp-right.mobile-open .sp-right-footer { display: flex; }
+  .sp-right.mobile-open .sp-right-collapse { display: grid; }
+  .sp-right.mobile-open .sp-avatar-stage {
+    height: 250px;
+    margin-top: 18px;
+    margin-bottom: 0;
+    transform: none;
+  }
+
+  .sp-panel-tabs { display: none; }
+  .sp-topbar { min-height: 60px; }
+  .sp-context { flex: 1; }
+  .sp-context-pulse { display: none; }
+  .sp-conversation-scroll { min-height: 0; }
+  .sp-composer-wrap { flex: 0 0 auto; }
+}
+
+/* A feminine, human-inspired holographic portrait instead of the abstract robot bust. */
+.sp-avatar-head {
+  border: 1px solid rgba(255,218,207,.72);
+  border-radius: 46% 46% 48% 48%;
+  background: linear-gradient(105deg,#b77e80 0%,#f1c4b1 30%,#d99e96 67%,#9b6d85 100%);
+  box-shadow: inset 3px 0 10px rgba(255,231,220,.35), 0 0 20px rgba(153,135,255,.3);
+}
+.sp-avatar-head:before {
+  top: -12px;
+  left: -9px;
+  width: 70px;
+  height: 86px;
+  border: 0;
+  border-radius: 48% 48% 35% 35%;
+  background: linear-gradient(100deg,#171b3d 0%,#34345f 35%,#171a39 70%,#51416e 100%);
+  clip-path: polygon(8% 0,88% 0,100% 30%,95% 76%,83% 100%,76% 61%,70% 39%,52% 30%,30% 38%,21% 65%,17% 100%,4% 78%,0 28%);
+}
+.sp-avatar-head:after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 22px;
+  left: -13px;
+  width: 77px;
+  height: 115px;
+  border-radius: 42% 42% 20% 20%;
+  background: linear-gradient(90deg,#171a38,#34345d 48%,#171a38);
+  clip-path: polygon(18% 0,82% 0,100% 100%,78% 88%,67% 48%,50% 35%,32% 48%,22% 90%,0 100%);
+}
+.sp-avatar-face {
+  top: 37px;
+  left: 10px;
+  right: 10px;
+  height: 3px;
+  background: transparent;
+  box-shadow: none;
+}
+.sp-avatar-face:before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 5px;
+  height: 2px;
+  border-radius: 50%;
+  background: #44364e;
+  box-shadow: 19px 0 #44364e, 0 1px 5px rgba(255,255,255,.5), 19px 1px 5px rgba(255,255,255,.5);
+}
+.sp-avatar-face:after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: 9px;
+  width: 12px;
+  height: 5px;
+  border-bottom: 1px solid rgba(111,52,75,.8);
+  border-radius: 0 0 50% 50%;
+}
+.sp-avatar-neck {
+  background: linear-gradient(90deg,#986b79,#e8b6a7 48%,#9a6b7c);
+}
+.sp-avatar-shoulders {
+  border: 1px solid rgba(177,177,255,.65);
+  background: linear-gradient(105deg,#18234e 0%,#48558d 28%,#171f43 52%,#68518c 78%,#171d3b 100%);
+  box-shadow: inset 0 0 28px rgba(173,174,255,.2), 0 0 24px rgba(107,128,255,.16);
+}
+.sp-avatar-chest {
+  border-color: rgba(181,187,255,.55);
+  background: linear-gradient(180deg,rgba(195,188,255,.48),rgba(37,48,95,.85));
+}
+.sp-avatar-chest span {
+  background: #b8d6ff;
+  box-shadow: 0 0 13px #a8c9ff;
+}
