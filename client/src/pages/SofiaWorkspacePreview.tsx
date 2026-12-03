@@ -14,7 +14,13 @@ export default function SofiaWorkspacePreview() {
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
 
-  const columns = `${panels.left ? 33 : 3}fr ${panels.left && panels.right ? 34 : panels.left || panels.right ? 63 : 94}fr ${panels.right ? 33 : 3}fr`;
+  const columns = panels.left && panels.right
+    ? "33fr 34fr 33fr"
+    : panels.left
+      ? "34fr 63fr 3fr"
+      : panels.right
+        ? "3fr 63fr 34fr"
+        : "3fr 94fr 3fr";
 
   const togglePanel = (panel: "left" | "right") => {
     setPanels((current) => ({ ...current, [panel]: !current[panel] }));
