@@ -576,12 +576,15 @@ export async function createSystemChildTask(input: {
     }
 
     const childTitle = key + " — " + title;
-    const [existing] = await tx.select().from(tasks)
-      .where(and(eq(tasks.parentTaskId, parent.id), eq(tasks.title, childTitle)))
-      .limit(1);
+    const existingChildren = await tx.select().from(tasks)
+      .where(eq(tasks.parentTaskId, parent.id));
+    const existing = existingChildren.find((child) => child.title.startsWith(key + " — "));
     if (existing) {
       if (existing.creatorType !== "system") {
         throw new Error("Já existe uma tarefa com esta chave, mas ela não foi criada pelo sistema.");
+      }
+      if (existing.title !== childTitle) {
+        throw new Error("A chave da missão filha já foi utilizada com outro título; a criação foi bloqueada para evitar duplicidade.");
       }
       return { task: existing, created: false };
     }
