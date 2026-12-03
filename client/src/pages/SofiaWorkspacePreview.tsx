@@ -1,8 +1,8 @@
 import { useState } from "react";
 import {
   Activity, ArrowUp, AudioLines, Bell, BookOpen, ChevronLeft, ChevronRight,
-  CircleHelp, Command, FileText, History, Menu, Mic, MoreHorizontal,
-  Paperclip, Plus, Search, Settings2, ShieldCheck, Sparkles, Volume2,
+  CircleHelp, Command, History, Menu, Mic, MoreHorizontal,
+  Paperclip, Plus, Settings2, ShieldCheck, Sparkles, Volume2,
 } from "lucide-react";
 import sofiaAvatarBase64 from "../assets/sofia-avatar.jpg.b64?raw";
 import "./sofia-workspace-preview.css";
@@ -14,7 +14,6 @@ export default function SofiaWorkspacePreview() {
   const [panels, setPanels] = useState<PanelState>(() => window.matchMedia("(max-width: 700px)").matches ? { left: false, right: false } : { left: true, right: true });
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
-  const mobile = window.matchMedia("(max-width: 700px)").matches;
 
   const columns = panels.left && panels.right
     ? "33fr 34fr 33fr"
@@ -83,8 +82,8 @@ export default function SofiaWorkspacePreview() {
             <span className="sp-context-pulse" />
           </div>
           <div className="sp-top-actions">
-            <button className="sp-icon-button sp-mobile-nav-button" onClick={() => togglePanel("left")} aria-label="Abrir menu" aria-expanded={panels.left}><Menu /></button>
-            <button className="sp-icon-button sp-mobile-nav-button" onClick={() => togglePanel("right")} aria-label="Abrir painel da SOFIA" aria-expanded={panels.right}><AudioLines /></button>
+            <button className="sp-icon-button sp-mobile-nav-button" onClick={(event) => { event.stopPropagation(); togglePanel("left"); }} aria-label="Abrir menu" aria-expanded={panels.left}><Menu /></button>
+            <button className="sp-icon-button sp-mobile-nav-button" onClick={(event) => { event.stopPropagation(); togglePanel("right"); }} aria-label="Abrir painel da SOFIA" aria-expanded={panels.right}><AudioLines /></button>
             <span className="sp-encryption"><ShieldCheck /> BCE CONECTADA</span>
             <button className="sp-icon-button" aria-label="Notificações"><Bell /></button>
             <button className="sp-icon-button" aria-label="Ajuda"><CircleHelp /></button>
