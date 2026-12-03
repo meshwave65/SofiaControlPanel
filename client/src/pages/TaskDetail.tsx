@@ -186,7 +186,7 @@ export default function TaskDetail() {
   // Recarrega uma vez os artefatos quando a reconciliação externa termina/interrompe.
   // O polling contínuo é reservado aos estados de sincronização ativa.
   useEffect(() => {
-    if (taskQuery.data?.manusStatus === "execution_interrupted") {
+    if (["execution_interrupted", "stopped", "error", "waiting_credit"].includes(taskQuery.data?.manusStatus ?? "")) {
       void taskArtifactsQuery.refetch();
     }
   }, [taskQuery.data?.manusStatus, taskArtifactsQuery.refetch]);
