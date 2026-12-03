@@ -78,13 +78,13 @@ export default function Home() {
     try {
       if (authMode === "login") {
         await login(email, password);
-        window.location.replace("/");
+        window.location.replace("/environment");
       } else {
         const result = await register(email, password, { full_name: email });
         if (!result.session) {
           setAuthMessage("Cadastro realizado. Verifique seu e-mail para confirmar a conta antes de entrar.");
         } else {
-          window.location.replace("/");
+          window.location.replace("/environment");
         }
       }
     } catch (error) {
