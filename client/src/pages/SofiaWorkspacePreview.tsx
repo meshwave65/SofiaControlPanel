@@ -1,19 +1,88 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity, ArrowUp, AudioLines, Bell, BookOpen, ChevronLeft, ChevronRight,
   CircleHelp, Command, History, Menu, Mic, MoreHorizontal,
   Paperclip, Plus, Settings2, ShieldCheck, Sparkles, Volume2,
 } from "lucide-react";
+import { Link } from "wouter";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { trpc } from "@/lib/trpc";
 import sofiaAvatarBase64 from "../assets/sofia-avatar.jpg.b64?raw";
 import "./sofia-workspace-preview.css";
 import "./sofia-workspace-mobile.css";
 
 type PanelState = { left: boolean; right: boolean };
+type ChatMessage = {
+  id: number;
+  role: "user" | "sofia";
+  text: string;
+  kind?: "missions" | "agents" | "artifacts";
+  taskId?: number;
+};
+
+const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+
+function isAgentOnline(agent: any) {
+  if (agent.status === "online") return true;
+  if (!agent.lastHeartbeat) return false;
+  const heartbeat = new Date(agent.lastHeartbeat).getTime();
+  return Number.isFinite(heartbeat) && heartbeat > Date.now() - ONLINE_WINDOW_MS;
+}
+
+function normalize(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function formatDate(value: unknown) {
+  if (!value) return "Não informado";
+  const date = new Date(value as string | number | Date);
+  return Number.isNaN(date.getTime()) ? "Não informado" : date.toLocaleString("pt-BR");
+}
+
+function statusName(statusId: number | null | undefined, statuses: any[]) {
+  return statuses.find((item) => item.id === statusId)?.name ?? "Status não identificado";
+}
+
+function priorityName(priorityId: number | null | undefined, priorities: any[]) {
+  return priorities.find((item) => item.id === priorityId)?.name ?? "Não informada";
+}
 
 export default function SofiaWorkspacePreview() {
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
   const [panels, setPanels] = useState<PanelState>(() => window.matchMedia("(max-width: 700px)").matches ? { left: false, right: false } : { left: true, right: true });
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [artifactTaskId, setArtifactTaskId] = useState<number | null>(null);
+  const [nextMessageId, setNextMessageId] = useState(1);
+
+  const agentsQuery = trpc.agents.list.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: 10000,
+  });
+  const tasksQuery = trpc.tasks.list.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: 10000,
+  });
+  const lookupsQuery = trpc.lookups.listAll.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: 30000,
+  });
+  const artifactsQuery = trpc.tasks.listArtifacts.useQuery(
+    { taskId: artifactTaskId ?? 0 },
+    { enabled: isAuthenticated && artifactTaskId !== null },
+  );
+
+  const agents = agentsQuery.data ?? [];
+  const tasks = tasksQuery.data ?? [];
+  const statuses = lookupsQuery.data?.statuses ?? [];
+  const priorities = lookupsQuery.data?.priorities ?? [];
+  const onlineAgents = agents.filter((agent: any) => isAgentOnline(agent));
+  const busyAgents = agents.filter((agent: any) => {
+    const state = String(agent.status ?? "").toLowerCase();
+    return state === "paused" || state === "offline";
+  });
+  const activeMission = tasks.find((task: any) => statusName(task.statusId, statuses).toUpperCase() === "PROGRESS");
 
   const columns = panels.left && panels.right
     ? "33fr 34fr 33fr"
@@ -34,6 +103,90 @@ export default function SofiaWorkspacePreview() {
     if (window.matchMedia("(max-width: 700px)").matches) setPanels({ left: false, right: false });
   };
 
+  const addSofiaMessage = (text: string, kind?: ChatMessage["kind"], taskId?: number) => {
+    setMessages((current) => [...current, { id: nextMessageId, role: "sofia", text, kind, taskId }]);
+    setNextMessageId((current) => current + 1);
+  };
+
+  const handleSend = () => {
+    const raw = draft.trim();
+    if (!raw) return;
+    setMessages((current) => [...current, { id: nextMessageId, role: "user", text: raw }]);
+    setNextMessageId((current) => current + 1);
+    setDraft("");
+
+    if (!isAuthenticated) {
+      addSofiaMessage("Para consultar os dados do SCP, primeiro é necessário entrar na sua conta.");
+      return;
+    }
+    if (agentsQuery.isLoading || tasksQuery.isLoading || lookupsQuery.isLoading) {
+      addSofiaMessage("Ainda estou carregando os dados operacionais. Tente novamente em alguns segundos.");
+      return;
+    }
+    if (agentsQuery.isError || tasksQuery.isError || lookupsQuery.isError) {
+      addSofiaMessage("Não consegui consultar os dados do SCP. Verifique a conexão e tente novamente.");
+      return;
+    }
+
+    const query = normalize(raw);
+    const asksArtifacts = /(artefato|artefatos|arquivo|arquivos|documento|documentos)/.test(query);
+    const asksAgents = /(agente|agentes|unidade|unidades)/.test(query);
+    const asksUnavailable = /(indisponivel|indisponiveis|offline|inativo|inativos|nao estao ativos|nao estao online)/.test(query);
+    const asksMissions = /(missao|missoes|tarefa|tarefas|protocolo|protocolos)/.test(query);
+    const asksCount = /(quantos|quantas|total|numero|indicador|indicadores|ativos|online)/.test(query);
+
+    if (asksArtifacts) {
+      const idMatch = query.match(/(?:missao|tarefa|protocolo)\s*(?:numero|n[ºo.]*)?\s*#?\s*(\d+)/);
+      const selectedTask = idMatch
+        ? tasks.find((task: any) => task.id === Number(idMatch[1]))
+        : tasks.find((task: any) => query.includes(normalize(task.title)));
+      if (!selectedTask) {
+        addSofiaMessage("Consigo listar os artefatos, mas preciso identificar a missão. Informe o número ou o título da missão.");
+        return;
+      }
+      setArtifactTaskId(selectedTask.id);
+      addSofiaMessage("Vou consultar os artefatos registrados para a missão #" + selectedTask.id + " — " + selectedTask.title + ".", "artifacts", selectedTask.id);
+      return;
+    }
+
+    if (asksAgents && (asksUnavailable || asksCount || /(listar|liste|mostre|quais|quem|inventario|relacao)/.test(query))) {
+      if (asksCount && !/(listar|liste|mostre|quais|quem|inventario|relacao|detalhe)/.test(query)) {
+        addSofiaMessage("No inventário existem " + agents.length + " agentes cadastrados. " + onlineAgents.length + " estão online e " + (agents.length - onlineAgents.length) + " não estão online. Online não significa, por si só, elegível para receber uma missão.");
+      } else {
+        addSofiaMessage(
+          asksUnavailable
+            ? "Estes são os agentes que não estão online no momento. O inventário inclui todos os agentes cadastrados."
+            : "Este é o inventário completo de agentes cadastrados, incluindo os indisponíveis. A situação online é informativa e não substitui a elegibilidade do despachante.",
+          "agents",
+        );
+      }
+      return;
+    }
+
+    if (asksMissions || /(listar|liste|mostre|quais|status das missoes)/.test(query)) {
+      addSofiaMessage("Encontrei " + tasks.length + " missão(ões) no seu ambiente. Abaixo está a listagem atual do SCP.", "missions");
+      return;
+    }
+
+    addSofiaMessage("Nesta primeira etapa já posso consultar missões, inventário de agentes, agentes que não estão online e artefatos de uma missão. Experimente: “Liste as missões” ou “Mostre todos os agentes”.");
+  };
+
+  const handleArtifactLookup = (taskId: number) => {
+    setArtifactTaskId(taskId);
+    addSofiaMessage("Consultando os artefatos da missão #" + taskId + ".", "artifacts", taskId);
+  };
+
+  const visibleAgents = useMemo(() => {
+    if (!messages.some((message) => message.kind === "agents")) return [];
+    const latest = [...messages].reverse().find((message) => message.kind === "agents");
+    if (!latest || !/(indisponiveis|nao estao online|offline)/i.test(normalize(latest.text))) return agents;
+    return agents.filter((agent: any) => !isAgentOnline(agent));
+  }, [messages, agents]);
+
+  const currentArtifactMessage = [...messages].reverse().find((message) => message.kind === "artifacts");
+  const currentArtifactTaskId = currentArtifactMessage?.taskId ?? null;
+  const artifactTask = tasks.find((task: any) => task.id === currentArtifactTaskId);
+
   return (
     <main className="sofia-preview" style={{ gridTemplateColumns: columns }}>
       <aside className={`sp-panel sp-left ${panels.left ? "mobile-open" : "is-collapsed"}`}>
@@ -47,29 +200,30 @@ export default function SofiaWorkspacePreview() {
 
         {panels.left && <>
           <div className="sp-profile">
-            <div className="sp-profile-avatar">DD</div>
-            <div className="sp-profile-copy"><strong>Diógenes Duarte</strong><span>Workspace pessoal</span></div>
-            <button className="sp-icon-button"><MoreHorizontal /></button>
+            <div className="sp-profile-avatar">{user?.name?.slice(0, 2).toUpperCase() || "SO"}</div>
+            <div className="sp-profile-copy"><strong>{user?.name || "Workspace"}</strong><span>Workspace pessoal</span></div>
+            <button className="sp-icon-button" aria-label="Mais opções"><MoreHorizontal /></button>
           </div>
 
           <div className="sp-nav-label">WORKSPACE</div>
           <nav className="sp-nav">
             <button className="active"><Command /><span>Conversa</span><kbd>⌘ 1</kbd></button>
-            <button><BookOpen /><span>Conhecimento</span></button>
-            <button><History /><span>Histórico</span></button>
+            <Link href="/agents"><Activity /><span>Agentes</span></Link>
+            <Link href="/tasks"><BookOpen /><span>Missões</span></Link>
+            <Link href="/messages"><History /><span>Mensagens</span></Link>
           </nav>
 
           <div className="sp-nav-label sp-nav-label-spaced">ACESSO RÁPIDO</div>
           <div className="sp-quick-list">
-            <button><span className="sp-quick-dot violet" />Contextos recentes</button>
-            <button><span className="sp-quick-dot blue" />Artefatos</button>
-            <button><span className="sp-quick-dot teal" />Biblioteca</button>
+            <button onClick={() => { setDraft("Liste as missões"); }}><span className="sp-quick-dot violet" />Missões</button>
+            <button onClick={() => { setDraft("Liste todos os agentes"); }}><span className="sp-quick-dot blue" />Inventário de agentes</button>
+            <button onClick={() => { setDraft("Mostre os agentes indisponíveis"); }}><span className="sp-quick-dot teal" />Agentes indisponíveis</button>
           </div>
 
           <div className="sp-left-bottom">
-            <div className="sp-system-status"><span className="sp-live-dot" /><span>Sistema operacional</span><b>ONLINE</b></div>
+            <div className="sp-system-status"><span className="sp-live-dot" /><span>Consultas ao SCP</span><b>{isAuthenticated ? "CONECTADO" : "LOGIN"}</b></div>
             <button className="sp-settings"><Settings2 /><span>Preferências</span></button>
-            <div className="sp-version">SOFIA CONTROL PANEL <span>PREVIEW 0.1</span></div>
+            <div className="sp-version">SOFIA CONTROL PANEL <span>CONSULTAS 0.2</span></div>
           </div>
         </>}
       </aside>
@@ -78,79 +232,96 @@ export default function SofiaWorkspacePreview() {
         <header className="sp-topbar">
           <div className="sp-context">
             <div className="sp-context-symbol"><Sparkles /></div>
-            <div><span>CONTEXTO ATIVO</span><strong>Reformulação da interface SOFIA</strong></div>
+            <div><span>CONTEXTO ATIVO</span><strong>Workspace SOFIA</strong></div>
             <span className="sp-context-pulse" />
           </div>
           <div className="sp-top-actions">
             <button className="sp-icon-button sp-mobile-nav-button" onClick={(event) => { event.stopPropagation(); togglePanel("left"); }} aria-label="Abrir menu" aria-expanded={panels.left}><Menu /></button>
             <button className="sp-icon-button sp-mobile-nav-button" onClick={(event) => { event.stopPropagation(); togglePanel("right"); }} aria-label="Abrir painel da SOFIA" aria-expanded={panels.right}><AudioLines /></button>
-            <span className="sp-encryption"><ShieldCheck /> BCE CONECTADA</span>
+            <span className="sp-encryption"><ShieldCheck /> SCP {isAuthenticated ? "CONECTADO" : "AGUARDANDO LOGIN"}</span>
             <button className="sp-icon-button" aria-label="Notificações"><Bell /></button>
             <button className="sp-icon-button" aria-label="Ajuda"><CircleHelp /></button>
           </div>
         </header>
 
+        <div className="sp-live-indicators">
+          <div><span>AGENTES ONLINE</span><strong>{agentsQuery.isLoading ? "—" : onlineAgents.length + "/" + agents.length}</strong></div>
+          <div><span>MISSÕES</span><strong>{tasksQuery.isLoading ? "—" : tasks.length}</strong></div>
+          <div><span>EM EXECUÇÃO</span><strong>{tasksQuery.isLoading ? "—" : tasks.filter((task: any) => statusName(task.statusId, statuses).toUpperCase() === "PROGRESS").length}</strong></div>
+          <div><span>AGENTES OFFLINE</span><strong>{agentsQuery.isLoading ? "—" : agents.length - onlineAgents.length}</strong></div>
+        </div>
+
         <div className="sp-conversation-scroll">
-          <div className="sp-date-divider"><span /> HOJE · 02 DE DEZEMBRO <span /></div>
-
-          <article className="sp-message sp-user-message">
-            <div className="sp-message-avatar sp-user-avatar">DD</div>
-            <div className="sp-message-body">
-              <div className="sp-message-meta"><strong>Você</strong><time>21:18</time></div>
-              <p>Quero modernizar a interface da SOFIA. A conversa deve ser o ambiente principal de operação, e o contexto precisa acompanhar naturalmente o que estamos tratando.</p>
-            </div>
-          </article>
-
-          <article className="sp-message sp-sofia-message">
-            <div className="sp-message-avatar sp-sofia-avatar"><Sparkles /></div>
-            <div className="sp-message-body">
-              <div className="sp-message-meta"><strong>SOFIA</strong><time>21:18</time><span className="sp-ai-label">INTELIGÊNCIA</span></div>
-              <p>Entendido. A interface será organizada em três painéis independentes. O centro permanece dedicado à conversa; os painéis laterais oferecem recursos auxiliares sem interromper o fluxo de trabalho.</p>
-              <div className="sp-insight-card">
-                <div className="sp-insight-icon"><Activity /></div>
-                <div><strong>Contexto preservado</strong><span>Interações conectadas à BCE e à cadeia de relações.</span></div>
-                <span className="sp-check">✓</span>
+          {messages.length === 0 ? (
+            <div className="sp-welcome">
+              <div className="sp-welcome-icon"><Sparkles /></div>
+              <h1>Olá{user?.name ? ", " + user.name.split(" ")[0] : ""}. Como posso ajudar?</h1>
+              <p>Esta é a primeira etapa funcional da NewSOFIA. Você já pode consultar informações reais do Control Panel usando linguagem natural.</p>
+              <div className="sp-suggestion-list">
+                <button onClick={() => setDraft("Liste as missões")}> <BookOpen /> Listar missões <span>Consultar missões cadastradas</span></button>
+                <button onClick={() => setDraft("Liste todos os agentes")}> <Activity /> Inventário de agentes <span>Ver todos, inclusive indisponíveis</span></button>
+                <button onClick={() => setDraft("Mostre os agentes indisponíveis")}> <ShieldCheck /> Agentes indisponíveis <span>Consultar status e missão corrente</span></button>
+                <button onClick={() => setDraft("Mostre os artefatos da missão 1")}> <Paperclip /> Artefatos de missão <span>Listar arquivos de uma missão</span></button>
               </div>
+              {!isAuthenticated && !authLoading && <p className="sp-login-hint"> <Link href="/">Entre no SCP para habilitar as consultas.</Link></p>}
             </div>
-          </article>
-
-          <article className="sp-message sp-user-message">
-            <div className="sp-message-avatar sp-user-avatar">DD</div>
-            <div className="sp-message-body">
-              <div className="sp-message-meta"><strong>Você</strong><time>21:20</time></div>
-              <p>Mostre os arquivos relacionados com esta missão.</p>
-            </div>
-          </article>
-
-          <article className="sp-message sp-sofia-message">
-            <div className="sp-message-avatar sp-sofia-avatar"><Sparkles /></div>
-            <div className="sp-message-body">
-              <div className="sp-message-meta"><strong>SOFIA</strong><time>21:20</time><span className="sp-ai-label">INTELIGÊNCIA</span></div>
-              <p>Localizei os materiais associados ao contexto atual:</p>
-              <div className="sp-file-list">
-                <div className="sp-file-item"><div className="sp-file-type pdf">PDF</div><div><strong>Especificação da interface</strong><span>Documento · 2,4 MB</span></div><button className="sp-icon-button"><MoreHorizontal /></button></div>
-                <div className="sp-file-item"><div className="sp-file-type image">IMG</div><div><strong>Referência visual SOFIA</strong><span>Imagem · 1,8 MB</span></div><button className="sp-icon-button"><MoreHorizontal /></button></div>
-              </div>
-            </div>
-          </article>
+          ) : (
+            messages.map((message) => (
+              <article key={message.id} className={`sp-message ${message.role === "user" ? "sp-user-message" : "sp-sofia-message"}`}>
+                <div className={`sp-message-avatar ${message.role === "user" ? "sp-user-avatar" : "sp-sofia-avatar"}`}>{message.role === "user" ? (user?.name?.slice(0, 2).toUpperCase() || "EU") : <Sparkles />}</div>
+                <div className="sp-message-body">
+                  <div className="sp-message-meta"><strong>{message.role === "user" ? "Você" : "SOFIA"}</strong><time>{new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>{message.role === "sofia" && <span className="sp-ai-label">CONSULTA SCP</span>}</div>
+                  <p>{message.text}</p>
+                  {message.kind === "missions" && (
+                    <div className="sp-data-table-wrap">
+                      {tasks.length === 0 ? <p>Nenhuma missão cadastrada.</p> : (
+                        <table className="sp-data-table"><thead><tr><th>Missão</th><th>Status</th><th>Agente</th><th>Prioridade</th><th>Criada em</th></tr></thead>
+                          <tbody>{tasks.map((task: any) => <tr key={task.id}><td><strong>#{task.id} · {task.title}</strong><small>{task.description || "Sem descrição"}</small><button onClick={() => handleArtifactLookup(task.id)}>Ver artefatos</button></td><td>{statusName(task.statusId, statuses)}</td><td>{agents.find((agent: any) => agent.id === task.agentId)?.name || "Não atribuído"}</td><td>{priorityName(task.priorityId, priorities)}</td><td>{formatDate(task.createdAt)}</td></tr>)}</tbody>
+                        </table>
+                      )}
+                    </div>
+                  )}
+                  {message.kind === "agents" && (
+                    <div className="sp-agent-results">
+                      {visibleAgents.length === 0 ? <p>Nenhum agente corresponde a esta consulta.</p> : visibleAgents.map((agent: any) => {
+                        const mission = tasks.find((task: any) => task.agentId === agent.id && ["PROGRESS", "PAUSED", "STAGED"].includes(statusName(task.statusId, statuses).toUpperCase()));
+                        return <div className="sp-agent-result" key={agent.id}>
+                          <div className="sp-agent-result-head"><strong>{agent.name}</strong><span className={isAgentOnline(agent) ? "online" : "offline"}>{isAgentOnline(agent) ? "ONLINE" : String(agent.status || "OFFLINE").toUpperCase()}</span></div>
+                          <p>{agent.description || "Sem descrição cadastrada."}</p>
+                          <div className="sp-agent-meta"><span>Versão: {agent.version || "Não informada"}</span><span>Conexão: {agent.connectionStatus || "Não informada"}</span><span>Créditos: {agent.creditsRemaining ?? "Não informado"}</span></div>
+                          <div className="sp-agent-mission">Missão corrente: {mission ? "#" + mission.id + " · " + mission.title : "Nenhuma missão em andamento"}</div>
+                        </div>;
+                      })}
+                    </div>
+                  )}
+                  {message.kind === "artifacts" && message.taskId === currentArtifactTaskId && (
+                    <div className="sp-artifact-results">
+                      <strong>Missão #{artifactTask?.id} · {artifactTask?.title}</strong>
+                      {artifactsQuery.isLoading ? <p>Consultando arquivos...</p> : artifactsQuery.isError ? <p>Não foi possível consultar os artefatos: {artifactsQuery.error.message}</p> : (artifactsQuery.data ?? []).length === 0 ? <p>Nenhum artefato encontrado para esta missão.</p> : (artifactsQuery.data ?? []).map((file: any, index: number) => <div className="sp-artifact-row" key={file.storagePath || file.filename || index}><Paperclip /><div><b>{file.filename}</b><small>{file.contentType} · {file.sizeBytes ? Math.round(file.sizeBytes / 1024) + " KB" : "Tamanho não informado"}</small></div><a href={file.previewUrl} target="_blank" rel="noreferrer">Visualizar</a><a href={file.downloadUrl} target="_blank" rel="noreferrer">Baixar</a></div>)}
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
         </div>
 
         <div className="sp-composer-wrap">
           <div className="sp-composer">
-            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Converse com a SOFIA... peça, pesquise, crie ou retome um contexto." rows={2} />
+            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); handleSend(); } }} placeholder="Converse com a SOFIA... peça, pesquise, crie ou retome um contexto." rows={2} />
             <div className="sp-composer-footer">
               <div className="sp-composer-tools">
-                <button className="sp-tool-button"><Plus /><span>Adicionar</span></button>
-                <button className="sp-tool-button"><Paperclip /><span>Anexar arquivo</span></button>
+                <button className="sp-tool-button" type="button" onClick={() => setDraft("Liste as missões")}><Plus /><span>Consultas</span></button>
+                <button className="sp-tool-button" type="button" onClick={() => setDraft("Liste todos os agentes")}><Paperclip /><span>Agentes</span></button>
               </div>
               <div className="sp-composer-actions">
                 <span className="sp-shortcut-hint">Enter para enviar</span>
                 <button className={`sp-mic-button ${voiceActive ? "active" : ""}`} onClick={() => setVoiceActive(!voiceActive)} aria-label="Ativar voz"><Mic /></button>
-                <button className="sp-send-button" onClick={() => setDraft("")} aria-label="Enviar"><ArrowUp /></button>
+                <button className="sp-send-button" onClick={handleSend} aria-label="Enviar" disabled={!draft.trim()}><ArrowUp /></button>
               </div>
             </div>
           </div>
-          <p className="sp-composer-note">A SOFIA pode cometer erros. Verifique informações importantes.</p>
+          <p className="sp-composer-note">Consultas conectadas aos dados reais do SCP. Ações operacionais ainda serão integradas em etapas posteriores.</p>
         </div>
       </section>
 
@@ -180,12 +351,12 @@ export default function SofiaWorkspacePreview() {
           </div>
 
           <div className="sp-context-card">
-            <div className="sp-context-card-head"><span>CONTEXTO DA CONVERSA</span><span className="sp-context-live">ATIVO</span></div>
-            <strong>Reformulação da interface SOFIA</strong>
-            <p>Conhecimento e histórico associados a este tema.</p>
-            <div className="sp-context-stats"><div><b>08</b><span>Interações</span></div><div><b>03</b><span>Artefatos</span></div><div><b>02</b><span>Relações</span></div></div>
+            <div className="sp-context-card-head"><span>RESUMO DO SISTEMA</span><span className="sp-context-live">AO VIVO</span></div>
+            <strong>{agentsQuery.isLoading ? "Carregando agentes..." : onlineAgents.length + " de " + agents.length + " agentes online"}</strong>
+            <p>{tasksQuery.isLoading ? "Carregando missões..." : tasks.length + " missões registradas no SCP."}</p>
+            <div className="sp-context-stats"><div><b>{agents.length}</b><span>Agentes</span></div><div><b>{tasks.length}</b><span>Missões</span></div><div><b>{busyAgents.length}</b><span>Offline/pausados</span></div></div>
           </div>
-          <div className="sp-right-footer"><ShieldCheck /><span>Contexto sincronizado com a BCE</span></div>
+          <div className="sp-right-footer"><ShieldCheck /><span>Dados consultados no Control Panel</span></div>
         </>}
       </aside>
     </main>
