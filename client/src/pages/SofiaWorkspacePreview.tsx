@@ -288,7 +288,7 @@ export default function SofiaWorkspacePreview() {
                         return <div className="sp-agent-result" key={agent.id}>
                           <div className="sp-agent-result-head"><strong>{agent.name}</strong><span className={isAgentOnline(agent) ? "online" : "offline"}>{isAgentOnline(agent) ? "ONLINE" : String(agent.status || "OFFLINE").toUpperCase()}</span></div>
                           <p>{agent.description || "Sem descrição cadastrada."}</p>
-                          <div className="sp-agent-meta"><span>Versão: {agent.version || "Não informada"}</span><span>Conexão: {agent.connectionStatus || "Não informada"}</span><span>Créditos: {agent.creditsRemaining ?? "Não informado"}</span></div>
+                          <div className="sp-agent-meta"><span>IA associada: não identificada no cadastro atual</span><span>Versão: {agent.version || "Não informada"}</span><span>Conexão: {agent.connectionStatus || "Não informada"}</span><span>Créditos: {agent.creditsRemaining ?? "Não informado"}</span></div>
                           <div className="sp-agent-mission">Missão corrente: {mission ? "#" + mission.id + " · " + mission.title : "Nenhuma missão em andamento"}</div>
                         </div>;
                       })}
@@ -354,7 +354,7 @@ export default function SofiaWorkspacePreview() {
             <div className="sp-context-card-head"><span>RESUMO DO SISTEMA</span><span className="sp-context-live">AO VIVO</span></div>
             <strong>{agentsQuery.isLoading ? "Carregando agentes..." : onlineAgents.length + " de " + agents.length + " agentes online"}</strong>
             <p>{tasksQuery.isLoading ? "Carregando missões..." : tasks.length + " missões registradas no SCP."}</p>
-            <div className="sp-context-stats"><div><b>{agents.length}</b><span>Agentes</span></div><div><b>{tasks.length}</b><span>Missões</span></div><div><b>{busyAgents.length}</b><span>Offline/pausados</span></div></div>
+            <div className="sp-context-stats"><div><b>{agents.length}</b><span>Agentes</span></div><div><b>{tasks.length}</b><span>Missões</span></div><div><b>{busyAgents.length}</b><span>Não online</span></div></div>
           </div>
           <div className="sp-right-footer"><ShieldCheck /><span>Dados consultados no Control Panel</span></div>
         </>}
