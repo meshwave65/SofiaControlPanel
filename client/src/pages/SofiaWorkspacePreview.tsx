@@ -10,7 +10,7 @@ import "./sofia-workspace-preview.css";
 type PanelState = { left: boolean; right: boolean };
 
 export default function SofiaWorkspacePreview() {
-  const [panels, setPanels] = useState<PanelState>({ left: true, right: true });
+  const [panels, setPanels] = useState<PanelState>(() => window.matchMedia("(max-width: 700px)").matches ? { left: false, right: false } : { left: true, right: true });
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
 
@@ -23,12 +23,16 @@ export default function SofiaWorkspacePreview() {
         : "3fr 94fr 3fr";
 
   const togglePanel = (panel: "left" | "right") => {
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      setPanels((current) => current[panel] ? { left: false, right: false } : { left: panel === "left", right: panel === "right" });
+      return;
+    }
     setPanels((current) => ({ ...current, [panel]: !current[panel] }));
   };
 
   return (
     <main className="sofia-preview" style={{ gridTemplateColumns: columns }}>
-      <aside className={`sp-panel sp-left ${panels.left ? "" : "is-collapsed"}`}>
+      <aside className={`sp-panel sp-left ${panels.left ? "mobile-open" : "is-collapsed"}`}>
         <div className="sp-brand">
           <div className="sp-brand-mark"><span /></div>
           {panels.left && <div><strong>SOFIA</strong><small>INTELLIGENCE SYSTEM</small></div>}
@@ -66,7 +70,7 @@ export default function SofiaWorkspacePreview() {
         </>}
       </aside>
 
-      <section className="sp-center">
+      <section className="sp-center" onClick={() => { if (window.matchMedia("(max-width: 700px)").matches && (panels.left || panels.right)) setPanels({ left: false, right: false }); }}> 
         <header className="sp-topbar">
           <div className="sp-context">
             <div className="sp-context-symbol"><Sparkles /></div>
@@ -74,6 +78,8 @@ export default function SofiaWorkspacePreview() {
             <span className="sp-context-pulse" />
           </div>
           <div className="sp-top-actions">
+            <button className="sp-icon-button sp-mobile-nav-button" onClick={() => togglePanel("left")} aria-label="Abrir menu"><Menu /></button>
+            <button className="sp-icon-button sp-mobile-nav-button" onClick={() => togglePanel("right")} aria-label="Abrir painel da SOFIA"><AudioLines /></button>
             <span className="sp-encryption"><ShieldCheck /> BCE CONECTADA</span>
             <button className="sp-icon-button" aria-label="Notificações"><Bell /></button>
             <button className="sp-icon-button" aria-label="Ajuda"><CircleHelp /></button>
@@ -144,7 +150,7 @@ export default function SofiaWorkspacePreview() {
         </div>
       </section>
 
-      <aside className={`sp-panel sp-right ${panels.right ? "" : "is-collapsed"}`}>
+      <aside className={`sp-panel sp-right ${panels.right ? "mobile-open" : "is-collapsed"}`}>
         <button className="sp-icon-button sp-right-collapse" onClick={() => togglePanel("right")} aria-label={panels.right ? "Recolher painel de voz" : "Expandir painel de voz"}>
           {panels.right ? <ChevronRight /> : <ChevronLeft />}
         </button>
