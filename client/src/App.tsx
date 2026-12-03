@@ -16,6 +16,7 @@ import Messages from "./pages/Messages";
 import LegalPage from "./pages/LegalPage";
 import AuthCallback from "./pages/AuthCallback";
 import SofiaWorkspacePreview from "./pages/SofiaWorkspacePreview";
+import EnvironmentSelector from "./pages/EnvironmentSelector";
 
 function HomeRoute() {
   const { user, loading } = useAuth();
@@ -34,6 +35,7 @@ function Router() {
 
   return (
     <Switch>
+      <Route path={"/environment"} component={EnvironmentSelector} />
       <Route path={"/newsofia"} component={SofiaWorkspacePreview} />
       <Route path={"/_ui-preview"} component={SofiaWorkspacePreview} />
       <Route path={"/"} component={HomeRoute} />
