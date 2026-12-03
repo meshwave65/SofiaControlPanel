@@ -2,9 +2,9 @@ import { useMemo, useState } from "react";
 import {
   Activity, ArrowUp, AudioLines, Bell, BookOpen, ChevronLeft, ChevronRight,
   CircleHelp, Command, History, Menu, Mic, MoreHorizontal,
-  Paperclip, Plus, Settings2, ShieldCheck, Sparkles, Volume2,
+  Paperclip, Plus, Settings2, ShieldCheck, Sparkles, Volume2, LayoutDashboard,
 } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import sofiaAvatarBase64 from "../assets/sofia-avatar.jpg.b64?raw";
@@ -49,6 +49,7 @@ function priorityName(priorityId: number | null | undefined, priorities: any[]) 
 
 export default function SofiaWorkspacePreview() {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const [, setLocation] = useLocation();
   const [panels, setPanels] = useState<PanelState>(() => window.matchMedia("(max-width: 700px)").matches ? { left: false, right: false } : { left: true, right: true });
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
@@ -108,6 +109,14 @@ export default function SofiaWorkspacePreview() {
     setMessages((current) => [...current, { id: nextMessageId, role: "user", text: raw }]);
     setNextMessageId((current) => current + 1);
     setDraft("");
+
+    const navigationCommand = /(mude|troque|altere|va|abra).*(ambiente classico|interface scp|scp classico|painel classico)/.test(normalize(raw))
+      || normalize(raw) === "ambiente classico"
+      || normalize(raw) === "interface scp";
+    if (navigationCommand) {
+      setLocation("/");
+      return;
+    }
 
     if (!isAuthenticated) {
       addSofiaMessage("Para consultar os dados do SCP, primeiro é necessário entrar na sua conta.");
@@ -202,6 +211,7 @@ export default function SofiaWorkspacePreview() {
           <div className="sp-nav-label">WORKSPACE</div>
           <nav className="sp-nav">
             <button className="active"><Command /><span>Conversa</span><kbd>⌘ 1</kbd></button>
+            <Link href="/"><LayoutDashboard /><span>Ambiente Clássico</span></Link>
             <Link href="/agents"><Activity /><span>Agentes</span></Link>
             <Link href="/tasks"><BookOpen /><span>Missões</span></Link>
             <Link href="/messages"><History /><span>Mensagens</span></Link>
