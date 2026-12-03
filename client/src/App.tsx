@@ -15,6 +15,7 @@ import TaskCreate from "./pages/TaskCreate";
 import Messages from "./pages/Messages";
 import LegalPage from "./pages/LegalPage";
 import AuthCallback from "./pages/AuthCallback";
+import SofiaWorkspacePreview from "./pages/SofiaWorkspacePreview";
 
 function HomeRoute() {
   const { user, loading } = useAuth();
@@ -33,6 +34,7 @@ function Router() {
 
   return (
     <Switch>
+      <Route path={"/_ui-preview"} component={SofiaWorkspacePreview} />
       <Route path={"/"} component={HomeRoute} />
       <Route path={"/auth/callback"} component={AuthCallback} />
       <Route path={"/privacity"} component={() => <LegalPage kind="privacy" />} />
