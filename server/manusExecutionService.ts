@@ -201,8 +201,9 @@ export async function prepareManusTaskPayload(
   const promptParts = [
     "Missão Sofia #" + task.id + ": " + task.title,
     currentTR?.content
-      ? "O TR validado e integral está anexado a esta mensagem como arquivo. Leia o anexo completo antes de planejar ou executar. O TR é a fonte normativa do escopo; não o resuma, não o substitua e não solicite nova aprovação."
+      ? "O TR validado e integral da missão principal está anexado a esta mensagem como arquivo. Leia o anexo completo antes de planejar ou executar. O TR é a fonte normativa e seus limites são herdados pela tarefa filha; não o resuma, não o substitua e não solicite nova aprovação."
       : "Descrição da tarefa:\n" + (task.description ?? ""),
+    "ESCOPO ESPECÍFICO DESTA TAREFA (aplicável também a tarefas filhas):\n" + (task.description?.trim() || "Sem instrução adicional além do TR."),
     "DOCS:\n" + JSON.stringify(documentMetadata),
     "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
