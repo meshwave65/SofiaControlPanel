@@ -165,7 +165,7 @@ export default function SofiaWorkspacePreview() {
           <div className="sp-avatar-stage">
             <div className="sp-orbit orbit-one" /><div className="sp-orbit orbit-two" />
             <div className="sp-avatar-halo" />
-            <img className="sp-avatar-portrait" src={`data:image/jpeg;base64,${sofiaAvatarBase64.trim()}`} alt="Avatar feminino da SOFIA" />
+            <img className="sp-avatar-portrait" src={`data:image/webp;base64,${sofiaAvatarBase64.trim()}`} alt="Avatar feminino da SOFIA" />
             <div className="sp-avatar-scanline" />
             <div className="sp-avatar-caption"><span className="sp-live-dot" /> SOFIA · ONLINE</div>
           </div>
