@@ -68,7 +68,7 @@ export default function SofiaWorkspacePreview() {
     enabled: isAuthenticated,
     refetchInterval: 30000,
   });
-  const artifactsQuery = trpc.tasks.listArtifacts.useQuery(
+  const missionDocumentsQuery = trpc.tasks.documents.list.useQuery(
     { taskId: artifactTaskId ?? 0 },
     { enabled: isAuthenticated && artifactTaskId !== null },
   );
@@ -78,12 +78,6 @@ export default function SofiaWorkspacePreview() {
   const statuses = lookupsQuery.data?.statuses ?? [];
   const priorities = lookupsQuery.data?.priorities ?? [];
   const onlineAgents = agents.filter((agent: any) => isAgentOnline(agent));
-  const busyAgents = agents.filter((agent: any) => {
-    const state = String(agent.status ?? "").toLowerCase();
-    return state === "paused" || state === "offline";
-  });
-  const activeMission = tasks.find((task: any) => statusName(task.statusId, statuses).toUpperCase() === "PROGRESS");
-
   const columns = panels.left && panels.right
     ? "33fr 34fr 33fr"
     : panels.left
@@ -183,9 +177,9 @@ export default function SofiaWorkspacePreview() {
     return agents.filter((agent: any) => !isAgentOnline(agent));
   }, [messages, agents]);
 
-  const currentArtifactMessage = [...messages].reverse().find((message) => message.kind === "documents");
-  const currentArtifactTaskId = currentArtifactMessage?.taskId ?? null;
-  const artifactTask = tasks.find((task: any) => task.id === currentArtifactTaskId);
+  const currentDocumentMessage = [...messages].reverse().find((message) => message.kind === "documents");
+  const currentDocumentTaskId = currentDocumentMessage?.taskId ?? null;
+  const artifactTask = tasks.find((task: any) => task.id === currentDocumentTaskId);
 
   return (
     <main className="sofia-preview" style={{ gridTemplateColumns: columns }}>
