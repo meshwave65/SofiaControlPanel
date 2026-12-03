@@ -16,7 +16,7 @@ type ChatMessage = {
   id: number;
   role: "user" | "sofia";
   text: string;
-  kind?: "missions" | "agents" | "artifacts";
+  kind?: "missions" | "agents" | "documents";
   taskId?: number;
 };
 
@@ -145,7 +145,7 @@ export default function SofiaWorkspacePreview() {
         return;
       }
       setArtifactTaskId(selectedTask.id);
-      addSofiaMessage("Vou consultar os artefatos registrados para a missão #" + selectedTask.id + " — " + selectedTask.title + ".", "artifacts", selectedTask.id);
+      addSofiaMessage("Vou consultar os documentos formais registrados no banco para a missão #" + selectedTask.id + " — " + selectedTask.title + ".", "documents", selectedTask.id);
       return;
     }
 
@@ -168,12 +168,12 @@ export default function SofiaWorkspacePreview() {
       return;
     }
 
-    addSofiaMessage("Nesta primeira etapa já posso consultar missões, inventário de agentes, agentes que não estão online e artefatos de uma missão. Experimente: “Liste as missões” ou “Mostre todos os agentes”.");
+    addSofiaMessage("Nesta primeira etapa já posso consultar missões, inventário de agentes, agentes que não estão online e documentos formais de uma missão. Experimente: “Liste as missões” ou “Mostre todos os agentes”.");
   };
 
   const handleArtifactLookup = (taskId: number) => {
     setArtifactTaskId(taskId);
-    addSofiaMessage("Consultando os artefatos da missão #" + taskId + ".", "artifacts", taskId);
+    addSofiaMessage("Consultando os documentos formais da missão #" + taskId + ".", "documents", taskId);
   };
 
   const visibleAgents = useMemo(() => {
@@ -183,7 +183,7 @@ export default function SofiaWorkspacePreview() {
     return agents.filter((agent: any) => !isAgentOnline(agent));
   }, [messages, agents]);
 
-  const currentArtifactMessage = [...messages].reverse().find((message) => message.kind === "artifacts");
+  const currentArtifactMessage = [...messages].reverse().find((message) => message.kind === "documents");
   const currentArtifactTaskId = currentArtifactMessage?.taskId ?? null;
   const artifactTask = tasks.find((task: any) => task.id === currentArtifactTaskId);
 
@@ -261,7 +261,7 @@ export default function SofiaWorkspacePreview() {
                 <button onClick={() => setDraft("Liste as missões")}> <BookOpen /> Listar missões <span>Consultar missões cadastradas</span></button>
                 <button onClick={() => setDraft("Liste todos os agentes")}> <Activity /> Inventário de agentes <span>Ver todos, inclusive indisponíveis</span></button>
                 <button onClick={() => setDraft("Mostre os agentes indisponíveis")}> <ShieldCheck /> Agentes indisponíveis <span>Consultar status e missão corrente</span></button>
-                <button onClick={() => setDraft("Mostre os artefatos da missão 1")}> <Paperclip /> Artefatos de missão <span>Listar arquivos de uma missão</span></button>
+                <button onClick={() => setDraft("Mostre os documentos da missão 1")}> <Paperclip /> Documentos da missão <span>Consultar documentos registrados no banco</span></button>
               </div>
               {!isAuthenticated && !authLoading && <p className="sp-login-hint"> <Link href="/">Entre no SCP para habilitar as consultas.</Link></p>}
             </div>
@@ -276,7 +276,7 @@ export default function SofiaWorkspacePreview() {
                     <div className="sp-data-table-wrap">
                       {tasks.length === 0 ? <p>Nenhuma missão cadastrada.</p> : (
                         <table className="sp-data-table"><thead><tr><th>Missão</th><th>Status</th><th>Agente</th><th>Prioridade</th><th>Criada em</th></tr></thead>
-                          <tbody>{tasks.map((task: any) => <tr key={task.id}><td><strong>#{task.id} · {task.title}</strong><small>{task.description || "Sem descrição"}</small><button onClick={() => handleArtifactLookup(task.id)}>Ver artefatos</button></td><td>{statusName(task.statusId, statuses)}</td><td>{agents.find((agent: any) => agent.id === task.agentId)?.name || "Não atribuído"}</td><td>{priorityName(task.priorityId, priorities)}</td><td>{formatDate(task.createdAt)}</td></tr>)}</tbody>
+                          <tbody>{tasks.map((task: any) => <tr key={task.id}><td><strong>#{task.id} · {task.title}</strong><small>{task.description || "Sem descrição"}</small><button onClick={() => handleArtifactLookup(task.id)}>Ver documentos</button></td><td>{statusName(task.statusId, statuses)}</td><td>{agents.find((agent: any) => agent.id === task.agentId)?.name || "Não atribuído"}</td><td>{priorityName(task.priorityId, priorities)}</td><td>{formatDate(task.createdAt)}</td></tr>)}</tbody>
                         </table>
                       )}
                     </div>
@@ -294,10 +294,10 @@ export default function SofiaWorkspacePreview() {
                       })}
                     </div>
                   )}
-                  {message.kind === "artifacts" && message.taskId === currentArtifactTaskId && (
+                  {message.kind === "documents" && message.taskId === currentArtifactTaskId && (
                     <div className="sp-artifact-results">
                       <strong>Missão #{artifactTask?.id} · {artifactTask?.title}</strong>
-                      {artifactsQuery.isLoading ? <p>Consultando arquivos...</p> : artifactsQuery.isError ? <p>Não foi possível consultar os artefatos: {artifactsQuery.error.message}</p> : (artifactsQuery.data ?? []).length === 0 ? <p>Nenhum artefato encontrado para esta missão.</p> : (artifactsQuery.data ?? []).map((file: any, index: number) => <div className="sp-artifact-row" key={file.storagePath || file.filename || index}><Paperclip /><div><b>{file.filename}</b><small>{file.contentType} · {file.sizeBytes ? Math.round(file.sizeBytes / 1024) + " KB" : "Tamanho não informado"}</small></div><a href={file.previewUrl} target="_blank" rel="noreferrer">Visualizar</a><a href={file.downloadUrl} target="_blank" rel="noreferrer">Baixar</a></div>)}
+                      {missionDocumentsQuery.isLoading ? <p>Consultando documentos...</p> : missionDocumentsQuery.isError ? <p>Não foi possível consultar os documentos: {missionDocumentsQuery.error.message}</p> : (missionDocumentsQuery.data ?? []).length === 0 ? <p>Nenhum documento formal registrado para esta missão.</p> : (missionDocumentsQuery.data ?? []).map((document: any) => <div className="sp-artifact-row" key={document.id}><BookOpen /><div><b>{document.title}</b><small>{document.typeLabel} · {document.latestVersion ? "v" + document.latestVersion.version + " · " + document.latestVersion.state : "Sem versão"}</small></div><span>{document.latestVersion?.authorType || "—"}</span></div>)}<p className="sp-artifact-note">Arquivos binários de saída serão listados quando a indexação no banco estiver conectada. Esta consulta não varre o Storage.</p>}
                     </div>
                   )}
                 </div>
