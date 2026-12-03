@@ -308,13 +308,18 @@ async function createSystemMission(input: {
   }
 
   let dispatchStatus: "dispatch_pending" | "waiting_for_github_sync" = "waiting_for_github_sync";
-  if (mirror?.status === "synced") {
-    try {
+  try {
+    // The STAGED transition invokes the database's native dispatch trigger.
+    // GitHub is an audit mirror and must not become an execution-authorization gate.
+    const persistedTask = await db.getTaskById(created.id);
+    if (persistedTask?.manusStatus === "dispatch_pending") {
+      dispatchStatus = "dispatch_pending";
+    } else if (mirror?.status === "synced") {
       await db.updateTaskExecution(created.id, { manusStatus: "dispatch_pending" });
       dispatchStatus = "dispatch_pending";
-    } catch (error) {
-      console.error("[Tasks] System mission mirror is synced but dispatch marker could not be updated:", error);
     }
+  } catch (error) {
+    console.error("[Tasks] System mission was created but dispatch state could not be confirmed:", error);
   }
 
   return {
