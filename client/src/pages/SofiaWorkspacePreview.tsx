@@ -294,7 +294,7 @@ export default function SofiaWorkspacePreview() {
                       })}
                     </div>
                   )}
-                  {message.kind === "documents" && message.taskId === currentArtifactTaskId && (
+                  {message.kind === "documents" && message.taskId === currentDocumentTaskId && (
                     <div className="sp-artifact-results">
                       <strong>Missão #{artifactTask?.id} · {artifactTask?.title}</strong>
                       {missionDocumentsQuery.isLoading ? <p>Consultando documentos...</p> : missionDocumentsQuery.isError ? <p>Não foi possível consultar os documentos: {missionDocumentsQuery.error.message}</p> : (missionDocumentsQuery.data ?? []).length === 0 ? <p>Nenhum documento formal registrado para esta missão.</p> : (missionDocumentsQuery.data ?? []).map((document: any) => <div className="sp-artifact-row" key={document.id}><BookOpen /><div><b>{document.title}</b><small>{document.typeLabel} · {document.latestVersion ? "v" + document.latestVersion.version + " · " + document.latestVersion.state : "Sem versão"}</small></div><span>{document.latestVersion?.authorType || "—"}</span></div>)}<p className="sp-artifact-note">Arquivos binários de saída serão listados quando a indexação no banco estiver conectada. Esta consulta não varre o Storage.</p>}
@@ -354,7 +354,7 @@ export default function SofiaWorkspacePreview() {
             <div className="sp-context-card-head"><span>RESUMO DO SISTEMA</span><span className="sp-context-live">AO VIVO</span></div>
             <strong>{agentsQuery.isLoading ? "Carregando agentes..." : onlineAgents.length + " de " + agents.length + " agentes online"}</strong>
             <p>{tasksQuery.isLoading ? "Carregando missões..." : tasks.length + " missões registradas no SCP."}</p>
-            <div className="sp-context-stats"><div><b>{agents.length}</b><span>Agentes</span></div><div><b>{tasks.length}</b><span>Missões</span></div><div><b>{busyAgents.length}</b><span>Não online</span></div></div>
+            <div className="sp-context-stats"><div><b>{agents.length}</b><span>Agentes</span></div><div><b>{tasks.length}</b><span>Missões</span></div><div><b>{agents.length - onlineAgents.length}</b><span>Não online</span></div></div>
           </div>
           <div className="sp-right-footer"><ShieldCheck /><span>Dados consultados no Control Panel</span></div>
         </>}
