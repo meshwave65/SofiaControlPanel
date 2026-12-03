@@ -101,7 +101,7 @@ export default function AuthCallback() {
         expiresAtPresent: Boolean(session.expires_at),
         userIdPresent: Boolean(session.user?.id),
       });
-      window.location.replace("/");
+      window.location.replace("/environment");
     }
 
     completeOAuth().catch(callbackError => {
