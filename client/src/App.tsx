@@ -34,6 +34,7 @@ function Router() {
 
   return (
     <Switch>
+      <Route path={"/newsofia"} component={SofiaWorkspacePreview} />
       <Route path={"/_ui-preview"} component={SofiaWorkspacePreview} />
       <Route path={"/"} component={HomeRoute} />
       <Route path={"/auth/callback"} component={AuthCallback} />
