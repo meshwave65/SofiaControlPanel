@@ -28,6 +28,7 @@ import {
   LogOut,
   MessageSquare,
   PanelLeft,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
@@ -40,6 +41,7 @@ const menuItems = [
   { icon: Users, label: "Agentes", path: "/agents" },
   { icon: ClipboardList, label: "Missões", path: "/tasks" },
   { icon: MessageSquare, label: "Mensagens", path: "/messages" },
+  { icon: Sparkles, label: "Ambiente Gráfico", path: "/newsofia" },
 ];
 
 const SIDEBAR_WIDTH_KEY = "sidebar-width";
@@ -288,7 +290,7 @@ function DashboardLayoutContent({
             className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 px-1 pt-2 backdrop-blur supports-[backdrop-filter]:bg-background/85"
             style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
           >
-            <div className="mx-auto grid max-w-lg grid-cols-4 gap-1">
+            <div className="mx-auto grid max-w-lg grid-cols-5 gap-1">
               {menuItems.map((item) => {
                 const isActive =
                   item.path === "/tasks"
