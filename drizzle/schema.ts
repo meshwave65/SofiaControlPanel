@@ -386,6 +386,89 @@ export const arcEvidence = sofia.table(
 export type ArcEvidence = typeof arcEvidence.$inferSelect;
 export type InsertArcEvidence = typeof arcEvidence.$inferInsert;
 
+export const arcAccessEvents = sofia.table(
+  "arcAccessEvents",
+  {
+    id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+    userId: integer("userId"),
+    agentId: integer("agentId"),
+    taskId: integer("taskId"),
+    assessmentId: integer("assessmentId"),
+    eventType: varchar("eventType", { length: 64 }).notNull(),
+    mode: varchar("mode", { length: 16 }).notNull().default("shadow"),
+    observedAt: timestamp("observedAt").defaultNow().notNull(),
+    details: jsonb("details"),
+  },
+  (table) => ({
+    userIdIdx: index("arcAccessEvents_userId_idx").on(table.userId),
+    agentIdIdx: index("arcAccessEvents_agentId_idx").on(table.agentId),
+    taskIdIdx: index("arcAccessEvents_taskId_idx").on(table.taskId),
+    assessmentIdIdx: index("arcAccessEvents_assessmentId_idx").on(table.assessmentId),
+    observedAtIdx: index("arcAccessEvents_observedAt_idx").on(table.observedAt),
+    userIdFk: foreignKey({ columns: [table.userId], foreignColumns: [users.id] }).onDelete("set null"),
+    agentIdFk: foreignKey({ columns: [table.agentId], foreignColumns: [agents.id] }).onDelete("set null"),
+    taskIdFk: foreignKey({ columns: [table.taskId], foreignColumns: [tasks.id] }).onDelete("set null"),
+    assessmentIdFk: foreignKey({ columns: [table.assessmentId], foreignColumns: [arcAssessments.id] }).onDelete("set null"),
+  }),
+);
+
+export type ArcAccessEvent = typeof arcAccessEvents.$inferSelect;
+export type InsertArcAccessEvent = typeof arcAccessEvents.$inferInsert;
+
+export const arcDeviceProfiles = sofia.table(
+  "arcDeviceProfiles",
+  {
+    id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+    agentId: integer("agentId").notNull().unique(),
+    status: varchar("status", { length: 32 }).notNull(),
+    version: varchar("version", { length: 64 }),
+    connectionStatus: varchar("connectionStatus", { length: 32 }),
+    lastHeartbeat: timestamp("lastHeartbeat"),
+    observedTasks: integer("observedTasks").notNull().default(0),
+    completedTasks: integer("completedTasks").notNull().default(0),
+    firstObservedAt: timestamp("firstObservedAt").defaultNow().notNull(),
+    lastObservedAt: timestamp("lastObservedAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    agentIdIdx: index("arcDeviceProfiles_agentId_idx").on(table.agentId),
+    agentIdFk: foreignKey({ columns: [table.agentId], foreignColumns: [agents.id] }).onDelete("cascade"),
+  }),
+);
+
+export type ArcDeviceProfile = typeof arcDeviceProfiles.$inferSelect;
+export type InsertArcDeviceProfile = typeof arcDeviceProfiles.$inferInsert;
+
+export const arcConfidenceSnapshots = sofia.table(
+  "arcConfidenceSnapshots",
+  {
+    id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+    taskId: integer("taskId").notNull(),
+    agentId: integer("agentId"),
+    assessmentId: integer("assessmentId").notNull(),
+    score: integer("score").notNull(),
+    posterior: numeric("posterior", { precision: 7, scale: 6 }).notNull(),
+    decision: varchar("decision", { length: 16 }).notNull(),
+    mode: varchar("mode", { length: 16 }).notNull().default("shadow"),
+    anomalyCount: integer("anomalyCount").notNull().default(0),
+    signals: jsonb("signals").notNull(),
+    explanation: text("explanation").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    taskIdIdx: index("arcConfidenceSnapshots_taskId_idx").on(table.taskId),
+    agentIdIdx: index("arcConfidenceSnapshots_agentId_idx").on(table.agentId),
+    assessmentIdIdx: index("arcConfidenceSnapshots_assessmentId_idx").on(table.assessmentId),
+    createdAtIdx: index("arcConfidenceSnapshots_createdAt_idx").on(table.createdAt),
+    taskIdFk: foreignKey({ columns: [table.taskId], foreignColumns: [tasks.id] }).onDelete("cascade"),
+    agentIdFk: foreignKey({ columns: [table.agentId], foreignColumns: [agents.id] }).onDelete("set null"),
+    assessmentIdFk: foreignKey({ columns: [table.assessmentId], foreignColumns: [arcAssessments.id] }).onDelete("cascade"),
+  }),
+);
+
+export type ArcConfidenceSnapshot = typeof arcConfidenceSnapshots.$inferSelect;
+export type InsertArcConfidenceSnapshot = typeof arcConfidenceSnapshots.$inferInsert;
+
 // ============================================
 // RELATIONS
 // ============================================
@@ -464,6 +547,23 @@ export const arcEvidenceRelations = relations(arcEvidence, ({ one }) => ({
     fields: [arcEvidence.assessmentId],
     references: [arcAssessments.id],
   }),
+}));
+
+export const arcAccessEventsRelations = relations(arcAccessEvents, ({ one }) => ({
+  user: one(users, { fields: [arcAccessEvents.userId], references: [users.id] }),
+  agent: one(agents, { fields: [arcAccessEvents.agentId], references: [agents.id] }),
+  task: one(tasks, { fields: [arcAccessEvents.taskId], references: [tasks.id] }),
+  assessment: one(arcAssessments, { fields: [arcAccessEvents.assessmentId], references: [arcAssessments.id] }),
+}));
+
+export const arcDeviceProfilesRelations = relations(arcDeviceProfiles, ({ one }) => ({
+  agent: one(agents, { fields: [arcDeviceProfiles.agentId], references: [agents.id] }),
+}));
+
+export const arcConfidenceSnapshotsRelations = relations(arcConfidenceSnapshots, ({ one }) => ({
+  task: one(tasks, { fields: [arcConfidenceSnapshots.taskId], references: [tasks.id] }),
+  agent: one(agents, { fields: [arcConfidenceSnapshots.agentId], references: [agents.id] }),
+  assessment: one(arcAssessments, { fields: [arcConfidenceSnapshots.assessmentId], references: [arcAssessments.id] }),
 }));
 
 export const messageTypesRelations = relations(messageTypes, ({ many }) => ({

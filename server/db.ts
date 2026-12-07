@@ -1,10 +1,11 @@
 import { eq, and, desc, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { InsertUser, InsertAgent, users, agents, tasks, messages, activityLogs, contextReports, taskStatuses, taskPriorities, messageTypes, activityEventTypes, arcPolicies, arcAssessments, arcEvidence } from "../drizzle/schema";
+import { InsertUser, InsertAgent, users, agents, tasks, messages, activityLogs, contextReports, taskStatuses, taskPriorities, messageTypes, activityEventTypes, arcPolicies, arcAssessments, arcEvidence, arcAccessEvents, arcDeviceProfiles, arcConfidenceSnapshots } from "../drizzle/schema";
 import { ENV } from './_core/env';
 import { decryptCredential, encryptCredential } from './credentials';
 import { evaluateArcShadow } from './arcEvaluator';
+import { scoreArcConfidence } from './confidenceScorer';
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _dbPromise: Promise<ReturnType<typeof drizzle> | null> | null = null;
@@ -370,6 +371,7 @@ export async function evaluateTaskInShadow(taskId: number) {
   });
   return createArcAssessment({
     taskId: assessment.taskId,
+    actorUserId: task.createdBy,
     agentId: assessment.agentId,
     policyId: policy.id,
     prior: assessment.prior.toFixed(6),
@@ -552,6 +554,7 @@ type ArcEvidenceInput = {
 
 type ArcAssessmentInput = {
   taskId: number;
+  actorUserId?: number | null;
   agentId?: number | null;
   policyId: number;
   prior: string;
@@ -608,6 +611,71 @@ export async function createArcAssessment(data: ArcAssessmentInput) {
       })));
     }
 
+    const confidence = scoreArcConfidence({
+      posterior: Number(data.posterior),
+      decision: data.decision,
+      mode: data.mode,
+      evidence: data.evidence.map(({ key, value, reliability, likelihoodRatio }) => ({
+        key,
+        value: Number(value),
+        reliability: Number(reliability),
+        likelihoodRatio: Number(likelihoodRatio),
+      })),
+    });
+
+    if (data.agentId !== null && data.agentId !== undefined) {
+      const agentRows = await tx.select().from(agents).where(eq(agents.id, data.agentId)).limit(1);
+      const agent = agentRows[0];
+      if (agent) {
+        const observedTasks = await tx.select({ id: tasks.id, completedAt: tasks.completedAt }).from(tasks).where(eq(tasks.agentId, data.agentId));
+        const completedTasks = observedTasks.filter((item) => item.completedAt !== null).length;
+        await tx.insert(arcDeviceProfiles).values({
+          agentId: agent.id,
+          status: agent.status,
+          version: agent.version,
+          connectionStatus: agent.connectionStatus,
+          lastHeartbeat: agent.lastHeartbeat,
+          observedTasks: observedTasks.length,
+          completedTasks,
+        }).onConflictDoUpdate({
+          target: arcDeviceProfiles.agentId,
+          set: {
+            status: agent.status,
+            version: agent.version,
+            connectionStatus: agent.connectionStatus,
+            lastHeartbeat: agent.lastHeartbeat,
+            observedTasks: observedTasks.length,
+            completedTasks,
+            lastObservedAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+      }
+    }
+
+    await tx.insert(arcAccessEvents).values({
+      userId: data.actorUserId ?? null,
+      agentId: data.agentId ?? null,
+      taskId: data.taskId,
+      assessmentId: assessment.id,
+      eventType: "assessment_created",
+      mode: data.mode,
+      details: { source: "arc.evaluateTask", evidenceCount: data.evidence.length },
+    });
+
+    await tx.insert(arcConfidenceSnapshots).values({
+      taskId: data.taskId,
+      agentId: data.agentId ?? null,
+      assessmentId: assessment.id,
+      score: confidence.score,
+      posterior: data.posterior,
+      decision: data.decision,
+      mode: data.mode,
+      anomalyCount: confidence.anomalyCount,
+      signals: confidence.signals,
+      explanation: confidence.explanation,
+    });
+
     return assessment;
   });
 }
@@ -649,6 +717,31 @@ export async function listArcAssessmentsByTask(taskId: number, ownerId: number, 
     result.push({ ...assessment, evidence });
   }
   return result;
+}
+
+export async function listArcConfidenceSnapshots(taskId: number, ownerId: number, isAdmin: boolean, limit: number) {
+  if (!(await canAccessTask(taskId, ownerId, isAdmin))) return [];
+  const database = await getDb();
+  if (!database) return [];
+  return database
+    .select({
+      id: arcConfidenceSnapshots.id,
+      taskId: arcConfidenceSnapshots.taskId,
+      agentId: arcConfidenceSnapshots.agentId,
+      assessmentId: arcConfidenceSnapshots.assessmentId,
+      score: arcConfidenceSnapshots.score,
+      posterior: arcConfidenceSnapshots.posterior,
+      decision: arcConfidenceSnapshots.decision,
+      mode: arcConfidenceSnapshots.mode,
+      anomalyCount: arcConfidenceSnapshots.anomalyCount,
+      signals: arcConfidenceSnapshots.signals,
+      explanation: arcConfidenceSnapshots.explanation,
+      createdAt: arcConfidenceSnapshots.createdAt,
+    })
+    .from(arcConfidenceSnapshots)
+    .where(eq(arcConfidenceSnapshots.taskId, taskId))
+    .orderBy(desc(arcConfidenceSnapshots.createdAt))
+    .limit(limit);
 }
 
 // ============================================

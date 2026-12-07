@@ -48,11 +48,15 @@ export default function TaskDetail() {
     { taskId },
     { enabled: canLoadTask && Boolean(taskQuery.data), retry: false },
   );
+  const arcConfidenceQuery = trpc.arc.listConfidenceSnapshots.useQuery(
+    { taskId, limit: 30 },
+    { enabled: canLoadTask && Boolean(taskQuery.data), retry: false },
+  );
   const evaluateArcMutation = trpc.arc.evaluateTask.useMutation({
-    onSuccess: () => arcAssessmentQuery.refetch(),
+    onSuccess: () => Promise.all([arcAssessmentQuery.refetch(), arcConfidenceQuery.refetch()]),
   });
   const ensureArcAssessmentMutation = trpc.arc.ensureAssessment.useMutation({
-    onSuccess: () => arcAssessmentQuery.refetch(),
+    onSuccess: () => Promise.all([arcAssessmentQuery.refetch(), arcConfidenceQuery.refetch()]),
     onError: (error) => toast.error(error.message || "Não foi possível gerar o relatório ARC."),
   });
   const autoEnsureArcTaskRef = useRef<number | null>(null);
@@ -397,6 +401,44 @@ export default function TaskDetail() {
                           </p>
                         </div>
                       </div>
+
+                      {arcConfidenceQuery.data && arcConfidenceQuery.data.length > 0 && (
+                        <div className="rounded-lg border border-accent/20 bg-accent/5 p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Confiança operacional</p>
+                              <p className="mt-1 text-2xl font-semibold">{arcConfidenceQuery.data[0].score}/100</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {arcConfidenceQuery.data[0].anomalyCount} sinal(is) desfavorável(is) no snapshot atual.
+                              </p>
+                            </div>
+                            <Badge variant="outline">Informativo · shadow</Badge>
+                          </div>
+                          <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" aria-label={`Confiança ${arcConfidenceQuery.data[0].score} de 100`}>
+                            <div
+                              className="h-full rounded-full bg-accent transition-all"
+                              style={{ width: `${arcConfidenceQuery.data[0].score}%` }}
+                            />
+                          </div>
+                          <p className="mt-3 text-sm text-muted-foreground">{arcConfidenceQuery.data[0].explanation}</p>
+                          {arcConfidenceQuery.data.length > 1 && (
+                            <div className="mt-4 space-y-2">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Histórico recente</p>
+                              {arcConfidenceQuery.data.slice(0, 5).map((snapshot) => (
+                                <div key={snapshot.id} className="flex items-center gap-3 text-xs">
+                                  <span className="w-12 shrink-0 font-medium">{snapshot.score}/100</span>
+                                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                                    <div className="h-full rounded-full bg-accent/70" style={{ width: `${snapshot.score}%` }} />
+                                  </div>
+                                  <span className="w-32 shrink-0 text-right text-muted-foreground">
+                                    {new Date(snapshot.createdAt).toLocaleString()}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">
                         <div className="flex gap-2">
