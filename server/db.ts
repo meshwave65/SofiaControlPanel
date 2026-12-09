@@ -2202,6 +2202,7 @@ export async function registerMissionActionPlanUnits(input: {
       content: missionDocumentVersions.content,
       contentHash: missionDocumentVersions.contentHash,
       sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
+      authorType: missionDocumentVersions.authorType,
       provenance: missionDocumentVersions.provenance,
     }).from(missionDocuments)
       .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
@@ -2230,7 +2231,10 @@ export async function registerMissionActionPlanUnits(input: {
     }
 
     const planProvenance = (plan.provenance ?? {}) as Record<string, unknown>;
-    const autoAuthorized = planProvenance.authorizationMode === "VALIDATED_TR_SCOPE";
+    const hasTRScopeProvenance = planProvenance.authorizationMode === "VALIDATED_TR_SCOPE";
+    const isLegacyHumanApprovedPlan = plan.authorType === "HUMAN"
+      && planProvenance.action === "explicit_human_approval";
+    const autoAuthorized = hasTRScopeProvenance || isLegacyHumanApprovedPlan;
     let currentTRVersionId: number | null = null;
     if (autoAuthorized) {
       const [currentTR] = await tx.select({
@@ -2263,7 +2267,7 @@ export async function registerMissionActionPlanUnits(input: {
         || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
         || currentBlueprint.id !== plan.sourceDocumentVersionId
         || currentBlueprint.sourceDocumentVersionId !== currentTR.id
-        || Number(planProvenance.sourceTRVersionId) !== currentTR.id) {
+        || (hasTRScopeProvenance && Number(planProvenance.sourceTRVersionId) !== currentTR.id)) {
         throw new Error("Autorização automática bloqueada: o ACTION_PLAN não está vinculado ao TR validado e ao Blueprint vigentes.");
       }
     }
@@ -2503,7 +2507,10 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
     }
 
     const planProvenance = (latestPlan.provenance ?? {}) as Record<string, unknown>;
-    if (planProvenance.authorizationMode === "VALIDATED_TR_SCOPE") {
+    const hasTRScopeProvenance = planProvenance.authorizationMode === "VALIDATED_TR_SCOPE";
+    const isLegacyHumanApprovedPlan = planProvenance.action === "explicit_human_approval";
+    let currentTRVersionId: number | null = null;
+    if (hasTRScopeProvenance || isLegacyHumanApprovedPlan) {
       const [currentTR] = await tx.select({
         id: missionDocumentVersions.id,
         state: missionDocumentVersions.state,
@@ -2529,8 +2536,9 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
           eq(missionDocumentTypes.typeKey, "BLUEPRINT"),
         )).orderBy(desc(missionDocumentVersions.version)).limit(1);
 
+      currentTRVersionId = currentTR?.id ?? null;
       if (!currentTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)
-        || Number(planProvenance.sourceTRVersionId) !== currentTR.id
+        || (hasTRScopeProvenance && Number(planProvenance.sourceTRVersionId) !== currentTR.id)
         || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
         || currentBlueprint.id !== latestPlan.sourceDocumentVersionId
         || currentBlueprint.sourceDocumentVersionId !== currentTR.id) {
@@ -2596,7 +2604,7 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
       const authorizedByTR = authorization?.mode === "VALIDATED_TR_SCOPE"
         && authorization.actionPlanVersionId === latestPlan.id
         && authorization.actionPlanContentHash === actualHash
-        && Number(authorization.trDocumentVersionId) === Number(planProvenance?.sourceTRVersionId);
+        && Number(authorization.trDocumentVersionId) === currentTRVersionId;
       const legacyHumanApproval = row.approvalUserId === input.ownerId && row.approvedAt !== null;
       if (!authorizedByTR && !legacyHumanApproval) {
         throw new Error(`Materialização bloqueada: não existe autorização vigente do TR para ${row.unitId}.`);
@@ -2812,7 +2820,9 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
 
   const planProvenance = (latestPlan.provenance ?? {}) as Record<string, unknown>;
   const authorizationMode = planProvenance.authorizationMode;
-  if (authorizationMode === "VALIDATED_TR_SCOPE") {
+  const isLegacyHumanApprovedPlan = planProvenance.action === "explicit_human_approval";
+  let currentTRVersionId: number | null = null;
+  if (authorizationMode === "VALIDATED_TR_SCOPE" || isLegacyHumanApprovedPlan) {
     const [currentTR] = await database.select({
       id: missionDocumentVersions.id,
       state: missionDocumentVersions.state,
@@ -2838,8 +2848,9 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
         eq(missionDocumentTypes.typeKey, "BLUEPRINT"),
       )).orderBy(desc(missionDocumentVersions.version)).limit(1);
 
+    currentTRVersionId = currentTR?.id ?? null;
     if (!currentTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)
-      || Number(planProvenance.sourceTRVersionId) !== currentTR.id
+      || (authorizationMode === "VALIDATED_TR_SCOPE" && Number(planProvenance.sourceTRVersionId) !== currentTR.id)
       || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
       || currentBlueprint.id !== latestPlan.sourceDocumentVersionId
       || currentBlueprint.sourceDocumentVersionId !== currentTR.id) {
@@ -2900,7 +2911,7 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
   const authorizedByTR = authorization?.mode === "VALIDATED_TR_SCOPE"
     && authorization.actionPlanVersionId === latestPlan.versionId
     && authorization.actionPlanContentHash === actualHash
-    && Number(authorization.trDocumentVersionId) === Number(planProvenance.sourceTRVersionId);
+    && Number(authorization.trDocumentVersionId) === currentTRVersionId;
   const legacyHumanApproval = unit?.approvalUserId !== null
     && unit?.approvalUserId !== undefined
     && unit?.approvedAt !== null;
