@@ -74,6 +74,22 @@ describe("deterministic action-unit execution gate", () => {
     expect(result.dispatchPerformed).toBe(false);
   });
 
+  it("keeps only risk and budget blocked when TR authorization and runtime gates are verified", () => {
+    const result = evaluateExecutionGate({
+      ...readyFacts,
+      riskClass: null,
+      maximumAllowedRisk: null,
+      estimatedCredits: null,
+      availableBudgetCredits: null,
+      budgetEstimateVerified: false,
+      permissionGranted: true,
+      agentEligible: true,
+      executionAdapterAvailable: true,
+    });
+    expect(result.decision).toBe("BLOCKED");
+    expect(result.blockers.map((item) => item.code)).toEqual(["RISK_POLICY_UNCONFIGURED", "BUDGET_UNVERIFIED"]);
+    expect(result.dispatchPerformed).toBe(false);
+  });
   it("never dispatches during preflight; the transactional dispatcher must revalidate", () => {
     const result = evaluateExecutionGate(readyFacts);
     expect(result.dispatchPerformed).toBe(false);
