@@ -3,6 +3,7 @@ import * as db from "./db";
 import { buildTaskArtifactStorageReference, uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
 import { mirrorMissionToGitHub, mirrorTaskArtifactToGitHub } from "./githubMissionMirror";
+import { generateAndPersistMissionActionPlan } from "./actionPlanService";
 
 const MANUS_API_BASE = "https://api.manus.ai/v2";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -943,6 +944,15 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
         updatedDocuments += 1;
       }
     }
+  }
+
+  // Continue automatically once the receiving agent has persisted a READY Blueprint linked to the validated TR.
+  const actionPlanResult = await generateAndPersistMissionActionPlan({
+    missionTaskId: missionRootId,
+    ownerId: task.createdBy,
+  });
+  if (actionPlanResult.generated) {
+    console.log(`[Manus] ACTION_PLAN v${actionPlanResult.version} gerado e materializado automaticamente para a missão ${missionRootId}.`);
   }
 
   const mirror = await mirrorMissionToGitHub(task.id);
