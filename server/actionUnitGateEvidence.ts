@@ -87,6 +87,7 @@ export async function refreshActionUnitDependencyEvidence(input: {
     state: missionActionUnits.state,
     approvalUserId: missionActionUnits.approvalUserId,
     approvedAt: missionActionUnits.approvedAt,
+    governanceEvidence: missionActionUnits.governanceEvidence,
     idempotencyKey: missionActionUnits.idempotencyKey,
     unitTitle: missionActionUnits.unitTitle,
   }).from(missionActionUnits).where(and(
@@ -175,9 +176,15 @@ export async function refreshActionUnitDependencyEvidence(input: {
     evidenceId: evidenceRow?.id ?? null,
     decision: derived.decision,
     dependencies: derived.dependencies,
-    unitApproved: ["APPROVED", "READY_FOR_DISPATCH", "DISPATCHED"].includes(unit.state)
-      && unit.approvalUserId === input.ownerId
-      && unit.approvedAt !== null,
+    unitAuthorized: ["APPROVED", "READY_FOR_DISPATCH", "DISPATCHED"].includes(unit.state)
+      && (
+        (unit.approvalUserId === input.ownerId && unit.approvedAt !== null)
+        || (
+          (unit.governanceEvidence as Record<string, any> | null)?.authorization?.mode === "VALIDATED_TR_SCOPE"
+          && (unit.governanceEvidence as Record<string, any>).authorization.actionPlanVersionId === input.actionPlanVersionId
+          && (unit.governanceEvidence as Record<string, any>).authorization.actionPlanContentHash === input.actionPlanContentHash
+        )
+      ),
     idempotencyKey: unit.idempotencyKey,
   };
 }
