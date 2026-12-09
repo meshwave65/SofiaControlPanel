@@ -32,7 +32,8 @@ export async function validateOrRepairActionPlan(
           "Você é um reparador estrito de ACTION_PLAN JSON.",
           "Retorne somente JSON válido, sem Markdown, comentários ou cercas de código.",
           "Preserve o objetivo, as tarefas, os IDs, os títulos, as descrições e as dependências do plano original. Não amplie escopo nem invente recursos.",
-          "Corrija os tipos conforme o contrato: acceptanceCriteria é string não vazia; reversibility é string não vazia; approvalReason é string não vazia; creditEstimateBasis é string não vazia; risks e dependsOn são arrays de strings; proposedAgentId é número inteiro elegível ou null; estimatedCredits é sempre null.",
+          "Corrija os tipos conforme o contrato: acceptanceCriteria é string não vazia; reversibility é string não vazia; agentRationale é string não vazia; approvalReason é string não vazia; creditEstimateBasis é string não vazia; risks e dependsOn são arrays de strings; proposedAgentId é número inteiro elegível ou null; estimatedCredits é sempre null.",
+          "Se agentRationale estiver ausente, explique apenas a regra real de despacho: se proposedAgentId for null, nenhum agente está fixado e o despachante escolherá um elegível; se houver ID, ele é apenas uma sugestão e a elegibilidade será revalidada antes do despacho.",
           "Se acceptanceCriteria veio como booleano ou array, transforme o conteúdo em um critério textual verificável baseado apenas na descrição da tarefa, no TR e no Blueprint.",
           "Se reversibility veio como booleano ou array, transforme o conteúdo em uma explicação textual fiel, sem afirmar reversibilidade que não esteja sustentada.",
           "approvalRequired deve ser false e approvalReason deve declarar que a autorização de escopo foi herdada do TR validado.",
@@ -60,6 +61,28 @@ export async function validateOrRepairActionPlan(
     repaired = JSON.parse(repairedContent);
   } catch {
     throw new Error("A tentativa de reparo do ACTION_PLAN não retornou JSON válido.");
+  }
+
+  if (repaired && typeof repaired === "object" && !Array.isArray(repaired)) {
+    const candidate = repaired as Record<string, any>;
+    candidate.approvalRequired = false;
+    candidate.approvalReason = typeof candidate.approvalReason === "string" && candidate.approvalReason.trim()
+      ? candidate.approvalReason
+      : "A autorização de escopo foi herdada do TR validado; a execução continua condicionada aos gates operacionais.";
+    if (Array.isArray(candidate.tasks)) {
+      for (const task of candidate.tasks) {
+        if (!task || typeof task !== "object") continue;
+        task.estimatedCredits = null;
+        if (typeof task.agentRationale !== "string" || !task.agentRationale.trim()) {
+          task.agentRationale = task.proposedAgentId == null
+            ? "Nenhum agente foi fixado; o despachante selecionará um agente elegível e revalidará sua disponibilidade no momento do despacho."
+            : "Agente sugerido pelo plano; o despachante revalidará elegibilidade e disponibilidade antes de atribuir a execução.";
+        }
+        if (typeof task.creditEstimateBasis !== "string" || !task.creditEstimateBasis.trim()) {
+          task.creditEstimateBasis = "Não há modelo verificado de custo por tarefa; o saldo do agente não representa custo estimado.";
+        }
+      }
+    }
   }
 
   try {
@@ -143,7 +166,8 @@ export async function generateAndPersistMissionActionPlan(input: {
           "Só proponha proposedAgentId dentre os agentes elegíveis fornecidos; se nenhum for adequado, use null e explique em agentRationale.",
           "Não existe neste sistema um modelo de preço/crédito verificado por tarefa: estimatedCredits deve ser null em todas as tarefas e creditEstimateBasis deve declarar essa limitação. Não confunda saldo disponível do agente com custo estimado.",
           "approvalRequired deve ser false, pois o operador já autorizou o escopo ao validar o TR. Não amplie o TR, não invente orçamento e não execute ações fora do escopo validado.",
-          "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility. acceptanceCriteria e reversibility devem ser strings não vazias (nunca booleanos ou arrays); approvalReason e creditEstimateBasis também devem ser strings não vazias; risks e dependsOn são arrays de strings; estimatedCredits é null.",
+          "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility. acceptanceCriteria, reversibility, agentRationale, approvalReason e creditEstimateBasis devem ser strings não vazias; risks e dependsOn são arrays de strings; estimatedCredits é null.",
+          "agentRationale deve explicar a sugestão sem fixar o executor: se proposedAgentId for null, informe que o despachante selecionará um agente elegível; se houver ID, informe que a elegibilidade será revalidada no despacho.",
         ].join("\n"),
       },
       {
