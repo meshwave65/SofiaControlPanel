@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/sofia-cognitive-control-plane
+      - fix/tr-only-autonomous-action-plan-20261209
   pull_request:
     branches:
       - main
@@ -39,7 +40,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0022 and dispatch boundary
+    name: PostgreSQL migrations 0010–0023 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
