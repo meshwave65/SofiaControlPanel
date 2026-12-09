@@ -68,7 +68,7 @@ function mockCreateManusTaskResponse(taskResponse: Record<string, unknown>) {
 
 describe("manusExecutionService — fluxo controlado de execução", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
+    vi.clearAllMocks();
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
     actionPlanServiceMock.generateAndPersistMissionActionPlan.mockResolvedValue({ generated: false, reason: "TR_OR_BLUEPRINT_NOT_READY" });
     dbMock.getAgentById.mockResolvedValue({ id: 26, ownerId: 7360 });
