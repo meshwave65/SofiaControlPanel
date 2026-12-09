@@ -6,6 +6,7 @@ on:
       - main
       - feat/sofia-cognitive-control-plane
       - feat/mvp-autonomous-action-plan-dispatch-20261209
+      - fix/action-plan-llm-schema-repair-20261209
   pull_request:
     branches:
       - main
