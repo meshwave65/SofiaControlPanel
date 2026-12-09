@@ -378,6 +378,7 @@ export async function stopManusTask(task: NonNullable<LocalTask>, allowAlreadySt
   if (!task.agentId || !task.manusTaskId) throw new Error("A tarefa não possui executor e execução Manus atribuídos.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
+  const manusToken = credentials.manusToken;
 
   const before = await getManusTaskDetail(task, manusToken);
   if (before.status === "stopped" && allowAlreadyStopped) {
@@ -414,6 +415,7 @@ export async function sendManusMessage(task: NonNullable<LocalTask>, text: strin
   if (!task.agentId || !task.manusTaskId) throw new Error("A missão não possui execução Manus para retomar.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
+  const manusToken = credentials.manusToken;
   return manusRequest<ManusTaskResponse>(manusToken, "/task.sendMessage", {
     method: "POST",
     body: JSON.stringify({ task_id: task.manusTaskId, message: { content: [{ type: "text", text, visibility: "visible" }] } }),
@@ -428,6 +430,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
   if (!task.agentId || !task.manusTaskId) throw new Error("A tarefa não possui executor e execução Manus atribuídos.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
+  const manusToken = credentials.manusToken;
 
   const before = await getManusTaskDetail(task, manusToken);
   if (before.status === "running") {
@@ -471,6 +474,7 @@ async function listManusMessages(
   if (!task.agentId || !task.manusTaskId) return [];
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) return [];
+  const manusToken = credentials.manusToken;
 
   const limit = Math.min(200, Math.max(1, options.limit ?? 20));
   const messages: ManusMessageEvent[] = [];
@@ -1056,6 +1060,7 @@ export async function syncAgentCredits(agentId: number) {
   if (!credentials?.manusToken) {
     throw new Error("O agente não possui uma API key Manus configurada.");
   }
+  const manusToken = credentials.manusToken;
 
   const response = await manusRequest<ManusTaskResponse & {
     request_id?: string;
@@ -1119,6 +1124,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (!task.agentId || !task.manusTaskId) return null;
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) return null;
+  const manusToken = credentials.manusToken;
 
   const response = await manusRequest<ManusTaskResponse>(
     manusToken,
