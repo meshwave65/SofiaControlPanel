@@ -738,36 +738,6 @@ export const appRouter = router({
             });
           }
         }),
-      approveActionPlanUnit: protectedProcedure
-        .input(z.object({
-          taskId: z.number().int().positive(),
-          unitId: z.string().regex(/^T[0-9]{2}$/),
-          expectedVersion: z.number().int().positive(),
-          expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
-        }))
-        .mutation(async ({ input, ctx }) => {
-          const requestedTask = await db.getTaskById(input.taskId);
-          if (!requestedTask || requestedTask.createdBy !== ctx.user.id) {
-            throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
-          }
-          const missionRootId = await db.getMissionRootTaskId(input.taskId);
-          if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
-          try {
-            return await db.approveMissionActionPlanUnit({
-              missionTaskId: missionRootId,
-              ownerId: ctx.user.id,
-              unitId: input.unitId,
-              expectedVersion: input.expectedVersion,
-              expectedContentHash: input.expectedContentHash,
-            });
-          } catch (error) {
-            throw new TRPCError({
-              code: "PRECONDITION_FAILED",
-              message: error instanceof Error ? error.message : "Não foi possível aprovar esta unidade.",
-              cause: error,
-            });
-          }
-        }),
       materializeApprovedActionPlanUnits: protectedProcedure
         .input(z.object({ taskId: z.number().int().positive() }))
         .mutation(async ({ input, ctx }) => {
@@ -889,7 +859,7 @@ export const appRouter = router({
                 verified: false,
                 reason: "action_unit_not_registered",
               })),
-              unitApproved: false,
+              unitAuthorized: false,
               idempotencyKey: null,
             };
 
@@ -1087,36 +1057,6 @@ export const appRouter = router({
             ownerId: ctx.user.id,
           });
           return { documentId: created.document.id, version: created.version, registeredUnits, materialized };
-        }),
-      approveActionPlan: protectedProcedure
-        .input(z.object({
-          taskId: z.number().int().positive(),
-          documentId: z.number().int().positive(),
-          expectedVersion: z.number().int().positive(),
-          expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
-        }))
-        .mutation(async ({ input, ctx }) => {
-          const task = await db.getTaskById(input.taskId);
-          if (!task || task.createdBy !== ctx.user.id) {
-            throw new TRPCError({ code: "NOT_FOUND", message: "Somente o proprietário da missão pode aprovar o plano." });
-          }
-          const missionRootId = await db.getMissionRootTaskId(input.taskId);
-          if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
-          try {
-            return await db.approveMissionActionPlanVersion({
-              taskId: missionRootId,
-              documentId: input.documentId,
-              ownerId: ctx.user.id,
-              expectedVersion: input.expectedVersion,
-              expectedContentHash: input.expectedContentHash,
-            });
-          } catch (error) {
-            throw new TRPCError({
-              code: "PRECONDITION_FAILED",
-              message: error instanceof Error ? error.message : "Não foi possível aprovar a versão apresentada.",
-              cause: error,
-            });
-          }
         }),
       reviseInitialTR: protectedProcedure.input(z.object({ taskId: z.number().int().positive(), content: z.string().trim().min(1).max(50000) }))
         .mutation(async ({ input, ctx }) => {
