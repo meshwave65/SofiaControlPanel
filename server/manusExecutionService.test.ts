@@ -320,7 +320,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       version: { id: 1603, version: 2, state: "VALIDATED", content: "T".repeat(9213) },
     });
 
-    const prompt = await prepareManusTaskPrompt({
+    const prepared = await prepareManusTaskPayload({
       id: 100,
       title: "Inventário geral de missões e tarefas do SCP",
       description: "A descrição original não deve ser repetida.",
