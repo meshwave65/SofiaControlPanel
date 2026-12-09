@@ -1,5 +1,5 @@
 -- Exercises the ACTION_PLAN dispatch boundary on disposable PostgreSQL only.
--- Requires migrations 0010–0013 and the 0003 dispatch trigger.
+-- Requires migrations 0010–0013, 0016, 0023 and the 0003 dispatch trigger.
 
 CREATE OR REPLACE FUNCTION net.http_post(
   url text,
@@ -23,7 +23,7 @@ DECLARE
   fr_document_id integer;
   blueprint_version_id integer;
   action_plan_version_id integer;
-  action_plan_content text := '{"schemaVersion":1,"objective":"fixture","expectedOutcome":"fixture","tasks":[{"id":"T01","title":"Unidade autorizada"}],"globalRisks":[],"reversibility":"fixture","approvalRequired":true,"approvalReason":"fixture"}';
+  action_plan_content text := '{"schemaVersion":1,"objective":"fixture","expectedOutcome":"fixture","tasks":[{"id":"T01","title":"Unidade autorizada"}],"globalRisks":[],"reversibility":"fixture","approvalRequired":false,"approvalReason":"fixture"}';
   action_plan_hash text := repeat('a', 64);
 BEGIN
   INSERT INTO sofia.users DEFAULT VALUES RETURNING id INTO owner_id;
@@ -74,7 +74,7 @@ BEGIN
     IF SQLERRM LIKE 'TEST FAILURE:%' THEN RAISE; END IF;
   END;
 
-  -- Existing root execution can remain PROGRESS; child units are individually gated.
+  -- Existing root execution can remain PROGRESS; child units use automatic TR authorization and operational gates.
   UPDATE sofia.tasks
      SET "statusId" = (SELECT id FROM sofia."taskStatuses" WHERE name = 'PROGRESS'),
          "manusTaskId" = 'fixture-root-external-id'
