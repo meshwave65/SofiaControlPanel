@@ -130,9 +130,9 @@ BEGIN
        OR NEW."governanceEvidence" #>> '{authorization,mode}' IS DISTINCT FROM 'VALIDATED_TR_SCOPE'
        OR NEW."governanceEvidence" #>> '{authorization,actionPlanVersionId}' IS DISTINCT FROM NEW."actionPlanVersionId"::text
        OR NEW."governanceEvidence" #>> '{authorization,actionPlanContentHash}' IS DISTINCT FROM NEW."actionPlanContentHash"
-       OR NOT (
-         plan_provenance ->> 'authorizationMode' = 'VALIDATED_TR_SCOPE'
-         OR plan_provenance ->> 'action' = 'explicit_human_approval'
+       OR (
+         plan_provenance ->> 'authorizationMode' IS DISTINCT FROM 'VALIDATED_TR_SCOPE'
+         AND plan_provenance ->> 'action' IS DISTINCT FROM 'explicit_human_approval'
        ) THEN
       RAISE EXCEPTION 'Action-plan unit requires either a valid owner approval or an authorization derived from the validated TR';
     END IF;
