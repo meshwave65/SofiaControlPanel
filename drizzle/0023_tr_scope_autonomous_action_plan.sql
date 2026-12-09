@@ -218,6 +218,7 @@ DECLARE
   latest_action_plan_source_tr_id text;
   latest_action_plan_source_blueprint_id integer;
   latest_tr_version_id integer;
+  latest_tr_state text;
   latest_blueprint_version_id integer;
   latest_blueprint_state text;
   latest_blueprint_tr_version_id integer;
@@ -309,15 +310,14 @@ BEGIN
       END IF;
 
       IF latest_action_plan_authorization_mode = 'VALIDATED_TR_SCOPE' THEN
-        SELECT version_row.id
-          INTO latest_tr_version_id
+        SELECT version_row.id, version_row.state
+          INTO latest_tr_version_id, latest_tr_state
           FROM sofia."missionDocuments" document_row
           JOIN sofia."missionDocumentTypes" type_row ON type_row.id = document_row."documentTypeId"
           JOIN sofia."missionDocumentVersions" version_row ON version_row."documentId" = document_row.id
          WHERE document_row."taskId" = mission_id
            AND document_row."documentKey" = 'TR'
            AND type_row."typeKey" = 'TR'
-           AND version_row.state IN ('VALIDATED', 'ACTIVE', 'REORIENTED')
          ORDER BY version_row.version DESC
          LIMIT 1;
 
@@ -333,6 +333,7 @@ BEGIN
          LIMIT 1;
 
         IF latest_tr_version_id IS NULL
+           OR latest_tr_state NOT IN ('VALIDATED', 'ACTIVE', 'REORIENTED')
            OR latest_tr_version_id::text IS DISTINCT FROM latest_action_plan_source_tr_id
            OR latest_blueprint_version_id IS DISTINCT FROM latest_action_plan_source_blueprint_id
            OR latest_blueprint_state NOT IN ('READY', 'ACTIVE')
