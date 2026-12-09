@@ -2820,7 +2820,6 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
 
   const planProvenance = (latestPlan.provenance ?? {}) as Record<string, unknown>;
   const authorizationMode = planProvenance.authorizationMode;
-  const isLegacyHumanApprovedPlan = planProvenance.action === "explicit_human_approval";
   let currentTRVersionId: number | null = null;
   {
     const [currentTR] = await database.select({
