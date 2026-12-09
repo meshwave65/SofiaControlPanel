@@ -863,6 +863,14 @@ export const appRouter = router({
               idempotencyKey: null,
             };
 
+          let eligibleAgentIds: number[] = [];
+          try {
+            eligibleAgentIds = await SofiaOrchestrator.getEligibleAgentIds(ctx.user.id, missionRootId);
+          } catch (error) {
+            console.warn("[ACTION_PLAN] Inventário de agentes indisponível durante a pré-avaliação:", error);
+          }
+          const permissionGranted = dependencyEvidence.unitAuthorized && sourceVersionsCurrent;
+          const agentEligible = eligibleAgentIds.length > 0;
           const gate = evaluateExecutionGate({
             planApproved: actionPlanDocument.latestVersion.state === "APPROVED",
             sourceVersionsCurrent,
@@ -872,10 +880,10 @@ export const appRouter = router({
             estimatedCredits: unit.estimatedCredits,
             availableBudgetCredits: null,
             budgetEstimateVerified: false,
-            permissionGranted: false,
-            agentEligible: false,
+            permissionGranted,
+            agentEligible,
             idempotencyKey: dependencyEvidence.idempotencyKey,
-            executionAdapterAvailable: false,
+            executionAdapterAvailable: true,
           });
 
           return {
@@ -894,9 +902,10 @@ export const appRouter = router({
             dependencyEvidence,
             limitations: [
               "A avaliação é somente leitura e não cria autorização nem execução.",
-              "Dependências do plano ainda não possuem vínculo persistido com tarefas operacionais; dependências não vazias permanecem bloqueadas.",
-              "Classificação/limite de risco, orçamento autorizado, permissão por unidade, elegibilidade do executor-filho, idempotência persistida e adaptador de execução por unidade ainda não estão implementados.",
-              "O snapshot de elegibilidade da missão-pai não é reutilizado como prova de elegibilidade de uma futura tarefa-filha.",
+              "Permissão é derivada da autorização da unidade pela versão vigente do TR e do Blueprint.",
+              "Elegibilidade é verificada no inventário operacional atual; o despachante ainda revalida atomicamente a disponibilidade no momento da execução.",
+              "A chave de idempotência é persistida por unidade e a integração Manus é o adaptador de execução disponível.",
+              "Classificação/limite de risco, estimativa verificável de créditos por unidade e teto de orçamento autorizado continuam sem fonte de dados/política; por isso permanecem bloqueados.",
               "A autorização de decomposição decorre do TR validado; execução externa continua condicionada aos gates operacionais verificáveis.",
             ],
           };
