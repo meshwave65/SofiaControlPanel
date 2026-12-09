@@ -269,7 +269,13 @@ export default function TaskDetail() {
       setSelectedVersionNumber(null);
       await Promise.all([documentsQuery.refetch(), subtasksQuery.refetch()]);
       await actionPlanUnitRecordsQuery.refetch();
-      toast.success("ACTION_PLAN autorizado pelo TR, unidades registradas e tarefas materializadas em PAUSED. Os gates operacionais seguem automáticos; nenhum dispatch foi iniciado.");
+      if (result.generated) {
+        toast.success("ACTION_PLAN autorizado pelo TR, unidades registradas e tarefas materializadas. O despacho depende dos gates operacionais.");
+      } else if (result.reused) {
+        toast.success("ACTION_PLAN vigente reconciliado; unidades e tarefas foram verificadas.");
+      } else {
+        toast.error("TR ou Blueprint ainda não estão prontos para gerar o ACTION_PLAN.");
+      }
     },
     onError: (error) => toast.error(error.message),
   });
