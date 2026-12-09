@@ -24,7 +24,7 @@ const dbMock = vi.hoisted(() => ({
 
 const manusMock = vi.hoisted(() => ({
   createManusTask: vi.fn(),
-  prepareManusTaskPrompt: vi.fn(),
+  prepareManusTaskPayload: vi.fn(),
   sendManusMessage: vi.fn(),
   syncAgentCredits: vi.fn(),
 }));
@@ -39,7 +39,7 @@ import { SofiaOrchestrator } from "./sofiaOrchestrator";
 
 describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     dbMock.getAllTasksGlobal.mockResolvedValue([
       { id: 42, manusStatus: "waiting_credit", agentId: 7, createdBy: 5 },
     ]);
@@ -68,7 +68,7 @@ describe("SofiaOrchestrator.processTask", () => {
     vi.clearAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
-    manusMock.prepareManusTaskPrompt.mockResolvedValue("prompt dentro do orçamento");
+    manusMock.prepareManusTaskPayload.mockResolvedValue({ text: "prompt dentro do orçamento", attachments: [] });
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
     dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
@@ -238,11 +238,11 @@ describe("SofiaOrchestrator.startTask", () => {
 
   it("pre-validates the prompt before reserving an agent", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
-    manusMock.prepareManusTaskPrompt.mockRejectedValueOnce(new Error("prompt exceeds safe budget"));
+    manusMock.prepareManusTaskPayload.mockRejectedValueOnce(new Error("prompt exceeds safe budget"));
 
     await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("prompt exceeds safe budget");
 
-    expect(manusMock.prepareManusTaskPrompt).toHaveBeenCalledWith(stagedTask);
+    expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(stagedTask);
     expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
