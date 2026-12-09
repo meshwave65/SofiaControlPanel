@@ -1,6 +1,6 @@
 # TR — MISSION_0022
-**Versão:** 0.1.0-DRAFT  
-**Estado:** Aguardando validação expressa do responsável  
+**Versão:** 0.1.0
+**Estado:** VALIDATED — aprovado expressamente pelo responsável em 2026-12-09
 **Data:** 2026-12-09  
 **Título proposto:** Operação comercial e tecnológica ROB / Genesis
 
