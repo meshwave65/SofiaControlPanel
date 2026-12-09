@@ -162,7 +162,10 @@ BEGIN
     IF current_tr_version_id IS NULL
        OR current_tr_state NOT IN ('VALIDATED', 'ACTIVE', 'REORIENTED')
        OR current_tr_version_id::text IS DISTINCT FROM NEW."governanceEvidence" #>> '{authorization,trDocumentVersionId}'
-       OR plan_provenance ->> 'sourceTRVersionId' IS DISTINCT FROM current_tr_version_id::text
+       OR (
+         plan_provenance ->> 'authorizationMode' = 'VALIDATED_TR_SCOPE'
+         AND plan_provenance ->> 'sourceTRVersionId' IS DISTINCT FROM current_tr_version_id::text
+       )
        OR current_blueprint_version_id IS DISTINCT FROM plan_source_version_id
        OR current_blueprint_state NOT IN ('READY', 'ACTIVE')
        OR current_blueprint_tr_version_id IS DISTINCT FROM current_tr_version_id THEN
