@@ -27,3 +27,10 @@
 - Não publicar, fazer deploy, enviar a investidores ou realizar outreach sem autorização específica.
 - Não alterar tokenomics, valuation, instrumento, direitos ou condições de participação.
 - Mudanças no site devem ficar isoladas à área Investimento e componentes estritamente necessários.
+
+
+---
+
+## Aviso de validade — revisão de escopo 2026-12-09
+
+O quadro acima pertence ao escopo original da missão e fica preservado como histórico. **Não despachar nem executar suas tarefas 22.1–22.6** até a aprovação do `TR-v0.1.0-DRAFT.md` e a publicação de um novo BP pelo agente atribuído. A decomposição executável revisada está no TR em estado DRAFT e ainda não é autorização de execução.

@@ -50,7 +50,7 @@ A numeração `MISSION_0001`–`MISSION_0033` é uma série documental distinta 
 | 0019 | PROGRESS | `governance/missions/0019/BLUEPRINT.md` + artefatos |
 | 0020 | PROGRESS | `governance/missions/0020/BLUEPRINT.md` + snapshot legado |
 | 0021 | PROGRESS | `governance/missions/0021/BLUEPRINT.md` + artefatos |
-| 0022 | STAGED | `governance/missions/0022/README.md`, `BLUEPRINT.md`, `TASKS.md` |
+| 0022 | STAGED — TR v0.1.0-DRAFT aguardando validação; escopo ROB/Genesis em reconciliação | `governance/missions/0022/README.md`, `ORIGINAL_REQUEST.md`, `TR-v0.1.0-DRAFT.md`; Blueprint/TASKS anteriores preservados como histórico |
 | 0023 | PROGRESS | `governance/missions/0023/README.md`, `BLUEPRINT.md`, `TASKS.md` |
 | 0024 | DONE — publicada em produção | `governance/missions/0024/README.md`, `BLUEPRINT.md`, `TASKS.md`, `PROGRESS.md` |
 | 0025 | STAGED — aguardando aprovação humana do TR | `governance/missions/0025/README.md`, `TR-v0.1.0-DRAFT.md`, `TASKS.md`, `PROGRESS.md` |

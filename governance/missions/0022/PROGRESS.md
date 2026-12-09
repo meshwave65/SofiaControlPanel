@@ -27,3 +27,14 @@
 ## Próximo passo
 
 Iniciar 22.1: reconciliar a versão aprovada do master e derivados, registrar mapa editorial e inventário dos ativos visuais existentes. Em seguida, identificar o repositório atual do website para preparar a tarefa 22.4 sem alterar outras áreas.
+
+
+## Reconciliação e auditoria de continuidade — 2026-12-09
+
+- A leitura do SCP e do repositório confirmou que a MISSION_0022 ainda estava documentada com o escopo de criação (pacote visual ROB, página Investimento e vídeos), em estado STAGED.
+- O responsável redefiniu o escopo vigente para a operação comercial/tecnológica ROB/Genesis. A solicitação consolidada está em `ORIGINAL_REQUEST.md`; o termo proposto está em `TR-v0.1.0-DRAFT.md`.
+- Registro operacional relacionado: `sofia.tasks.id=87` / `SCP-TASK-000087`, STAGED, `legacy_import`, sem agente, sem `manusTaskId`, sem `githubPath`/`githubSha`. Não foram encontrados documentos associados em `sofia.missionDocuments`.
+- O índice de relatórios contém `OR-20261111-0053` como registro de setup, mas o arquivo correspondente não foi localizado no caminho canônico; não foi reconstruído nem declarado existente.
+- A página Genesis Live existe em branch de prévia do repositório `meshwave65/newsite`, rota `/investidores/live`, deployment Vercel READY e função Supabase v3. A publicação oficial e o teste completo de inscrição/e-mail/redefinição ainda não foram comprovados. Esta implementação é trabalho parcial relacionado à jornada Live, não conclusão da missão.
+- **Gate atual:** TR v0.1.0 DRAFT aguardando aprovação expressa. Não houve despacho, atribuição, execução de WP, OR de execução ou alteração de estado operacional.
+- Após aprovação, o agente atribuído deverá criar CHECKPOINT, HANDOFF, BP, FR e FOR iniciais, conforme protocolo SCP, antes de executar a primeira unidade.

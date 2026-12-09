@@ -38,3 +38,12 @@ A aprovação textual já registrada na MISSION_0018 permite finalizar a camada 
 6. Manter o chat como checkpoint; a fonte de continuidade é o SCP.
 
 **Estado inicial:** STAGED. Nenhuma alteração no website, publicação, deploy, envio ou outreach foi executada pela criação desta missão.
+
+
+## Reconciliação de escopo — 2026-12-09
+
+O responsável redefiniu a prioridade da missão para a **operação comercial e tecnológica ROB/Genesis**: comercialização de quotas Genesis, jornada de aquisição e gestão dos direitos contratuais, páginas, formulários, Lives, acesso e acompanhamento. Os limites e condições constam em `ORIGINAL_REQUEST.md` e no `TR-v0.1.0-DRAFT.md`.
+
+O escopo antigo deste README e o `BLUEPRINT.md`/ `TASKS.md` originais permanecem preservados como histórico de criação, mas **não devem ser usados para despachar ou executar trabalho** até que o novo TR seja validado e um BP novo seja produzido pelo agente atribuído. A aprovação textual ROB da MISSION_0018 não substitui a aprovação do TR desta missão.
+
+**Estado atual:** STAGED — TR v0.1.0 DRAFT aguardando validação expressa do responsável. Não houve despacho pelo SCP nesta reconciliação.
