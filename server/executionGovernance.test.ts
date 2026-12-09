@@ -14,7 +14,6 @@ const readyFacts: ExecutionGateFacts = {
   agentEligible: true,
   idempotencyKey: "mission-44:T01:approved-plan-v3",
   executionAdapterAvailable: true,
-  explicitUnitApproval: false,
 };
 
 describe("deterministic action-unit execution gate", () => {
@@ -68,16 +67,15 @@ describe("deterministic action-unit execution gate", () => {
     expect(result.blockers.map((item) => item.code)).toContain("BUDGET_EXCEEDED");
   });
 
-  it("requires a separate explicit approval for each unit after all other gates pass", () => {
+  it("authorizes the unit automatically when every deterministic gate is verified", () => {
     const result = evaluateExecutionGate(readyFacts);
-    expect(result.decision).toBe("AWAITING_UNIT_APPROVAL");
-    expect(result.blockers[0]?.code).toBe("UNIT_APPROVAL_REQUIRED");
+    expect(result.decision).toBe("READY_FOR_SEPARATE_DISPATCH_GATE");
+    expect(result.blockers).toEqual([]);
     expect(result.dispatchPerformed).toBe(false);
   });
 
-  it("never dispatches even when every preflight fact and unit approval is present", () => {
-    const result = evaluateExecutionGate({ ...readyFacts, explicitUnitApproval: true });
-    expect(result.decision).toBe("READY_FOR_SEPARATE_DISPATCH_GATE");
+  it("never dispatches during preflight; the transactional dispatcher must revalidate", () => {
+    const result = evaluateExecutionGate(readyFacts);
     expect(result.dispatchPerformed).toBe(false);
   });
 });
