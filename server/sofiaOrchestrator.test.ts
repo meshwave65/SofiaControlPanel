@@ -65,7 +65,7 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
 
 describe("SofiaOrchestrator.processTask", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     manusMock.prepareManusTaskPayload.mockResolvedValue({ text: "prompt dentro do orçamento", attachments: [] });
@@ -148,8 +148,8 @@ describe("SofiaOrchestrator.startTask", () => {
   const claimedTask = { ...stagedTask, statusId: 2 };
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-    manusMock.prepareManusTaskPrompt.mockResolvedValue("prompt dentro do orçamento");
+    vi.resetAllMocks();
+    manusMock.prepareManusTaskPayload.mockResolvedValue({ text: "prompt dentro do orçamento", attachments: [] });
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
@@ -346,7 +346,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
 describe("SofiaOrchestrator.factorizeTask", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
     dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
@@ -427,7 +427,7 @@ describe("SofiaOrchestrator.factorizeTask", () => {
 
 describe("SofiaOrchestrator factorization depth", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
     dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
