@@ -2458,6 +2458,10 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
       title: tasks.title,
       priorityId: tasks.priorityId,
       creatorType: tasks.creatorType,
+      statusId: tasks.statusId,
+      agentId: tasks.agentId,
+      manusTaskId: tasks.manusTaskId,
+      manusStatus: tasks.manusStatus,
     }).from(tasks)
       .where(eq(tasks.id, input.missionTaskId))
       .for("update")
@@ -2551,6 +2555,9 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
     const [pausedStatus] = await tx.select({ id: taskStatuses.id })
       .from(taskStatuses).where(eq(taskStatuses.name, "PAUSED")).limit(1);
     if (!pausedStatus) throw new Error("Materialização bloqueada: status PAUSED não está configurado.");
+    const [progressStatus] = await tx.select({ id: taskStatuses.id })
+      .from(taskStatuses).where(eq(taskStatuses.name, "PROGRESS")).limit(1);
+    if (!progressStatus) throw new Error("Materialização bloqueada: status PROGRESS não está configurado.");
 
     const unitRows = await tx.select().from(missionActionUnits)
       .where(and(
@@ -2679,6 +2686,28 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
 
     if (results.length === 0) {
       throw new Error("Nenhuma unidade aprovada e ainda não materializada está disponível.");
+    }
+
+    // A root mission that was paused before assigning an executor becomes the
+    // orchestration parent once all approved units have been materialized.
+    // A previously running/paused Manus execution is never resumed here.
+    const allUnitsMaterialized = results.length === unitRows.length;
+    const canEnterChildOrchestration = mission.statusId === pausedStatus.id
+      && mission.agentId === null
+      && mission.manusTaskId === null
+      && (mission.manusStatus === null || mission.manusStatus === "awaiting_execution_governance");
+    if (allUnitsMaterialized && canEnterChildOrchestration) {
+      await tx.update(tasks).set({
+        statusId: progressStatus.id,
+        manusStatus: "awaiting_child_tasks",
+        completedAt: null,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(tasks.id, mission.id),
+        eq(tasks.statusId, pausedStatus.id),
+        isNull(tasks.agentId),
+        isNull(tasks.manusTaskId),
+      ));
     }
 
     return {
