@@ -20,13 +20,17 @@ const basePlan = {
   }],
   globalRisks: ["Dependência de ambiente externo."],
   reversibility: "Plano pode ser substituído por nova versão.",
-  approvalRequired: true as const,
-  approvalReason: "Aprovação explícita do proprietário antes de qualquer execução.",
+  approvalRequired: false,
+  approvalReason: "A execução permanece limitada ao TR validado e aos gates operacionais automáticos.",
 };
 
 describe("structured action plan validation", () => {
   it("accepts a plan with eligible proposed agents and explicit unknown cost", () => {
     expect(validateActionPlan(basePlan, [7]).tasks[0].proposedAgentId).toBe(7);
+  });
+
+  it("rejects a plan that asks for a second human approval after the TR", () => {
+    expect(() => validateActionPlan({ ...basePlan, approvalRequired: true }, [7])).toThrow("aprovação humana já foi concedida no TR");
   });
 
   it("rejects an agent outside the eligibility snapshot", () => {
