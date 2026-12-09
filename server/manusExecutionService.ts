@@ -337,7 +337,7 @@ export async function createManusTask(
       mime_type: prepared.attachments[index].contentType.split(";")[0],
     })),
   ];
-  const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
+  const response = await manusRequest<ManusTaskResponse>(manusToken, "/task.create", {
     method: "POST",
     body: JSON.stringify({
       title: task.title,
@@ -379,7 +379,7 @@ export async function stopManusTask(task: NonNullable<LocalTask>, allowAlreadySt
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
 
-  const before = await getManusTaskDetail(task, credentials.manusToken);
+  const before = await getManusTaskDetail(task, manusToken);
   if (before.status === "stopped" && allowAlreadyStopped) {
     return {
       status: "stopped" as const,
@@ -392,12 +392,12 @@ export async function stopManusTask(task: NonNullable<LocalTask>, allowAlreadySt
     throw new Error(`A execução Manus não está em estado running (estado atual: ${before.status}). Atualize a missão antes de tentar pausar.`);
   }
 
-  await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.stop", {
+  await manusRequest<ManusTaskResponse>(manusToken, "/task.stop", {
     method: "POST",
     body: JSON.stringify({ task_id: task.manusTaskId }),
   });
 
-  const after = await getManusTaskDetail(task, credentials.manusToken);
+  const after = await getManusTaskDetail(task, manusToken);
   if (after.status !== "stopped") {
     throw new Error(`A Manus aceitou a solicitação, mas o estado confirmado ainda é ${after.status}. A missão local não foi marcada como pausada.`);
   }
@@ -414,7 +414,7 @@ export async function sendManusMessage(task: NonNullable<LocalTask>, text: strin
   if (!task.agentId || !task.manusTaskId) throw new Error("A missão não possui execução Manus para retomar.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
-  return manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.sendMessage", {
+  return manusRequest<ManusTaskResponse>(manusToken, "/task.sendMessage", {
     method: "POST",
     body: JSON.stringify({ task_id: task.manusTaskId, message: { content: [{ type: "text", text, visibility: "visible" }] } }),
   });
@@ -429,7 +429,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
 
-  const before = await getManusTaskDetail(task, credentials.manusToken);
+  const before = await getManusTaskDetail(task, manusToken);
   if (before.status === "running") {
     return { resumed: true, status: "running" as const };
   }
@@ -440,7 +440,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
     throw new Error("A Manus não confirmou que os processos em segundo plano terminaram. A retomada foi bloqueada.");
   }
 
-  await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.sendMessage", {
+  await manusRequest<ManusTaskResponse>(manusToken, "/task.sendMessage", {
     method: "POST",
     body: JSON.stringify({
       task_id: task.manusTaskId,
@@ -454,7 +454,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
     }),
   });
 
-  const after = await getManusTaskDetail(task, credentials.manusToken);
+  const after = await getManusTaskDetail(task, manusToken);
   if (after.status === "error") {
     throw new Error("A Manus retornou erro ao retomar a execução.");
   }
@@ -481,7 +481,7 @@ async function listManusMessages(
     const params = new URLSearchParams({ task_id: task.manusTaskId, order: "desc", limit: String(limit) });
     if (cursor) params.set("cursor", cursor);
     const response = await manusRequest<ManusMessagesResponse>(
-      credentials.manusToken,
+      manusToken,
       `/task.listMessages?${params.toString()}`,
       { method: "GET" },
     );
@@ -1062,7 +1062,7 @@ export async function syncAgentCredits(agentId: number) {
     total_credits?: unknown;
     data?: unknown;
   }>(
-    credentials.manusToken,
+    manusToken,
     "/usage.availableCredits",
     { method: "GET" },
   );
@@ -1121,7 +1121,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (!credentials?.manusToken) return null;
 
   const response = await manusRequest<ManusTaskResponse>(
-    credentials.manusToken,
+    manusToken,
     `/task.detail?task_id=${encodeURIComponent(task.manusTaskId)}`,
     { method: "GET" },
   );
