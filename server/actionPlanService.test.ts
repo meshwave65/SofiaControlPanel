@@ -68,6 +68,18 @@ describe("validateOrRepairActionPlan", () => {
       .toContain("Erros de validação da resposta anterior");
   });
 
+  it("fills only the dispatcher rationale when the repair still omits it", async () => {
+    const incomplete = validPlan() as any;
+    delete incomplete.tasks[0].agentRationale;
+    llmMock.invokeLLM.mockResolvedValue({
+      choices: [{ message: { content: JSON.stringify(incomplete) } }],
+    });
+
+    const repaired = await validateOrRepairActionPlan(JSON.stringify(incomplete), []);
+    expect(repaired.tasks[0].agentRationale).toContain("despachante");
+    expect(repaired.tasks[0].proposedAgentId).toBeNull();
+  });
+
   it("rejects the plan if the repaired response still violates the contract", async () => {
     const invalid = validPlan() as any;
     invalid.tasks[0].acceptanceCriteria = false;
