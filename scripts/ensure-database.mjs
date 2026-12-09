@@ -76,6 +76,14 @@ try {
     sql.unsafe(missionDispatchGateMigration),
   );
 
+  const rootMissionOrchestrationMigration = await readFile(
+    new URL("../drizzle/0025_root_mission_child_orchestration.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Allow non-executing root mission child orchestration", () =>
+    sql.unsafe(rootMissionOrchestrationMigration),
+  );
+
   const missionAgentProtocolMigration = await readFile(
     new URL("../drizzle/0018_agent_owned_mission_protocol.sql", import.meta.url),
     "utf8",

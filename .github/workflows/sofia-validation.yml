@@ -38,6 +38,8 @@ jobs:
         run: pnpm check
       - name: Unit tests
         run: pnpm test
+      - name: Verify startup gate migration order
+        run: node scripts/ci/ensure-database-migration-order-test.mjs
       - name: Production build
         run: pnpm build
 
