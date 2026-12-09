@@ -860,10 +860,18 @@ export const appRouter = router({
                 verified: false,
                 reason: "action_unit_not_registered",
               })),
-              unitApproved: false,
+              unitAuthorized: false,
               idempotencyKey: null,
             };
 
+          let eligibleAgentIds: number[] = [];
+          try {
+            eligibleAgentIds = await SofiaOrchestrator.getEligibleAgentIds(ctx.user.id, missionRootId);
+          } catch (error) {
+            console.warn("[ACTION_PLAN] Inventário de agentes indisponível durante a pré-avaliação:", error);
+          }
+          const permissionGranted = dependencyEvidence.unitAuthorized && sourceVersionsCurrent;
+          const agentEligible = eligibleAgentIds.length > 0;
           const gate = evaluateExecutionGate({
             planApproved: actionPlanDocument.latestVersion.state === "APPROVED",
             sourceVersionsCurrent,
@@ -873,11 +881,10 @@ export const appRouter = router({
             estimatedCredits: unit.estimatedCredits,
             availableBudgetCredits: null,
             budgetEstimateVerified: false,
-            permissionGranted: false,
-            agentEligible: false,
+            permissionGranted,
+            agentEligible,
             idempotencyKey: dependencyEvidence.idempotencyKey,
-            executionAdapterAvailable: false,
-            explicitUnitApproval: dependencyEvidence.unitApproved,
+            executionAdapterAvailable: true,
           });
 
           return {
@@ -896,10 +903,11 @@ export const appRouter = router({
             dependencyEvidence,
             limitations: [
               "A avaliação é somente leitura e não cria autorização nem execução.",
-              "Dependências do plano ainda não possuem vínculo persistido com tarefas operacionais; dependências não vazias permanecem bloqueadas.",
-              "Classificação/limite de risco, orçamento autorizado, permissão por unidade, elegibilidade do executor-filho, idempotência persistida e adaptador de execução por unidade ainda não estão implementados.",
-              "O snapshot de elegibilidade da missão-pai não é reutilizado como prova de elegibilidade de uma futura tarefa-filha.",
-              "A aprovação do plano inteiro não equivale à aprovação individual desta unidade.",
+              "A autorização da unidade é herdada do TR validado e do Blueprint vigente.",
+              "As dependências são verificadas por vínculos Txx persistidos com tarefas-filhas diretas em DONE.",
+              "A elegibilidade consultada é apenas um snapshot; o despachante revalida a disponibilidade no momento da execução.",
+              "A chave de idempotência é persistida por unidade e o adaptador Manus está disponível.",
+              "A classificação de risco e o orçamento verificável por unidade permanecem adiados; por isso o preflight não libera dispatch.",
             ],
           };
         }),
