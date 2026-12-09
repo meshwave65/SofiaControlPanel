@@ -2382,6 +2382,7 @@ export async function approveMissionActionPlanUnit(input: {
       content: missionDocumentVersions.content,
       contentHash: missionDocumentVersions.contentHash,
       provenance: missionDocumentVersions.provenance,
+      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
     }).from(missionDocumentVersions)
       .where(eq(missionDocumentVersions.documentId, planDocument.id))
       .orderBy(desc(missionDocumentVersions.version)).limit(1);
