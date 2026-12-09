@@ -37,6 +37,7 @@ const storageMock = vi.hoisted(() => ({
   })),
 }));
 vi.mock("./controlPanelStorage", () => storageMock);
+
 const actionPlanServiceMock = vi.hoisted(() => ({
   generateAndPersistMissionActionPlan: vi.fn(),
 }));
@@ -44,7 +45,7 @@ vi.mock("./actionPlanService", () => actionPlanServiceMock);
 
 import {
   createManusTask,
-  prepareManusTaskPrompt,
+  prepareManusTaskPayload,
   estimateManusPromptTokens,
   findNewAssistantReply,
   persistManusConversationMessages,
@@ -55,6 +56,18 @@ import {
   syncRunningManusTasks,
   syncAwaitingChildTaskMissions,
 } from "./manusExecutionService";
+
+function mockCreateManusTaskResponse(taskResponse: Record<string, unknown>) {
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true, file: { id: "fixture-tr-file" }, upload_url: "https://upload.manus.test/fixture-tr",
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true, file: { id: "fixture-tr-file", status: "uploaded" },
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify(taskResponse), { status: 200 }));
+}
 
 describe("reconciliação da conclusão da missão raiz", () => {
   beforeEach(() => {
@@ -91,10 +104,8 @@ describe("reconciliação da conclusão da missão raiz", () => {
 describe("manusExecutionService — fluxo controlado de execução", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    actionPlanServiceMock.generateAndPersistMissionActionPlan.mockResolvedValue({ generated: false, reason: "TR_OR_BLUEPRINT_NOT_READY" });
-    dbMock.getTasksByParentId.mockResolvedValue([]);
-    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 2 ? "PROGRESS" : id === 3 ? "DONE" : "PAUSED");
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
+    actionPlanServiceMock.generateAndPersistMissionActionPlan.mockResolvedValue({ generated: false, reason: "TR_OR_BLUEPRINT_NOT_READY" });
     dbMock.getAgentById.mockResolvedValue({ id: 26, ownerId: 7360 });
     storageMock.uploadTaskArtifact.mockResolvedValue({
       path: "users/7360/tasks/63/artifacts/fixture__infografico.png",
@@ -118,6 +129,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getMissionRootTaskId.mockResolvedValue(101);
+    dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getMissionDocumentsForTask.mockResolvedValue([{
       id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
       latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null },
@@ -265,7 +277,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   });
 
   it("cria execução Manus mockada e persiste o ID/status local", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task_id: "fixture-manus-1" }), { status: 200 }));
+    mockCreateManusTaskResponse({ ok: true, task_id: "fixture-manus-1" });
 
     const result = await createManusTask({
       id: 101,
@@ -276,7 +288,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     } as any);
 
     expect(result).toEqual({ manusTaskId: "fixture-manus-1", status: "running" });
-    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
     expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR"]');
@@ -314,15 +326,16 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   });
 
   it("mantém o prompt abaixo do orçamento seguro e não duplica a solicitação original", async () => {
-    const prompt = await prepareManusTaskPrompt({
+    const prepared = await prepareManusTaskPayload({
       id: 101,
       title: "Missão fixture",
       description: "DESCRIÇÃO DUPLICADA QUE NÃO DEVE SER ENVIADA",
       createdBy: 5,
     } as any);
 
+    const prompt = prepared.text;
     expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
-    expect(prompt).toContain("TR (preservar integralmente)");
+    expect(prompt).toContain("TR validado e integral da missão principal está anexado");
     expect(prompt).not.toContain("DESCRIÇÃO DUPLICADA");
     expect(prompt).toContain("CHECKLIST:");
   });
@@ -343,28 +356,34 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       version: { id: 1603, version: 2, state: "VALIDATED", content: "T".repeat(9213) },
     });
 
-    const prompt = await prepareManusTaskPrompt({
+    const prepared = await prepareManusTaskPayload({
       id: 100,
       title: "Inventário geral de missões e tarefas do SCP",
       description: "A descrição original não deve ser repetida.",
       createdBy: 1425,
     } as any);
+    const prompt = prepared.text;
 
-    expect(prompt).toContain("T".repeat(9213));
+    expect(prepared.attachments).toHaveLength(1);
+    expect(prepared.attachments[0].content).toBe("T".repeat(9213));
     expect(prompt).not.toContain("A descrição original não deve ser repetida.");
     expect(prompt.length).toBeLessThanOrEqual(11500);
     expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
   });
 
-  it("bloqueia pré-validação quando o TR obrigatório ultrapassa o orçamento seguro", async () => {
+  it("preserva o TR integral como anexo sem consumir o orçamento de texto", async () => {
     dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
       document: { id: 1 },
       version: { id: 11, version: 1, state: "VALIDATED", content: "TR ".repeat(10000) },
     });
 
-    await expect(prepareManusTaskPrompt({
-      id: 101, title: "TR excessivo", createdBy: 5,
-    } as any)).rejects.toThrow("Nenhuma reserva de agente foi realizada");
+    const prepared = await prepareManusTaskPayload({
+      id: 101, title: "TR extenso", createdBy: 5,
+    } as any);
+
+    expect(prepared.attachments).toHaveLength(1);
+    expect(prepared.attachments[0].content).toBe("TR ".repeat(10000));
+    expect(estimateManusPromptTokens(prepared.text)).toBeLessThanOrEqual(4600);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -373,13 +392,13 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       { id: 1, taskId: 101, documentKey: "TR", typeKey: "TR", latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null } },
       { id: 2, taskId: 101, documentKey: "CHECKPOINT", typeKey: "CHECKPOINT", latestVersion: { id: 12, version: 1, state: "PUBLISHED", sourceDocumentVersionId: null } },
     ]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task_id: "fixture-manus-continuation" }), { status: 200 }));
+    mockCreateManusTaskResponse({ ok: true, task_id: "fixture-manus-continuation" });
 
     await createManusTask({
       id: 101, agentId: 7, title: "Missão em continuidade", description: "Retomar do checkpoint.", createdBy: 5,
     } as any);
 
-    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"CONTINUIDADE"');
     expect(missionPrompt).toContain('"checkpointPresent":true');
@@ -748,7 +767,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   });
 
   it("não fabrica execução quando a resposta mockada não contém task_id", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: {} }), { status: 200 }));
+    mockCreateManusTaskResponse({ ok: true, task: {} });
 
     await expect(createManusTask({ id: 103, agentId: 7, title: "Sem ID", createdBy: 5 } as any))
       .rejects.toThrow("A API Manus não retornou task_id.");
