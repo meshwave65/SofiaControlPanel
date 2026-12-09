@@ -62,6 +62,10 @@ export async function startHeartbeatSystem() {
     try {
       await checkAgentStatus();
       await recoverProgressTasksWaitingForAgent();
+      const releaseResult = await db.releaseReadyMissionActionPlanUnits();
+      if (releaseResult.released > 0 || releaseResult.blocked > 0) {
+        console.log(`[Heartbeat] ACTION_PLAN release: ${releaseResult.released} liberada(s), ${releaseResult.blocked} aguardando dependências/gates.`);
+      }
       await dispatchWaitingTasks();
       await reconcileGitHubMissionMirrors();
     } catch (error) {
