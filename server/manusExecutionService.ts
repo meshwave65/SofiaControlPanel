@@ -741,13 +741,14 @@ type MissionAgentUpdateResult = {
   updatedDocuments: number;
   createdChildTasks: number;
   missionContentComplete: boolean;
+  awaitingChildTasks: boolean;
 };
 
 const AGENT_WRITABLE_DOCUMENT_TYPES = new Set(["BLUEPRINT", "FR", "OR", "FOR", "CHECKPOINT", "HANDOFF"]);
 const DOCUMENT_STATES = new Set(["DRAFT", "READY", "ACTIVE", "PUBLISHED"]);
 
 async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]): Promise<MissionAgentUpdateResult> {
-  if (!task.agentId) return { updatedDocuments: 0, createdChildTasks: 0, missionContentComplete: false };
+  if (!task.agentId) return { updatedDocuments: 0, createdChildTasks: 0, missionContentComplete: false, awaitingChildTasks: false };
   const missionRootId = await db.getMissionRootTaskId(task.id);
   if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
 
@@ -967,7 +968,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   }
 
   if (!completionCandidate || completionCandidate.execution_complete !== true) {
-    return { updatedDocuments, createdChildTasks, missionContentComplete: false };
+    return { updatedDocuments, createdChildTasks, missionContentComplete: false, awaitingChildTasks: false };
   }
 
   const planStepIds = Array.isArray(completionCandidate.plan_step_ids)
@@ -986,11 +987,17 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     && ["READY", "ACTIVE"].includes(latestByKey.get("BLUEPRINT")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FR")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FOR")?.latestVersion?.state);
-  const missionContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete;
+  const rootContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete;
+  const directChildren = task.id === missionRootId ? await db.getTasksByParentId(missionRootId) : [];
+  const childStatusNames = await Promise.all(directChildren.map((child: any) => db.getTaskStatusNameById(child.statusId)));
+  const awaitingChildTasks = rootContentComplete && directChildren.length > 0
+    && childStatusNames.some((statusName: string | null | undefined) => statusName?.toUpperCase() !== "DONE");
+  const missionContentComplete = rootContentComplete && !awaitingChildTasks;
   return {
     updatedDocuments,
     createdChildTasks,
     missionContentComplete,
+    awaitingChildTasks,
   };
 }
 
@@ -1230,6 +1237,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     updatedDocuments: 0,
     createdChildTasks: 0,
     missionContentComplete: false,
+    awaitingChildTasks: false,
   };
   try {
     if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
