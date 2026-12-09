@@ -125,7 +125,7 @@ export default function TaskDetail() {
   );
   const initializeLegacyTRMutation = trpc.tasks.documents.initializeLegacyTR.useMutation({
     onSuccess: async (result) => {
-      if (result.documentId != null) if (result.documentId != null) setSelectedDocumentId(result.documentId);
+      if (result.documentId != null) setSelectedDocumentId(result.documentId);
       setSelectedVersionNumber(null);
       await documentsQuery.refetch();
       toast.success(result.alreadyExists ? "O TR desta missão já estava persistido." : "TR reconstruído a partir dos registros disponíveis. Revise antes de validar.");
