@@ -1,5 +1,5 @@
 -- 0023: ACTION_PLAN units inherit execution authorization from the validated TR.
--- This migration is prepared for CI/review only; it is not applied to production here.
+-- Applied to the active SCP Supabase project as tr_scope_autonomous_action_plan_0023.
 CREATE OR REPLACE FUNCTION sofia.validate_mission_action_unit()
 RETURNS trigger
 LANGUAGE plpgsql
