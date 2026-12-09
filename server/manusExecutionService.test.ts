@@ -129,6 +129,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getMissionRootTaskId.mockResolvedValue(101);
+    dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getMissionDocumentsForTask.mockResolvedValue([{
       id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
       latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null },
