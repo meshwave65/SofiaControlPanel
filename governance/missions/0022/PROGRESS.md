@@ -39,3 +39,14 @@ Iniciar 22.1: reconciliar a versão aprovada do master e derivados, registrar ma
 - **Aprovação:** o responsável aprovou expressamente o TR MISSION_0022 v0.1.0 em 2026-12-09. Ver registro de aprovação no TR.
 - **Correção de continuidade:** o responsável esclareceu que a missão já estava sendo executada. Portanto, o estado STAGED/legacy_import de `sofia.tasks.id=87` e a ausência de missionDocuments não podem ser tratados como prova de que não houve execução; indicam apenas que o registro legado do SCP não está sincronizado com o histórico relatado.
 - **Próximo passo:** reconciliar entregas e evidências já produzidas com o TR aprovado, preservando-as. Não reiniciar WP, duplicar trabalho nem criar relatórios retroativos sem evidência. O agente executor deverá completar os artefatos operacionais ausentes conforme o protocolo, identificando o que é continuidade e o que falta.
+
+
+## Despacho de continuidade — 2026-12-09
+
+- TR v0.1.0 VALIDATED persistido no SCP (`sofia.missionDocuments`, versão 1; estado `VALIDATED`). Solicitação original também persistida.
+- Tarefa de assunção criada como filha direta da missão: **SCP task ID 106**, `ASSUMIR MISSION_0022 — reconciliar execução e estabelecer protocolo`.
+- Despacho automático confirmado pelo endpoint interno: **HTTP 200**, `started=true`, `executionStarted=true`.
+- Agente selecionado pelo pool automático do SCP: **FILIPE** (agentId 9); estado da tarefa **PROGRESS / running**.
+- ID externo Manus: `Jhjax8fXopTgGKXhL8eZV6`.
+- O espelhamento automático desta tarefa para GitHub falhou com HTTP 401 (incluindo leitura de ORIGINAL_REQUEST e TR). Este registro manual preserva a evidência; a credencial/permissão do espelhamento precisa ser corrigida para sincronização automática.
+- O agente recebeu instrução explícita para recuperar e reconciliar o histórico, preservar o trabalho já realizado, criar/atualizar CHECKPOINT, HANDOFF, BP, FR e FOR inicial e continuar pela próxima unidade pendente, produzindo OR por unidade.

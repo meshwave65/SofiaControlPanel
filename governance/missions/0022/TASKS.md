@@ -34,3 +34,12 @@
 ## Aviso de validade — revisão de escopo 2026-12-09
 
 O quadro acima pertence ao escopo original da missão e fica preservado como histórico. Este quadro permanece como histórico do escopo inicial. O TR v0.1.0 foi aprovado em 2026-12-09 e redefine o escopo vigente. O agente executor deverá reconciliar a execução já iniciada, sem reiniciar ou duplicar entregas, e publicar/atualizar o BP vigente vinculado ao TR aprovado.
+
+
+## Tarefa de assunção despachada
+
+| SCP Task | Unidade | Agente | Estado | Execução externa |
+|---:|---|---|---|---|
+| 106 | ASSUMIR MISSION_0022 — reconciliar execução e estabelecer protocolo | FILIPE (seleção automática) | PROGRESS / running | Manus `Jhjax8fXopTgGKXhL8eZV6` |
+
+A unidade deve reconciliar a execução anterior e produzir os artefatos de protocolo antes de avançar para novas unidades. O espelhamento automático desta tarefa falhou com HTTP 401; evidência manual registrada em PROGRESS/README.

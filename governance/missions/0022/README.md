@@ -47,3 +47,14 @@ O responsável redefiniu a prioridade da missão para a **operação comercial e
 O escopo antigo deste README e o `BLUEPRINT.md`/ `TASKS.md` originais permanecem preservados como histórico de criação, mas **não devem ser usados para despachar ou executar trabalho** até que o novo TR seja validado e um BP novo seja produzido pelo agente atribuído. A aprovação textual ROB da MISSION_0018 não substitui a aprovação do TR desta missão.
 
 **Estado atual:** STAGED — TR v0.1.0 DRAFT aguardando validação expressa do responsável. Não houve despacho pelo SCP nesta reconciliação.
+
+
+## Despacho de continuidade — 2026-12-09
+
+- TR v0.1.0 VALIDATED persistido no SCP (`sofia.missionDocuments`, versão 1; estado `VALIDATED`). Solicitação original também persistida.
+- Tarefa de assunção criada como filha direta da missão: **SCP task ID 106**, `ASSUMIR MISSION_0022 — reconciliar execução e estabelecer protocolo`.
+- Despacho automático confirmado pelo endpoint interno: **HTTP 200**, `started=true`, `executionStarted=true`.
+- Agente selecionado pelo pool automático do SCP: **FILIPE** (agentId 9); estado da tarefa **PROGRESS / running**.
+- ID externo Manus: `Jhjax8fXopTgGKXhL8eZV6`.
+- O espelhamento automático desta tarefa para GitHub falhou com HTTP 401 (incluindo leitura de ORIGINAL_REQUEST e TR). Este registro manual preserva a evidência; a credencial/permissão do espelhamento precisa ser corrigida para sincronização automática.
+- O agente recebeu instrução explícita para recuperar e reconciliar o histórico, preservar o trabalho já realizado, criar/atualizar CHECKPOINT, HANDOFF, BP, FR e FOR inicial e continuar pela próxima unidade pendente, produzindo OR por unidade.
