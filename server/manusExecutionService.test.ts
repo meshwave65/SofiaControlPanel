@@ -299,7 +299,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
 
     const prompt = prepared.text;
     expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
-    expect(prompt).toContain("TR (preservar integralmente)");
+    expect(prompt).toContain("TR validado e integral da missão principal está anexado");
     expect(prompt).not.toContain("DESCRIÇÃO DUPLICADA");
     expect(prompt).toContain("CHECKLIST:");
   });
@@ -328,21 +328,26 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     } as any);
     const prompt = prepared.text;
 
-    expect(prompt).toContain("T".repeat(9213));
+    expect(prepared.attachments).toHaveLength(1);
+    expect(prepared.attachments[0].content).toBe("T".repeat(9213));
     expect(prompt).not.toContain("A descrição original não deve ser repetida.");
     expect(prompt.length).toBeLessThanOrEqual(11500);
     expect(estimateManusPromptTokens(prompt)).toBeLessThanOrEqual(4600);
   });
 
-  it("bloqueia pré-validação quando o TR obrigatório ultrapassa o orçamento seguro", async () => {
+  it("preserva o TR integral como anexo sem consumir o orçamento de texto", async () => {
     dbMock.getMissionDocumentVersionForTask.mockResolvedValueOnce({
       document: { id: 1 },
       version: { id: 11, version: 1, state: "VALIDATED", content: "TR ".repeat(10000) },
     });
 
-    await expect(prepareManusTaskPayload({
-      id: 101, title: "TR excessivo", createdBy: 5,
-    } as any)).rejects.toThrow("Nenhuma reserva de agente foi realizada");
+    const prepared = await prepareManusTaskPayload({
+      id: 101, title: "TR extenso", createdBy: 5,
+    } as any);
+
+    expect(prepared.attachments).toHaveLength(1);
+    expect(prepared.attachments[0].content).toBe("TR ".repeat(10000));
+    expect(estimateManusPromptTokens(prepared.text)).toBeLessThanOrEqual(4600);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -357,7 +362,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       id: 101, agentId: 7, title: "Missão em continuidade", description: "Retomar do checkpoint.", createdBy: 5,
     } as any);
 
-    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"CONTINUIDADE"');
     expect(missionPrompt).toContain('"checkpointPresent":true');
