@@ -21,7 +21,7 @@ export const ActionPlanSchema = z.object({
   tasks: z.array(ActionPlanTaskSchema).min(1).max(40),
   globalRisks: z.array(z.string().trim().min(1).max(1000)).max(30),
   reversibility: z.string().trim().min(1).max(2000),
-  approvalRequired: z.literal(true),
+  approvalRequired: z.boolean(),
   approvalReason: z.string().trim().min(1).max(2000),
 }).strict();
 
@@ -29,6 +29,9 @@ export type ActionPlan = z.infer<typeof ActionPlanSchema>;
 
 export function validateActionPlan(value: unknown, eligibleAgentIds: number[]): ActionPlan {
   const plan = ActionPlanSchema.parse(value);
+  if (plan.approvalRequired) {
+    throw new Error("Plano inválido: a aprovação humana já foi concedida no TR; ACTION_PLAN não pode exigir nova aprovação do operador.");
+  }
   const ids = new Set(plan.tasks.map((task) => task.id));
   if (ids.size !== plan.tasks.length) {
     throw new Error("Plano inválido: existem identificadores de tarefa duplicados.");
