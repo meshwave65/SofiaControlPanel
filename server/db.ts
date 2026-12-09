@@ -2502,6 +2502,42 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
       throw new Error("Materialização bloqueada: o ACTION_PLAN vigente não corresponde ao contrato estruturado.");
     }
 
+    const planProvenance = (latestPlan.provenance ?? {}) as Record<string, unknown>;
+    if (planProvenance.authorizationMode === "VALIDATED_TR_SCOPE") {
+      const [currentTR] = await tx.select({
+        id: missionDocumentVersions.id,
+        state: missionDocumentVersions.state,
+      }).from(missionDocuments)
+        .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+        .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+        .where(and(
+          eq(missionDocuments.taskId, mission.id),
+          eq(missionDocuments.documentKey, "TR"),
+          eq(missionDocumentTypes.typeKey, "TR"),
+        )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+      const [currentBlueprint] = await tx.select({
+        id: missionDocumentVersions.id,
+        state: missionDocumentVersions.state,
+        sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
+      }).from(missionDocuments)
+        .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+        .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+        .where(and(
+          eq(missionDocuments.taskId, mission.id),
+          eq(missionDocuments.documentKey, "BLUEPRINT"),
+          eq(missionDocumentTypes.typeKey, "BLUEPRINT"),
+        )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+      if (!currentTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)
+        || Number(planProvenance.sourceTRVersionId) !== currentTR.id
+        || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
+        || currentBlueprint.id !== latestPlan.sourceDocumentVersionId
+        || currentBlueprint.sourceDocumentVersionId !== currentTR.id) {
+        throw new Error("Materialização bloqueada: a autorização automática não corresponde mais ao TR e Blueprint vigentes.");
+      }
+    }
+
     const [pausedStatus] = await tx.select({ id: taskStatuses.id })
       .from(taskStatuses).where(eq(taskStatuses.name, "PAUSED")).limit(1);
     if (!pausedStatus) throw new Error("Materialização bloqueada: status PAUSED não está configurado.");
@@ -2557,7 +2593,6 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
 
       if (row.state !== "APPROVED") continue;
       const authorization = (row.governanceEvidence as Record<string, any> | null)?.authorization;
-      const planProvenance = (latestPlan as any).provenance as Record<string, unknown> | undefined;
       const authorizedByTR = authorization?.mode === "VALIDATED_TR_SCOPE"
         && authorization.actionPlanVersionId === latestPlan.id
         && authorization.actionPlanContentHash === actualHash
