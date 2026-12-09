@@ -13,11 +13,10 @@ export type ExecutionGateFacts = {
   agentEligible: boolean;
   idempotencyKey: string | null;
   executionAdapterAvailable: boolean;
-  explicitUnitApproval: boolean;
 };
 
 export type ExecutionGateResult = {
-  decision: "BLOCKED" | "AWAITING_UNIT_APPROVAL" | "READY_FOR_SEPARATE_DISPATCH_GATE";
+  decision: "BLOCKED" | "READY_FOR_SEPARATE_DISPATCH_GATE";
   blockers: Array<{ code: string; detail: string }>;
   evaluatedAt: string;
   dispatchPerformed: false;
@@ -36,7 +35,7 @@ export function evaluateExecutionGate(facts: ExecutionGateFacts): ExecutionGateR
     CRITICAL: 4,
   };
 
-  if (!facts.planApproved) blockers.push({ code: "PLAN_NOT_APPROVED", detail: "O plano integral não possui aprovação humana vigente." });
+  if (!facts.planApproved) blockers.push({ code: "PLAN_NOT_APPROVED", detail: "O ACTION_PLAN não está autorizado pela versão vigente do TR." });
   if (!facts.sourceVersionsCurrent) blockers.push({ code: "SOURCE_VERSIONS_STALE", detail: "TR/Blueprint de origem não foram comprovados como versões vigentes." });
 
   if (facts.dependenciesCompleted === null) {
@@ -65,14 +64,6 @@ export function evaluateExecutionGate(facts: ExecutionGateFacts): ExecutionGateR
 
   if (blockers.length > 0) {
     return { decision: "BLOCKED", blockers, evaluatedAt: new Date().toISOString(), dispatchPerformed: false };
-  }
-  if (!facts.explicitUnitApproval) {
-    return {
-      decision: "AWAITING_UNIT_APPROVAL",
-      blockers: [{ code: "UNIT_APPROVAL_REQUIRED", detail: "A aprovação do plano integral não substitui a confirmação explícita desta unidade." }],
-      evaluatedAt: new Date().toISOString(),
-      dispatchPerformed: false,
-    };
   }
   return {
     decision: "READY_FOR_SEPARATE_DISPATCH_GATE",
