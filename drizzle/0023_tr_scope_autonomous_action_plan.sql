@@ -347,7 +347,9 @@ BEGIN
            OR latest_blueprint_state NOT IN ('READY', 'ACTIVE')
            OR latest_blueprint_tr_version_id IS DISTINCT FROM latest_tr_version_id THEN
           RAISE EXCEPTION 'Sofia dispatch blocked: ACTION_PLAN authorization is stale against the current TR/Blueprint';
-        END IF;\n\n      IF to_regclass('sofia."missionActionUnits"') IS NULL THEN
+        END IF;
+
+      IF to_regclass('sofia."missionActionUnits"') IS NULL THEN
         RAISE EXCEPTION 'Sofia dispatch blocked: action-unit governance migration is not installed';
       END IF;
 
