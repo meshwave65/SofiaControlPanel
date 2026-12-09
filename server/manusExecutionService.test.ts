@@ -7,6 +7,8 @@ const dbMock = vi.hoisted(() => ({
   getAllTasksGlobal: vi.fn(),
   updateAgentCredits: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
+  getTaskStatusNameById: vi.fn(),
+  getTasksByParentId: vi.fn(),
   updateTaskStatus: vi.fn(),
   getMissionRootTaskId: vi.fn(),
   getMissionDocumentsForTask: vi.fn(),
@@ -52,6 +54,7 @@ import {
   stopManusTask,
   syncAgentCredits,
   syncRunningManusTasks,
+  syncAwaitingChildTaskMissions,
 } from "./manusExecutionService";
 
 function mockCreateManusTaskResponse(taskResponse: Record<string, unknown>) {
@@ -65,6 +68,38 @@ function mockCreateManusTaskResponse(taskResponse: Record<string, unknown>) {
     }), { status: 200 }))
     .mockResolvedValueOnce(new Response(JSON.stringify(taskResponse), { status: 200 }));
 }
+
+describe("reconciliação da conclusão da missão raiz", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbMock.getTaskStatusIdByName.mockResolvedValue(3);
+    dbMock.updateTaskExecution.mockResolvedValue(undefined);
+    dbMock.updateTaskStatus.mockResolvedValue(undefined);
+  });
+
+  it("fecha a missão raiz somente quando todas as tarefas-filhas estão DONE", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{ id: 101, parentTaskId: null, statusId: 2, manusStatus: "awaiting_child_tasks" }]);
+    dbMock.getTasksByParentId.mockResolvedValue([{ id: 102, statusId: 3 }, { id: 103, statusId: 3 }]);
+    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 2 ? "PROGRESS" : id === 3 ? "DONE" : "PAUSED");
+
+    await expect(syncAwaitingChildTaskMissions()).resolves.toEqual([{ taskId: 101, completed: true }]);
+    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, expect.objectContaining({
+      manusStatus: "stopped",
+      completedAt: expect.any(Date),
+    }));
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(101, 3);
+  });
+
+  it("mantém a missão raiz aberta enquanto existir filha não concluída", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{ id: 101, parentTaskId: null, statusId: 2, manusStatus: "awaiting_child_tasks" }]);
+    dbMock.getTasksByParentId.mockResolvedValue([{ id: 102, statusId: 3 }, { id: 103, statusId: 4 }]);
+    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 2 ? "PROGRESS" : id === 3 ? "DONE" : "PAUSED");
+
+    await expect(syncAwaitingChildTaskMissions()).resolves.toEqual([{ taskId: 101, completed: false }]);
+    expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
+    expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
+  });
+});
 
 describe("manusExecutionService — fluxo controlado de execução", () => {
   beforeEach(() => {
