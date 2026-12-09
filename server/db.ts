@@ -2822,7 +2822,7 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
   const authorizationMode = planProvenance.authorizationMode;
   const isLegacyHumanApprovedPlan = planProvenance.action === "explicit_human_approval";
   let currentTRVersionId: number | null = null;
-  if (authorizationMode === "VALIDATED_TR_SCOPE" || isLegacyHumanApprovedPlan) {
+  {
     const [currentTR] = await database.select({
       id: missionDocumentVersions.id,
       state: missionDocumentVersions.state,
