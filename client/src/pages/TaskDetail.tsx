@@ -721,7 +721,7 @@ export default function TaskDetail() {
                         disabled={generateActionPlanMutation.isPending}
                       >
                         {generateActionPlanMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Propor plano de ação estruturado
+                        Gerar e processar ACTION_PLAN automaticamente
                       </Button>
                     </div>
                   )}
