@@ -713,7 +713,7 @@ export default function TaskDetail() {
                       {selectedDocumentVersionQuery.data?.version.content ?? "Conteúdo não disponível."}
                     </pre>
                   )}
-                  {blueprintReady && selectedDocument.typeKey !== "ACTION_PLAN" && (
+                  {blueprintReady && (
                     <div className="flex justify-end">
                       <Button
                         variant="outline"
