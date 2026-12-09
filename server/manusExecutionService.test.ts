@@ -7,6 +7,8 @@ const dbMock = vi.hoisted(() => ({
   getAllTasksGlobal: vi.fn(),
   updateAgentCredits: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
+  getTaskStatusNameById: vi.fn(),
+  getTasksByParentId: vi.fn(),
   updateTaskStatus: vi.fn(),
   getMissionRootTaskId: vi.fn(),
   getMissionDocumentsForTask: vi.fn(),
@@ -35,6 +37,10 @@ const storageMock = vi.hoisted(() => ({
   })),
 }));
 vi.mock("./controlPanelStorage", () => storageMock);
+const actionPlanServiceMock = vi.hoisted(() => ({
+  generateAndPersistMissionActionPlan: vi.fn(),
+}));
+vi.mock("./actionPlanService", () => actionPlanServiceMock);
 
 import {
   createManusTask,
@@ -47,11 +53,47 @@ import {
   stopManusTask,
   syncAgentCredits,
   syncRunningManusTasks,
+  syncAwaitingChildTaskMissions,
 } from "./manusExecutionService";
+
+describe("reconciliação da conclusão da missão raiz", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbMock.getTaskStatusIdByName.mockResolvedValue(3);
+    dbMock.updateTaskExecution.mockResolvedValue(undefined);
+    dbMock.updateTaskStatus.mockResolvedValue(undefined);
+  });
+
+  it("fecha a missão raiz somente quando todas as tarefas-filhas estão DONE", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{ id: 101, parentTaskId: null, statusId: 2, manusStatus: "awaiting_child_tasks" }]);
+    dbMock.getTasksByParentId.mockResolvedValue([{ id: 102, statusId: 3 }, { id: 103, statusId: 3 }]);
+    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 2 ? "PROGRESS" : id === 3 ? "DONE" : "PAUSED");
+
+    await expect(syncAwaitingChildTaskMissions()).resolves.toEqual([{ taskId: 101, completed: true }]);
+    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, expect.objectContaining({
+      manusStatus: "stopped",
+      completedAt: expect.any(Date),
+    }));
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(101, 3);
+  });
+
+  it("mantém a missão raiz aberta enquanto existir filha não concluída", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{ id: 101, parentTaskId: null, statusId: 2, manusStatus: "awaiting_child_tasks" }]);
+    dbMock.getTasksByParentId.mockResolvedValue([{ id: 102, statusId: 3 }, { id: 103, statusId: 4 }]);
+    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 2 ? "PROGRESS" : id === 3 ? "DONE" : "PAUSED");
+
+    await expect(syncAwaitingChildTaskMissions()).resolves.toEqual([{ taskId: 101, completed: false }]);
+    expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
+    expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
+  });
+});
 
 describe("manusExecutionService — fluxo controlado de execução", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    actionPlanServiceMock.generateAndPersistMissionActionPlan.mockResolvedValue({ generated: false, reason: "TR_OR_BLUEPRINT_NOT_READY" });
+    dbMock.getTasksByParentId.mockResolvedValue([]);
+    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 2 ? "PROGRESS" : id === 3 ? "DONE" : "PAUSED");
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
     dbMock.getAgentById.mockResolvedValue({ id: 26, ownerId: 7360 });
     storageMock.uploadTaskArtifact.mockResolvedValue({
