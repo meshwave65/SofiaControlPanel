@@ -234,29 +234,6 @@ export default function TaskDetail() {
       retry: false,
     },
   );
-  const registerActionPlanUnitsMutation = trpc.tasks.documents.registerActionPlanUnits.useMutation({
-    onSuccess: async () => {
-      await actionPlanUnitRecordsQuery.refetch();
-      toast.success("Unidades registradas. Cada uma aguarda aprovação individual; nenhuma tarefa foi criada.");
-    },
-    onError: (error) => toast.error(error.message),
-  });
-  const approveActionPlanUnitMutation = trpc.tasks.documents.approveActionPlanUnit.useMutation({
-    onSuccess: async () => {
-      await actionPlanUnitRecordsQuery.refetch();
-      toast.success("Aprovação individual registrada. Isso não libera execução nem dispatch.");
-    },
-    onError: (error) => toast.error(error.message),
-  });
-
-  const materializeActionPlanUnitsMutation = trpc.tasks.documents.materializeApprovedActionPlanUnits.useMutation({
-    onSuccess: async (result) => {
-      await Promise.all([actionPlanUnitRecordsQuery.refetch(), subtasksQuery.refetch()]);
-      const createdCount = result.units.filter((unit) => unit.created).length;
-      toast.success(`${createdCount} tarefa(s) materializada(s) em PAUSED. Nenhum agente foi atribuído e nenhum dispatch ocorreu.`);
-    },
-    onError: (error) => toast.error(error.message),
-  });
 
   const reviseInitialTRMutation = trpc.tasks.documents.reviseInitialTR.useMutation({
     onSuccess: async () => {
@@ -290,20 +267,12 @@ export default function TaskDetail() {
     onSuccess: async (result) => {
       setSelectedDocumentId(result.documentId);
       setSelectedVersionNumber(null);
-      await documentsQuery.refetch();
-      toast.success("Plano de ação estruturado proposto e versionado. Nenhuma execução foi iniciada.");
+      await Promise.all([documentsQuery.refetch(), subtasksQuery.refetch()]);
+      await actionPlanUnitRecordsQuery.refetch();
+      toast.success("ACTION_PLAN autorizado pelo TR, unidades registradas e tarefas materializadas em PAUSED. Os gates operacionais seguem automáticos; nenhum dispatch foi iniciado.");
     },
     onError: (error) => toast.error(error.message),
   });
-  const approveActionPlanMutation = trpc.tasks.documents.approveActionPlan.useMutation({
-    onSuccess: async () => {
-      setSelectedVersionNumber(null);
-      await documentsQuery.refetch();
-      toast.success("Aprovação humana registrada para esta versão exata. Nenhuma execução foi iniciada.");
-    },
-    onError: (error) => toast.error(error.message),
-  });
-
   const task = taskQuery.data;
   const messages = messagesQuery.data || [];
   const missionMessages = (missionMessagesQuery.data || []).filter((message) => message.typeId === 1);
@@ -744,7 +713,7 @@ export default function TaskDetail() {
                       {selectedDocumentVersionQuery.data?.version.content ?? "Conteúdo não disponível."}
                     </pre>
                   )}
-                  {blueprintReady && selectedDocument.typeKey !== "ACTION_PLAN" && (
+                  {blueprintReady && (
                     <div className="flex justify-end">
                       <Button
                         variant="outline"
@@ -752,152 +721,65 @@ export default function TaskDetail() {
                         disabled={generateActionPlanMutation.isPending}
                       >
                         {generateActionPlanMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Propor plano de ação estruturado
+                        Gerar e processar ACTION_PLAN automaticamente
                       </Button>
                     </div>
                   )}
                   {selectedDocument.typeKey === "ACTION_PLAN"
-                    && selectedVersion === selectedDocument.latestVersion?.version
-                    && selectedDocument.latestVersion?.state === "PROPOSED" && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-4">
-                      <div>
-                        <p className="text-sm font-semibold">Aprovação humana necessária</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          A aprovação ficará vinculada ao hash e à versão exibida. Ela não inicia tarefas, reserva agentes ou autoriza consumo de créditos.
-                        </p>
-                      </div>
-                      <Button
-                        onClick={() => {
-                          const version = selectedDocumentVersionQuery.data?.version;
-                          if (!version?.contentHash) {
-                            toast.error("Hash da versão indisponível. Recarregue o documento antes de aprovar.");
-                            return;
-                          }
-                          approveActionPlanMutation.mutate({
-                            taskId,
-                            documentId: selectedDocument.id,
-                            expectedVersion: version.version,
-                            expectedContentHash: version.contentHash,
-                          });
-                        }}
-                        disabled={approveActionPlanMutation.isPending || !selectedDocumentVersionQuery.data?.version.contentHash}
-                      >
-                        {approveActionPlanMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Aprovar esta versão
-                      </Button>
+                    && selectedDocument.latestVersion?.state === "PROPOSED"
+                    && selectedVersion === selectedDocument.latestVersion.version && (
+                    <div className="rounded-md border p-4 text-sm text-muted-foreground">
+                      Este é um plano legado ainda não processado pela autorização automática do TR. Gere uma nova versão do ACTION_PLAN para que o SCP a valide, registre e materialize sem aprovação humana adicional.
                     </div>
                   )}
-                  {selectedDocument.typeKey === "ACTION_PLAN" && selectedDocument.latestVersion?.state === "APPROVED" && (
-                    <div className="rounded-md border border-green-500/30 p-3 text-sm text-green-600">
-                      Aprovação humana registrada. O plano permanece sem execução; cada ação operacional exige seu próprio gate governado.
-                    </div>
-                  )}
-
                   {selectedDocument.typeKey === "ACTION_PLAN"
                     && selectedDocument.latestVersion?.state === "APPROVED"
-                    && selectedVersion === selectedDocument.latestVersion.version && actionPlanUnits.length > 0 && (
+                    && selectedVersion === selectedDocument.latestVersion.version
+                    && actionPlanUnits.length > 0 && (
                     <div className="space-y-3 rounded-md border p-4">
                       <div>
-                        <p className="text-sm font-semibold">Governança individual das unidades</p>
+                        <p className="text-sm font-semibold">Execução autônoma das unidades</p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          Registre as unidades deste plano aprovado e aprove cada uma separadamente. A aprovação confirma o escopo; não autoriza execução, reserva de agente, crédito ou dispatch.
+                          O ACTION_PLAN herda a autorização do TR validado. O SCP registra e materializa as unidades automaticamente; risco, dependências, orçamento, permissões, elegibilidade e adaptador continuam sujeitos a verificação sistêmica. Nenhuma aprovação individual do operador é solicitada.
                         </p>
                       </div>
                       {actionPlanUnitRecordsQuery.isLoading && (
-                        <p className="text-xs text-muted-foreground">Carregando registros de governança...</p>
+                        <p className="text-xs text-muted-foreground">Carregando estado das unidades...</p>
                       )}
                       {actionPlanUnitRecordsQuery.isError && (
                         <p className="text-sm text-destructive">{actionPlanUnitRecordsQuery.error.message}</p>
                       )}
-                      {actionPlanUnitRecordsQuery.data?.length === 0 && (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            const version = selectedDocumentVersionQuery.data?.version;
-                            if (!version?.contentHash || !selectedDocument?.id) {
-                              toast.error("Versão/hash indisponível. Recarregue o plano antes de registrar.");
-                              return;
-                            }
-                            registerActionPlanUnitsMutation.mutate({
-                              taskId,
-                              documentId: selectedDocument.id,
-                              expectedVersion: version.version,
-                              expectedContentHash: version.contentHash,
-                            });
-                          }}
-                          disabled={registerActionPlanUnitsMutation.isPending || !selectedDocumentVersionQuery.data?.version.contentHash}
-                        >
-                          {registerActionPlanUnitsMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Registrar unidades para aprovação
-                        </Button>
-                      )}
-                      {actionPlanUnitRecordsQuery.data?.some((record: any) => record.state === "APPROVED" && !record.operationalTaskId) && (
-                        <div className="space-y-2 rounded-md border border-amber-500/30 p-3">
-                          <p className="text-xs text-muted-foreground">
-                            A materialização cria somente tarefas-filhas PAUSED, sem agente e sem autorização de execução. Os gates de dependências, risco, orçamento, permissões, executor e adaptador continuam obrigatórios.
-                          </p>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => materializeActionPlanUnitsMutation.mutate({ taskId })}
-                            disabled={materializeActionPlanUnitsMutation.isPending}
-                          >
-                            {materializeActionPlanUnitsMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Materializar unidades aprovadas em PAUSED
-                          </Button>
-                        </div>
-                      )}
                       <div className="flex flex-wrap gap-2">
-                        {actionPlanUnits.map((unit: any) => (
-                          <Button
-                            key={unit.id}
-                            size="sm"
-                            variant={activeActionUnitId === unit.id ? "default" : "outline"}
-                            onClick={() => setSelectedActionUnitId(unit.id)}
-                          >
-                            {unit.id}
-                            {actionPlanUnitRecordsQuery.data?.find((record: any) => record.unitId === unit.id)?.state
-                              ? " · " + actionPlanUnitRecordsQuery.data.find((record: any) => record.unitId === unit.id)?.state
-                              : ""}
-                          </Button>
-                        ))}
+                        {actionPlanUnits.map((unit: any) => {
+                          const record = actionPlanUnitRecordsQuery.data?.find((item: any) => item.unitId === unit.id);
+                          return (
+                            <Button
+                              key={unit.id}
+                              size="sm"
+                              variant={activeActionUnitId === unit.id ? "default" : "outline"}
+                              onClick={() => setSelectedActionUnitId(unit.id)}
+                            >
+                              {unit.id}{record?.state ? " · " + record.state : ""}
+                            </Button>
+                          );
+                        })}
                       </div>
                       {(() => {
                         const record = actionPlanUnitRecordsQuery.data?.find((item: any) => item.unitId === activeActionUnitId);
-                        const version = selectedDocumentVersionQuery.data?.version;
-                        if (!record) return null;
+                        if (!record) return (
+                          <p className="text-xs text-amber-600">Registro automático da unidade ainda não está disponível. O SCP deve reconciliá-lo; não é necessária aprovação manual.</p>
+                        );
                         return (
                           <div className="rounded-md border p-3 space-y-2">
                             <p className="text-sm font-medium">{record.unitId} — {record.unitTitle}</p>
                             <p className="text-xs text-muted-foreground">Estado de governança: {record.state}</p>
                             {record.operationalTaskId && (
                               <p className="text-xs text-muted-foreground">
-                                Tarefa operacional: #{record.operationalTaskId} — criada em PAUSED, sem executor e sem dispatch.
+                                Tarefa operacional: #{record.operationalTaskId}. A tarefa permanece PAUSED até todos os gates operacionais serem verificados.
                               </p>
                             )}
-                            {record.state === "AWAITING_APPROVAL" && (
-                              <Button
-                                size="sm"
-                                onClick={() => {
-                                  if (!version?.contentHash) {
-                                    toast.error("Hash da versão indisponível. Recarregue o plano.");
-                                    return;
-                                  }
-                                  approveActionPlanUnitMutation.mutate({
-                                    taskId,
-                                    unitId: record.unitId,
-                                    expectedVersion: version.version,
-                                    expectedContentHash: version.contentHash,
-                                  });
-                                }}
-                                disabled={approveActionPlanUnitMutation.isPending || !version?.contentHash}
-                              >
-                                {approveActionPlanUnitMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                Aprovar unidade {record.unitId}
-                              </Button>
-                            )}
                             {record.state === "APPROVED" && (
-                              <p className="text-xs text-green-600">Aprovação individual registrada; os demais gates de execução continuam obrigatórios.</p>
+                              <p className="text-xs text-green-600">Autorização de decomposição herdada do TR validado. Isto não equivale à autorização de consumo de créditos ou ao dispatch.</p>
                             )}
                           </div>
                         );
@@ -909,9 +791,9 @@ export default function TaskDetail() {
                         disabled={actionUnitGateMutation.isPending}
                       >
                         {actionUnitGateMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Avaliar pré-condições da unidade
+                        Consultar evidências dos gates
                       </Button>
-                      {actionUnitGateMutation.isPending && <p className="text-xs text-muted-foreground">Avaliando pré-condições...</p>}
+                      {actionUnitGateMutation.isPending && <p className="text-xs text-muted-foreground">Consultando evidências...</p>}
                       {actionUnitGateMutation.isError && (
                         <p className="text-sm text-destructive">{actionUnitGateMutation.error.message}</p>
                       )}
@@ -929,7 +811,7 @@ export default function TaskDetail() {
                             ))}
                           </ul>
                           <p className="text-xs text-muted-foreground">
-                            Esta avaliação não constitui autorização. A aprovação individual e o gate de dispatch permanecem etapas separadas.
+                            Esta consulta não despacha. O orquestrador só poderá avançar quando todos os gates forem comprovados e revalidados transacionalmente.
                           </p>
                         </div>
                       )}

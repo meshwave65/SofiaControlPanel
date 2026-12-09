@@ -77,3 +77,14 @@ Não contornar aprovações, decisões humanas, limites de autorização, owners
 O repositório possui dois namespaces que não devem ser confundidos. Missões de governança usam `MISSION_####` e têm sua continuidade canônica em `governance/missions/<ID>/` quando essa pasta existe; os arquivos `MISSION_*` na raiz são snapshots históricos preservados por compatibilidade. Tarefas operacionais do SofiaControlPanel usam `SCP-TASK-######`, têm fonte executável no Supabase `sofia.tasks` e são espelhadas exclusivamente em `missions/`.
 
 Arquivos `MISSION_#### - TASKS` são quadros de tarefas da missão de governança, e blueprints, checkpoints, relatórios e evidências dentro de `governance/missions/<ID>/` são artefatos da missão, não novos IDs. A navegação consolidada e as contagens atuais estão em [`MISSIONS_INDEX.md`](MISSIONS_INDEX.md); não criar novos arquivos soltos na raiz para tarefas operacionais.
+
+
+## 7. Limite de aprovação humana — 2026-12-09
+
+A aprovação do operador no TR é a autorização humana geral da missão. O SCP deve elaborar, validar, versionar e processar ACTION_PLAN e suas unidades automaticamente dentro desse escopo. Não exigir aprovação humana adicional do plano, de cada unidade ou de etapas intermediárias.
+
+Aprovação humana excepcional só é legítima quando uma ação concreta exceder o escopo autorizado pelo TR ou depender de decisão humana específica. A exceção deve identificar a ação, o motivo e o limite exato; não pode interromper unidades independentes.
+
+A autorização derivada do TR não elimina os controles operacionais. Dependências, risco, orçamento, permissões, elegibilidade, integridade, idempotência e capacidade do adaptador devem ser verificados automaticamente. Ausência de evidência mantém a unidade bloqueada; não deve gerar um pedido genérico de aprovação ao operador nem autorizar consumo de créditos por inferência.
+
+O TR vigente e suas versões-fonte devem ser revalidados na fronteira transacional de despacho. Uma reorientação do TR invalida autorizações derivadas de versões anteriores para novos despachos.

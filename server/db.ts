@@ -2201,6 +2201,9 @@ export async function registerMissionActionPlanUnits(input: {
       state: missionDocumentVersions.state,
       content: missionDocumentVersions.content,
       contentHash: missionDocumentVersions.contentHash,
+      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
+      authorType: missionDocumentVersions.authorType,
+      provenance: missionDocumentVersions.provenance,
     }).from(missionDocuments)
       .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
       .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
@@ -2227,6 +2230,48 @@ export async function registerMissionActionPlanUnits(input: {
       throw new Error("O hash SHA-256 do ACTION_PLAN não corresponde à versão apresentada.");
     }
 
+    const planProvenance = (plan.provenance ?? {}) as Record<string, unknown>;
+    const hasTRScopeProvenance = planProvenance.authorizationMode === "VALIDATED_TR_SCOPE";
+    const isLegacyHumanApprovedPlan = plan.authorType === "HUMAN"
+      && planProvenance.action === "explicit_human_approval";
+    const autoAuthorized = hasTRScopeProvenance || isLegacyHumanApprovedPlan;
+    let currentTRVersionId: number | null = null;
+    if (autoAuthorized) {
+      const [currentTR] = await tx.select({
+        id: missionDocumentVersions.id,
+        state: missionDocumentVersions.state,
+      }).from(missionDocuments)
+        .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+        .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+        .where(and(
+          eq(missionDocuments.taskId, input.missionTaskId),
+          eq(missionDocuments.documentKey, "TR"),
+          eq(missionDocumentTypes.typeKey, "TR"),
+        )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+      const [currentBlueprint] = await tx.select({
+        id: missionDocumentVersions.id,
+        state: missionDocumentVersions.state,
+        sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
+      }).from(missionDocuments)
+        .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+        .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+        .where(and(
+          eq(missionDocuments.taskId, input.missionTaskId),
+          eq(missionDocuments.documentKey, "BLUEPRINT"),
+          eq(missionDocumentTypes.typeKey, "BLUEPRINT"),
+        )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+      currentTRVersionId = currentTR?.id ?? null;
+      if (!currentTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)
+        || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
+        || currentBlueprint.id !== plan.sourceDocumentVersionId
+        || currentBlueprint.sourceDocumentVersionId !== currentTR.id
+        || (hasTRScopeProvenance && Number(planProvenance.sourceTRVersionId) !== currentTR.id)) {
+        throw new Error("Autorização automática bloqueada: o ACTION_PLAN não está vinculado ao TR validado e ao Blueprint vigentes.");
+      }
+    }
+
     let parsed: any;
     try { parsed = JSON.parse(plan.content); } catch { throw new Error("O ACTION_PLAN aprovado não contém JSON válido."); }
     if (!Array.isArray(parsed?.tasks) || parsed.tasks.length === 0) {
@@ -2250,15 +2295,43 @@ export async function registerMissionActionPlanUnits(input: {
         governanceEvidence: {
           registration: {
             registeredAt,
-            source: "approved_action_plan",
+            source: autoAuthorized ? "validated_TR_scope" : "legacy_human_approved_action_plan",
             actionPlanVersion: plan.version,
             actionPlanContentHash: actualHash,
           },
+          ...(autoAuthorized ? {
+            authorization: {
+              mode: "VALIDATED_TR_SCOPE",
+              source: "validated_TR",
+              trDocumentVersionId: currentTRVersionId,
+              actionPlanVersionId: plan.versionId,
+              actionPlanVersionNumber: plan.version,
+              actionPlanContentHash: actualHash,
+              authorizedAt: registeredAt,
+              dispatchPerformed: false,
+            },
+          } : {}),
         },
       };
     });
 
     await tx.insert(missionActionUnits).values(rows).onConflictDoNothing();
+
+    if (autoAuthorized) {
+      for (const row of rows) {
+        await tx.update(missionActionUnits).set({
+          state: "APPROVED",
+          governanceEvidence: row.governanceEvidence,
+          updatedAt: new Date(),
+        }).where(and(
+          eq(missionActionUnits.missionTaskId, input.missionTaskId),
+          eq(missionActionUnits.actionPlanVersionId, plan.versionId),
+          eq(missionActionUnits.unitId, row.unitId),
+          eq(missionActionUnits.state, "AWAITING_APPROVAL"),
+          isNull(missionActionUnits.approvalUserId),
+        ));
+      }
+    }
     return tx.select({
       id: missionActionUnits.id,
       unitId: missionActionUnits.unitId,
@@ -2308,6 +2381,8 @@ export async function approveMissionActionPlanUnit(input: {
       state: missionDocumentVersions.state,
       content: missionDocumentVersions.content,
       contentHash: missionDocumentVersions.contentHash,
+      provenance: missionDocumentVersions.provenance,
+      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
     }).from(missionDocumentVersions)
       .where(eq(missionDocumentVersions.documentId, planDocument.id))
       .orderBy(desc(missionDocumentVersions.version)).limit(1);
@@ -2410,6 +2485,8 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
       state: missionDocumentVersions.state,
       content: missionDocumentVersions.content,
       contentHash: missionDocumentVersions.contentHash,
+      provenance: missionDocumentVersions.provenance,
+      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
     }).from(missionDocumentVersions)
       .where(eq(missionDocumentVersions.documentId, planDocument.id))
       .orderBy(desc(missionDocumentVersions.version))
@@ -2429,6 +2506,46 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
       plan = ActionPlanSchema.parse(JSON.parse(latestPlan.content));
     } catch {
       throw new Error("Materialização bloqueada: o ACTION_PLAN vigente não corresponde ao contrato estruturado.");
+    }
+
+    const planProvenance = (latestPlan.provenance ?? {}) as Record<string, unknown>;
+    const hasTRScopeProvenance = planProvenance.authorizationMode === "VALIDATED_TR_SCOPE";
+    const isLegacyHumanApprovedPlan = planProvenance.action === "explicit_human_approval";
+    let currentTRVersionId: number | null = null;
+    if (hasTRScopeProvenance || isLegacyHumanApprovedPlan) {
+      const [currentTR] = await tx.select({
+        id: missionDocumentVersions.id,
+        state: missionDocumentVersions.state,
+      }).from(missionDocuments)
+        .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+        .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+        .where(and(
+          eq(missionDocuments.taskId, mission.id),
+          eq(missionDocuments.documentKey, "TR"),
+          eq(missionDocumentTypes.typeKey, "TR"),
+        )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+      const [currentBlueprint] = await tx.select({
+        id: missionDocumentVersions.id,
+        state: missionDocumentVersions.state,
+        sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
+      }).from(missionDocuments)
+        .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+        .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+        .where(and(
+          eq(missionDocuments.taskId, mission.id),
+          eq(missionDocuments.documentKey, "BLUEPRINT"),
+          eq(missionDocumentTypes.typeKey, "BLUEPRINT"),
+        )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+      currentTRVersionId = currentTR?.id ?? null;
+      if (!currentTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)
+        || (hasTRScopeProvenance && Number(planProvenance.sourceTRVersionId) !== currentTR.id)
+        || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
+        || currentBlueprint.id !== latestPlan.sourceDocumentVersionId
+        || currentBlueprint.sourceDocumentVersionId !== currentTR.id) {
+        throw new Error("Materialização bloqueada: a autorização automática não corresponde mais ao TR e Blueprint vigentes.");
+      }
     }
 
     const [pausedStatus] = await tx.select({ id: taskStatuses.id })
@@ -2485,8 +2602,14 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
       }
 
       if (row.state !== "APPROVED") continue;
-      if (row.approvalUserId !== input.ownerId || !row.approvedAt) {
-        throw new Error(`Materialização bloqueada: aprovação individual inválida para ${row.unitId}.`);
+      const authorization = (row.governanceEvidence as Record<string, any> | null)?.authorization;
+      const authorizedByTR = authorization?.mode === "VALIDATED_TR_SCOPE"
+        && authorization.actionPlanVersionId === latestPlan.id
+        && authorization.actionPlanContentHash === actualHash
+        && Number(authorization.trDocumentVersionId) === currentTRVersionId;
+      const legacyHumanApproval = row.approvalUserId === input.ownerId && row.approvedAt !== null;
+      if (!authorizedByTR && !legacyHumanApproval) {
+        throw new Error(`Materialização bloqueada: não existe autorização vigente do TR para ${row.unitId}.`);
       }
 
       const description = [
@@ -2500,7 +2623,7 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
         `Risco declarado: ${unit.risks.length ? unit.risks.join("; ") : "Nenhum declarado"}`,
         `Reversibilidade: ${unit.reversibility}`,
         `Riscos globais: ${plan.globalRisks.length ? plan.globalRisks.join("; ") : "Nenhum declarado"}`,
-        "Governança: tarefa materializada em PAUSED; sem executor, reserva, autorização de execução ou dispatch. Não promover para STAGED antes da conclusão independente de todos os gates.",
+        "Governança: autorização de decomposição herdada do TR validado; tarefa materializada em PAUSED, sem executor, reserva ou dispatch. Não promover para STAGED antes da verificação automática de todos os gates operacionais.",
       ].join("\n\n");
 
       const [inserted] = await tx.insert(tasks).values({
@@ -2655,6 +2778,8 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
       state: missionDocumentVersions.state,
       content: missionDocumentVersions.content,
       contentHash: missionDocumentVersions.contentHash,
+      provenance: missionDocumentVersions.provenance,
+      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
     })
     .from(missionDocuments)
     .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
@@ -2681,7 +2806,7 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
       authorized: false,
       requiresActionPlanUnit: true,
       idempotencyKey: null,
-      reason: "Existe um ACTION_PLAN vigente sem aprovação humana atual; dispatch está bloqueado.",
+      reason: "Existe um ACTION_PLAN vigente sem autorização sistêmica derivada do TR; dispatch está bloqueado.",
     };
   }
 
@@ -2694,6 +2819,51 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
       reason: "A integridade SHA-256 do ACTION_PLAN aprovado não confere.",
     };
   }
+
+  const planProvenance = (latestPlan.provenance ?? {}) as Record<string, unknown>;
+  const authorizationMode = planProvenance.authorizationMode;
+  let currentTRVersionId: number | null = null;
+  {
+    const [currentTR] = await database.select({
+      id: missionDocumentVersions.id,
+      state: missionDocumentVersions.state,
+    }).from(missionDocuments)
+      .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+      .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+      .where(and(
+        eq(missionDocuments.taskId, missionId),
+        eq(missionDocuments.documentKey, "TR"),
+        eq(missionDocumentTypes.typeKey, "TR"),
+      )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+    const [currentBlueprint] = await database.select({
+      id: missionDocumentVersions.id,
+      state: missionDocumentVersions.state,
+      sourceDocumentVersionId: missionDocumentVersions.sourceDocumentVersionId,
+    }).from(missionDocuments)
+      .innerJoin(missionDocumentTypes, eq(missionDocuments.documentTypeId, missionDocumentTypes.id))
+      .innerJoin(missionDocumentVersions, eq(missionDocumentVersions.documentId, missionDocuments.id))
+      .where(and(
+        eq(missionDocuments.taskId, missionId),
+        eq(missionDocuments.documentKey, "BLUEPRINT"),
+        eq(missionDocumentTypes.typeKey, "BLUEPRINT"),
+      )).orderBy(desc(missionDocumentVersions.version)).limit(1);
+
+    currentTRVersionId = currentTR?.id ?? null;
+    if (!currentTR || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(currentTR.state)
+      || (authorizationMode === "VALIDATED_TR_SCOPE" && Number(planProvenance.sourceTRVersionId) !== currentTR.id)
+      || !currentBlueprint || !["READY", "ACTIVE"].includes(currentBlueprint.state)
+      || currentBlueprint.id !== latestPlan.sourceDocumentVersionId
+      || currentBlueprint.sourceDocumentVersionId !== currentTR.id) {
+      return {
+        authorized: false,
+        requiresActionPlanUnit: true,
+        idempotencyKey: null,
+        reason: "A autorização do ACTION_PLAN não corresponde mais ao TR e Blueprint vigentes.",
+      };
+    }
+  }
+
   const [operationalTask] = await database
     .select({ parentTaskId: tasks.parentTaskId })
     .from(tasks)
@@ -2722,6 +2892,9 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
       unitId: missionActionUnits.unitId,
       unitTitle: missionActionUnits.unitTitle,
       idempotencyKey: missionActionUnits.idempotencyKey,
+      approvalUserId: missionActionUnits.approvalUserId,
+      approvedAt: missionActionUnits.approvedAt,
+      governanceEvidence: missionActionUnits.governanceEvidence,
     })
     .from(missionActionUnits)
     .where(and(
@@ -2732,12 +2905,18 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
       eq(missionActionUnits.actionPlanContentHash, latestPlan.contentHash),
       eq(missionActionUnits.operationalTaskId, taskId),
       eq(missionActionUnits.state, "READY_FOR_DISPATCH"),
-      sql`${missionActionUnits.approvalUserId} IS NOT NULL`,
-      sql`${missionActionUnits.approvedAt} IS NOT NULL`,
     ))
     .limit(1);
 
-  if (!unit || !unit.idempotencyKey) {
+  const authorization = (unit?.governanceEvidence as Record<string, any> | null)?.authorization;
+  const authorizedByTR = authorization?.mode === "VALIDATED_TR_SCOPE"
+    && authorization.actionPlanVersionId === latestPlan.versionId
+    && authorization.actionPlanContentHash === actualHash
+    && Number(authorization.trDocumentVersionId) === currentTRVersionId;
+  const legacyHumanApproval = unit?.approvalUserId !== null
+    && unit?.approvalUserId !== undefined
+    && unit?.approvedAt !== null;
+  if (!unit || !unit.idempotencyKey || (!authorizedByTR && !legacyHumanApproval)) {
     return {
       authorized: false,
       requiresActionPlanUnit: true,

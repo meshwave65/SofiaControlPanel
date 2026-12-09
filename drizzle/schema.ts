@@ -31,6 +31,32 @@ export const users = sofia.table("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
+export const executionGovernancePolicies = sofia.table("executionGovernancePolicies", {
+  id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+  policyKey: varchar("policyKey", { length: 64 }).notNull(),
+  version: integer("version").notNull(),
+  state: varchar("state", { length: 16 }).notNull().default("DRAFT"),
+  maximumAllowedRisk: varchar("maximumAllowedRisk", { length: 16 }).notNull(),
+  maximumCreditsPerMission: numeric("maximumCreditsPerMission", { precision: 20, scale: 6 }).notNull(),
+  maximumCreditsPerUnit: numeric("maximumCreditsPerUnit", { precision: 20, scale: 6 }).notNull(),
+  createdByUserId: integer("createdByUserId").notNull(),
+  approvedByUserId: integer("approvedByUserId"),
+  approvedAt: timestamp("approvedAt", { withTimezone: true }),
+  effectiveAt: timestamp("effectiveAt", { withTimezone: true }),
+  retiredAt: timestamp("retiredAt", { withTimezone: true }),
+  changeReason: text("changeReason").notNull(),
+  createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  policyVersionUnique: uniqueIndex("executionGovernancePolicies_key_version_unique").on(table.policyKey, table.version),
+  activePolicyIdx: index("executionGovernancePolicies_state_idx").on(table.policyKey, table.state),
+  createdByUserFk: foreignKey({ columns: [table.createdByUserId], foreignColumns: [users.id] }).onDelete("restrict"),
+  approvedByUserFk: foreignKey({ columns: [table.approvedByUserId], foreignColumns: [users.id] }).onDelete("restrict"),
+}));
+
+export type ExecutionGovernancePolicy = typeof executionGovernancePolicies.$inferSelect;
+export type InsertExecutionGovernancePolicy = typeof executionGovernancePolicies.$inferInsert;
+
 // ============================================
 // AGENT MANAGEMENT TABLES
 // ============================================

@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/sofia-cognitive-control-plane
+      - fix/tr-only-autonomous-action-plan-20261209
   pull_request:
     branches:
       - main
@@ -39,7 +40,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0022 and dispatch boundary
+    name: PostgreSQL migrations 0010–0024 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -128,6 +129,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0022_unify_mission_registry.sql
+      - name: Apply migration 0023 TR-scope autonomous ACTION_PLAN authorization
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0023_tr_scope_autonomous_action_plan.sql
+      - name: Apply migration 0024 versioned global execution policy
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0024_global_execution_governance_policy.sql
+      - name: Verify global execution policy constraints
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/execution-governance-policy-test.sql
       - name: Verify canonical mission registry and parameter compatibility
         env:
           PGPASSWORD: postgres

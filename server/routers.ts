@@ -15,6 +15,7 @@ import { buildSofiaConversation, buildSofiaGeneralConversation, extractTextConte
 import { validateActionPlan, ActionPlanSchema } from "./actionPlan";
 import { evaluateExecutionGate } from "./executionGovernance";
 import { refreshActionUnitDependencyEvidence } from "./actionUnitGateEvidence";
+import { resolveMissionExecutionPolicy } from "./executionPolicyService";
 
 async function generateInitialMissionTR(title: string, description?: string | null, origin: "human" | "system" = "human"): Promise<string> {
   const response = await invokeLLM({
@@ -738,36 +739,6 @@ export const appRouter = router({
             });
           }
         }),
-      approveActionPlanUnit: protectedProcedure
-        .input(z.object({
-          taskId: z.number().int().positive(),
-          unitId: z.string().regex(/^T[0-9]{2}$/),
-          expectedVersion: z.number().int().positive(),
-          expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
-        }))
-        .mutation(async ({ input, ctx }) => {
-          const requestedTask = await db.getTaskById(input.taskId);
-          if (!requestedTask || requestedTask.createdBy !== ctx.user.id) {
-            throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
-          }
-          const missionRootId = await db.getMissionRootTaskId(input.taskId);
-          if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
-          try {
-            return await db.approveMissionActionPlanUnit({
-              missionTaskId: missionRootId,
-              ownerId: ctx.user.id,
-              unitId: input.unitId,
-              expectedVersion: input.expectedVersion,
-              expectedContentHash: input.expectedContentHash,
-            });
-          } catch (error) {
-            throw new TRPCError({
-              code: "PRECONDITION_FAILED",
-              message: error instanceof Error ? error.message : "Não foi possível aprovar esta unidade.",
-              cause: error,
-            });
-          }
-        }),
       materializeApprovedActionPlanUnits: protectedProcedure
         .input(z.object({ taskId: z.number().int().positive() }))
         .mutation(async ({ input, ctx }) => {
@@ -844,6 +815,9 @@ export const appRouter = router({
           const blueprintDocument = documents.find((document) =>
             document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT"
           );
+          const trDocument = documents.find((document) =>
+            document.typeKey === "TR" && document.documentKey === "TR"
+          );
           let sourceVersionsCurrent = false;
           if (blueprintDocument?.latestVersion
             && blueprintDocument.latestVersion.id === planVersionResult.version.sourceDocumentVersionId
@@ -854,9 +828,6 @@ export const appRouter = router({
               blueprintDocument.latestVersion.version,
               ctx.user.id,
               false,
-            );
-            const trDocument = documents.find((document) =>
-              document.typeKey === "TR" && document.documentKey === "TR"
             );
             if (blueprintResult && trDocument?.latestVersion
               && ["VALIDATED", "ACTIVE", "REORIENTED"].includes(trDocument.latestVersion.state)
@@ -889,24 +860,52 @@ export const appRouter = router({
                 verified: false,
                 reason: "action_unit_not_registered",
               })),
-              unitApproved: false,
+              unitAuthorized: false,
               idempotencyKey: null,
             };
 
+          let eligibleAgentIds: number[] = [];
+          try {
+            eligibleAgentIds = await SofiaOrchestrator.getEligibleAgentIds(ctx.user.id, missionRootId);
+          } catch (error) {
+            console.warn("[ACTION_PLAN] Inventário de agentes indisponível durante a pré-avaliação:", error);
+          }
+          const permissionGranted = dependencyEvidence.unitAuthorized && sourceVersionsCurrent;
+          const agentEligible = eligibleAgentIds.length > 0;
+          let executionPolicyResolution: Awaited<ReturnType<typeof resolveMissionExecutionPolicy>> = {
+            available: false,
+            reason: "validated_tr_missing",
+            detail: "TR vigente não localizado para resolver a política efetiva.",
+          };
+          if (sourceVersionsCurrent && trDocument?.latestVersion?.id) {
+            try {
+              executionPolicyResolution = await resolveMissionExecutionPolicy({
+                missionTaskId: missionRootId,
+                trVersionId: trDocument.latestVersion.id,
+              });
+            } catch (error) {
+              executionPolicyResolution = {
+                available: false,
+                reason: "database_unavailable",
+                detail: error instanceof Error ? error.message : "Falha ao consultar a política efetiva.",
+              };
+            }
+          }
           const gate = evaluateExecutionGate({
             planApproved: actionPlanDocument.latestVersion.state === "APPROVED",
             sourceVersionsCurrent,
             dependenciesCompleted: dependencyEvidence.decision === "VERIFIED",
             riskClass: null,
-            maximumAllowedRisk: null,
+            maximumAllowedRisk: executionPolicyResolution.available
+              ? executionPolicyResolution.effective.limits.maximumAllowedRisk
+              : null,
             estimatedCredits: unit.estimatedCredits,
             availableBudgetCredits: null,
             budgetEstimateVerified: false,
-            permissionGranted: false,
-            agentEligible: false,
+            permissionGranted,
+            agentEligible,
             idempotencyKey: dependencyEvidence.idempotencyKey,
-            executionAdapterAvailable: false,
-            explicitUnitApproval: dependencyEvidence.unitApproved,
+            executionAdapterAvailable: true,
           });
 
           return {
@@ -923,12 +922,15 @@ export const appRouter = router({
             },
             gate,
             dependencyEvidence,
+            executionPolicy: executionPolicyResolution,
             limitations: [
               "A avaliação é somente leitura e não cria autorização nem execução.",
-              "Dependências do plano ainda não possuem vínculo persistido com tarefas operacionais; dependências não vazias permanecem bloqueadas.",
-              "Classificação/limite de risco, orçamento autorizado, permissão por unidade, elegibilidade do executor-filho, idempotência persistida e adaptador de execução por unidade ainda não estão implementados.",
-              "O snapshot de elegibilidade da missão-pai não é reutilizado como prova de elegibilidade de uma futura tarefa-filha.",
-              "A aprovação do plano inteiro não equivale à aprovação individual desta unidade.",
+              "Permissão é derivada da autorização da unidade pela versão vigente do TR e do Blueprint.",
+              "Elegibilidade é verificada no inventário operacional atual; o despachante ainda revalida atomicamente a disponibilidade no momento da execução.",
+              "A chave de idempotência é persistida por unidade e a integração Manus é o adaptador de execução disponível.",
+              "O limite global de risco e os overrides estruturados do TR são resolvidos quando existe política SCP_GLOBAL_EXECUTION ativa; a classificação de risco da ação ainda não possui fonte verificável e permanece bloqueada.",
+              "A estimativa verificável de créditos por unidade, o teto aplicado por unidade/missão e o orçamento disponível com reservas/consumo transacional ainda não estão integrados; o gate de orçamento permanece bloqueado.",
+              "A autorização de decomposição decorre do TR validado; execução externa continua condicionada aos gates operacionais verificáveis.",
             ],
           };
         }),
@@ -988,8 +990,8 @@ export const appRouter = router({
                   "Divida o trabalho em unidades pequenas, com IDs T01, T02 etc., dependências explícitas e critérios objetivos de aceite.",
                   "Só proponha proposedAgentId dentre os agentes elegíveis fornecidos; se nenhum for adequado, use null e explique em agentRationale.",
                   "Não existe neste sistema um modelo de preço/crédito verificado por tarefa: estimatedCredits deve ser null em todas as tarefas e creditEstimateBasis deve declarar essa limitação. Não confunda saldo disponível do agente com custo estimado.",
-                  "Registre riscos e reversibilidade por tarefa e globalmente. approvalRequired deve ser true. Não execute, reserve, despache, altere status ou atribua agentes.",
-                  "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility.",
+                  "Registre riscos e reversibilidade por tarefa e globalmente. approvalRequired deve ser false, pois o operador já autorizou o escopo ao validar o TR. Não amplie o TR, não invente orçamento e não execute ações fora do escopo validado.",
+                  "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. approvalRequired deve ser false e approvalReason deve registrar que a autorização decorre do TR validado. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility.",
                 ].join("\n"),
               },
               {
@@ -1026,11 +1028,13 @@ export const appRouter = router({
           const existing = documents.find((document) => document.typeKey === "ACTION_PLAN" && document.documentKey === "ACTION_PLAN");
           const version = {
             content,
-            state: "PROPOSED",
+            state: "APPROVED",
             authorType: "SOFIA" as const,
             sourceDocumentVersionId: blueprintRecord.version.id,
             provenance: {
               source: "validated_TR_and_READY_BLUEPRINT",
+              authorizationMode: "VALIDATED_TR_SCOPE",
+              authorizationBasis: "operator_approved_TR",
               sourceTRVersionId: trRecord.version.id,
               sourceTRVersionNumber: trRecord.version.version,
               sourceBlueprintVersionId: blueprintRecord.version.id,
@@ -1038,7 +1042,7 @@ export const appRouter = router({
               eligibilityObservedAt: eligibility?.observedAt ?? null,
               eligibleAgentIds: eligibleAgents.map((agent: any) => agent.agentId),
             },
-            changeSummary: "Plano estruturado proposto pela SOFIA a partir do TR e Blueprint vigentes",
+            changeSummary: "Plano estruturado e autorizado automaticamente pela SOFIA a partir do TR validado e Blueprint vigente",
             contentHash,
             publishedAt: new Date(),
           };
@@ -1051,7 +1055,18 @@ export const appRouter = router({
               canViewAll: false,
               version,
             });
-            return { documentId: existing.id, version: createdVersion };
+            const registeredUnits = await db.registerMissionActionPlanUnits({
+              missionTaskId: missionRootId,
+              ownerId: ctx.user.id,
+              documentId: existing.id,
+              expectedVersion: createdVersion.version,
+              expectedContentHash: contentHash,
+            });
+            const materialized = await db.materializeApprovedMissionActionPlanUnits({
+              missionTaskId: missionRootId,
+              ownerId: ctx.user.id,
+            });
+            return { documentId: existing.id, version: createdVersion, registeredUnits, materialized };
           }
 
           const created = await db.createMissionDocumentWithVersion({
@@ -1063,37 +1078,18 @@ export const appRouter = router({
             title: "Plano de ação — " + mission.title,
             version,
           });
-          return { documentId: created.document.id, version: created.version };
-        }),
-      approveActionPlan: protectedProcedure
-        .input(z.object({
-          taskId: z.number().int().positive(),
-          documentId: z.number().int().positive(),
-          expectedVersion: z.number().int().positive(),
-          expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
-        }))
-        .mutation(async ({ input, ctx }) => {
-          const task = await db.getTaskById(input.taskId);
-          if (!task || task.createdBy !== ctx.user.id) {
-            throw new TRPCError({ code: "NOT_FOUND", message: "Somente o proprietário da missão pode aprovar o plano." });
-          }
-          const missionRootId = await db.getMissionRootTaskId(input.taskId);
-          if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
-          try {
-            return await db.approveMissionActionPlanVersion({
-              taskId: missionRootId,
-              documentId: input.documentId,
-              ownerId: ctx.user.id,
-              expectedVersion: input.expectedVersion,
-              expectedContentHash: input.expectedContentHash,
-            });
-          } catch (error) {
-            throw new TRPCError({
-              code: "PRECONDITION_FAILED",
-              message: error instanceof Error ? error.message : "Não foi possível aprovar a versão apresentada.",
-              cause: error,
-            });
-          }
+          const registeredUnits = await db.registerMissionActionPlanUnits({
+            missionTaskId: missionRootId,
+            ownerId: ctx.user.id,
+            documentId: created.document.id,
+            expectedVersion: created.version.version,
+            expectedContentHash: contentHash,
+          });
+          const materialized = await db.materializeApprovedMissionActionPlanUnits({
+            missionTaskId: missionRootId,
+            ownerId: ctx.user.id,
+          });
+          return { documentId: created.document.id, version: created.version, registeredUnits, materialized };
         }),
       reviseInitialTR: protectedProcedure.input(z.object({ taskId: z.number().int().positive(), content: z.string().trim().min(1).max(50000) }))
         .mutation(async ({ input, ctx }) => {

@@ -3,6 +3,7 @@ import * as db from "./db";
 import { buildTaskArtifactStorageReference, uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
 import { mirrorMissionToGitHub, mirrorTaskArtifactToGitHub } from "./githubMissionMirror";
+import { generateAndPersistMissionActionPlan } from "./actionPlanService";
 
 const MANUS_API_BASE = "https://api.manus.ai/v2";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -203,7 +204,9 @@ export async function prepareManusTaskPayload(
     currentTR?.content
       ? "O TR validado e integral da missão principal está anexado a esta mensagem como arquivo. Leia o anexo completo antes de planejar ou executar. O TR é a fonte normativa e seus limites são herdados pela tarefa filha; não o resuma, não o substitua e não solicite nova aprovação."
       : "Descrição da tarefa:\n" + (task.description ?? ""),
-    "ESCOPO ESPECÍFICO DESTA TAREFA (aplicável também a tarefas filhas):\n" + (task.description?.trim() || "Sem instrução adicional além do TR."),
+    "ESCOPO ESPECÍFICO DESTA TAREFA:\n" + (task.parentTaskId != null
+      ? task.description?.trim() || "Sem instrução adicional além do TR."
+      : "Missão principal: seguir o TR validado sem repetir a solicitação original."),
     "DOCS:\n" + JSON.stringify(documentMetadata),
     "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
@@ -316,7 +319,8 @@ export async function createManusTask(
   if (!task.agentId) throw new Error("A missão precisa de um agente responsável antes da execução.");
 
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
-  if (!credentials?.manusToken) {
+  const manusToken = credentials?.manusToken;
+  if (!manusToken) {
     throw new Error("O agente não possui uma API key Manus configurada.");
   }
 
@@ -324,7 +328,7 @@ export async function createManusTask(
     ? { text: preparedPrompt, attachments: [] as ManusPromptAttachment[] }
     : preparedPrompt ?? await prepareManusTaskPayload(task, continuationContext);
   const uploadedFileIds = await Promise.all(
-    prepared.attachments.map((attachment) => uploadManusPromptAttachment(credentials.manusToken, attachment)),
+    prepared.attachments.map((attachment) => uploadManusPromptAttachment(manusToken, attachment)),
   );
   const content = [
     { type: "text", text: prepared.text, visibility: "visible" },
@@ -335,7 +339,7 @@ export async function createManusTask(
       mime_type: prepared.attachments[index].contentType.split(";")[0],
     })),
   ];
-  const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
+  const response = await manusRequest<ManusTaskResponse>(manusToken, "/task.create", {
     method: "POST",
     body: JSON.stringify({
       title: task.title,
@@ -737,13 +741,14 @@ type MissionAgentUpdateResult = {
   updatedDocuments: number;
   createdChildTasks: number;
   missionContentComplete: boolean;
+  awaitingChildTasks: boolean;
 };
 
 const AGENT_WRITABLE_DOCUMENT_TYPES = new Set(["BLUEPRINT", "FR", "OR", "FOR", "CHECKPOINT", "HANDOFF"]);
 const DOCUMENT_STATES = new Set(["DRAFT", "READY", "ACTIVE", "PUBLISHED"]);
 
 async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages: ManusMessageEvent[]): Promise<MissionAgentUpdateResult> {
-  if (!task.agentId) return { updatedDocuments: 0, createdChildTasks: 0, missionContentComplete: false };
+  if (!task.agentId) return { updatedDocuments: 0, createdChildTasks: 0, missionContentComplete: false, awaitingChildTasks: false };
   const missionRootId = await db.getMissionRootTaskId(task.id);
   if (missionRootId == null) throw new Error("Não foi possível resolver a missão raiz para persistir os artefatos do agente.");
 
@@ -945,6 +950,15 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     }
   }
 
+  // Continue automatically once the receiving agent has persisted a READY Blueprint linked to the validated TR.
+  const actionPlanResult = await generateAndPersistMissionActionPlan({
+    missionTaskId: missionRootId,
+    ownerId: task.createdBy,
+  });
+  if (actionPlanResult.generated) {
+    console.log(`[Manus] ACTION_PLAN v${actionPlanResult.version} gerado e materializado automaticamente para a missão ${missionRootId}.`);
+  }
+
   const mirror = await mirrorMissionToGitHub(task.id);
   if (mirror.status !== "synced") {
     console.warn(
@@ -954,7 +968,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   }
 
   if (!completionCandidate || completionCandidate.execution_complete !== true) {
-    return { updatedDocuments, createdChildTasks, missionContentComplete: false };
+    return { updatedDocuments, createdChildTasks, missionContentComplete: false, awaitingChildTasks: false };
   }
 
   const planStepIds = Array.isArray(completionCandidate.plan_step_ids)
@@ -973,11 +987,17 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     && ["READY", "ACTIVE"].includes(latestByKey.get("BLUEPRINT")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FR")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FOR")?.latestVersion?.state);
-  const missionContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete;
+  const rootContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete;
+  const directChildren = task.id === missionRootId ? await db.getTasksByParentId(missionRootId) : [];
+  const childStatusNames = await Promise.all(directChildren.map((child: any) => db.getTaskStatusNameById(child.statusId)));
+  const awaitingChildTasks = rootContentComplete && directChildren.length > 0
+    && childStatusNames.some((statusName: string | null | undefined) => statusName?.toUpperCase() !== "DONE");
+  const missionContentComplete = rootContentComplete && !awaitingChildTasks;
   return {
     updatedDocuments,
     createdChildTasks,
     missionContentComplete,
+    awaitingChildTasks,
   };
 }
 
@@ -1217,6 +1237,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     updatedDocuments: 0,
     createdChildTasks: 0,
     missionContentComplete: false,
+    awaitingChildTasks: false,
   };
   try {
     if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
@@ -1242,6 +1263,16 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       });
       await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
       return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
+    }
+
+    if (normalizedStatus === "stopped" && agentUpdate.awaitingChildTasks) {
+      await db.updateTaskExecution(task.id, {
+        manusStatus: "awaiting_child_tasks",
+        creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+        completedAt: null,
+      });
+      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PROGRESS"));
+      return { taskId: task.id, manusStatus: "awaiting_child_tasks", creditsUsed: externalTask.credit_usage ?? null };
     }
 
     if (agentUpdate.missionContentComplete) {
@@ -1297,6 +1328,41 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   }
 
   return { taskId: task.id, manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus, creditsUsed: externalTask.credit_usage ?? null };
+}
+
+/**
+ * Closes a root mission only after every direct child task has reached DONE.
+ * The parent remains PROGRESS while its approved ACTION_PLAN units are pending.
+ */
+export async function syncAwaitingChildTaskMissions() {
+  const tasks = (await db.getAllTasksGlobal()).filter((task: any) =>
+    task.parentTaskId == null && task.manusStatus === "awaiting_child_tasks"
+  );
+  const doneStatusId = await db.getTaskStatusIdByName("DONE");
+  const results: Array<{ taskId: number; completed: boolean }> = [];
+
+  for (const parent of tasks) {
+    const children = await db.getTasksByParentId(parent.id);
+    if (children.length === 0) {
+      results.push({ taskId: parent.id, completed: false });
+      continue;
+    }
+    const statuses = await Promise.all(children.map((child: any) => db.getTaskStatusNameById(child.statusId)));
+    if (!statuses.every((statusName: string | null | undefined) => statusName?.toUpperCase() === "DONE")) {
+      results.push({ taskId: parent.id, completed: false });
+      continue;
+    }
+    const currentStatus = await db.getTaskStatusNameById(parent.statusId);
+    if (currentStatus?.toUpperCase() !== "PROGRESS") {
+      results.push({ taskId: parent.id, completed: false });
+      continue;
+    }
+    await db.updateTaskExecution(parent.id, { manusStatus: "stopped", completedAt: new Date() });
+    await updateTaskStatusAndMirror(parent.id, doneStatusId);
+    results.push({ taskId: parent.id, completed: true });
+    console.log("[Manus] Missão raiz " + parent.id + " concluída após todas as tarefas-filhas chegarem a DONE.");
+  }
+  return results;
 }
 
 export async function syncCompletedManusTaskReports(limit = 20) {
@@ -1355,6 +1421,7 @@ export async function syncRunningManusTasks() {
     && task.manusStatus !== "error"
     && task.manusStatus !== "waiting_credit"
     && task.manusStatus !== "execution_interrupted"
+    && task.manusStatus !== "awaiting_child_tasks"
   );
   const results = [];
 

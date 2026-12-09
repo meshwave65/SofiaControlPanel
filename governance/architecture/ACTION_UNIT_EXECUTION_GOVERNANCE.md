@@ -173,3 +173,31 @@ ARC e PGC fornecem avaliação contextual e evidências; não executam enforceme
 `refreshActionUnitDependencyEvidence` revalida a versão APPROVED mais recente do ACTION_PLAN, o hash SHA-256, a identidade Txx e o título persistido. Cada dependência declarada exige registro da mesma versão/hash, `operationalTaskId`, tarefa filha direta da missão raiz, mesmo proprietário e status `DONE`. Ausência, não materialização, estado diferente de DONE ou divergência de escopo produz BLOCKED com motivo. A avaliação grava evidência SYSTEM append-only e o endpoint `evaluateActionPlanUnit` consome o resultado junto à aprovação individual e à idempotency key persistidas.
 
 A evidência de dependência é um retrato da avaliação e é recalculada em cada consulta; não substitui revalidação transacional no futuro gate de dispatch. Nenhum estado operacional é alterado. A aprovação individual não equivale a UNIT_PERMISSION. Risco/política, orçamento, permissão granular, elegibilidade do executor e capacidade do adaptador continuam bloqueados. CI [43719391912](https://github.com/meshwave65/SofiaControlPanel/actions/runs/43719391912) validou TypeScript, testes, build, migrations 0010–0013 e barreira de dispatch em PostgreSQL descartável.
+
+
+## 15. AC-024 — autorização autônoma derivada do TR (2026-12-09)
+
+**Esta seção supersede as exigências de aprovação humana individual descritas nas seções anteriores.** O histórico AC-019–AC-023 continua válido como registro da evolução técnica e dos controles implementados, mas não define mais a política de aprovação do SCP.
+
+### Regra geral de autorização
+
+1. A aprovação humana do operador ocorre no TR. O TR validado define o escopo, os limites e os resultados autorizados.
+2. O ACTION_PLAN é uma decomposição subordinada ao TR. A SOFIA valida sua estrutura, dependências declaradas, integridade e vínculo às versões vigentes do TR e do Blueprint. Não solicita uma segunda aprovação humana.
+3. A autorização de cada unidade é derivada automaticamente do TR e registrada como evidência sistêmica versionada. Ela não é registrada como aprovação humana: `approvalUserId` e `approvedAt` permanecem nulos.
+4. O registro e a materialização estrutural das unidades são automáticos e idempotentes. As tarefas-filhas são criadas em `PAUSED`, sem agente, reserva, execução externa ou consumo de créditos.
+5. A passagem para `READY_FOR_DISPATCH` continua condicionada aos gates operacionais determinísticos e à revalidação transacional da identidade, hash, dependências, risco, orçamento, permissões, elegibilidade do executor e adaptador.
+6. A fronteira SQL de despacho valida novamente que o TR e o Blueprint que fundamentaram a autorização continuam sendo as versões vigentes. Mudança ou reorientação do TR invalida a autorização anterior para novos despachos.
+7. Uma aprovação humana adicional só pode existir como exceção concreta quando a ação ultrapassar o escopo autorizado pelo TR ou depender legitimamente de decisão humana. Não pode ser usada como etapa genérica de aprovação de plano ou unidade.
+
+### Compatibilidade e segurança
+
+- ACTION_PLAN legado já aprovado por um humano mantém seu registro histórico. Propostas antigas ainda em `PROPOSED` não são promovidas silenciosamente; devem ser regeneradas sob o contrato autônomo atual.
+- A autorização de decomposição não é autorização financeira ilimitada. Sem orçamento verificável, permissão, classificação de risco, elegibilidade específica e adaptador comprovados, a unidade permanece bloqueada.
+- O saldo de créditos do agente não é orçamento da missão nem estimativa de custo.
+- Nenhum gate desconhecido é interpretado como permitido.
+- O ARC/PGC continua consultivo e não recebe autoridade própria para aprovar, bloquear ou despachar.
+- A migration `0023_tr_scope_autonomous_action_plan.sql` substitui as barreiras de aprovação humana por evidência de autorização derivada do TR e preserva a defesa SQL de dispatch. A migration é preparada para CI/revisão e não deve ser aplicada em produção sem o processo de implantação correspondente.
+
+### Limite desta entrega
+
+A correção remove a aprovação humana do ACTION_PLAN e das unidades, registra a autorização derivada do TR e automatiza o registro/materialização em `PAUSED`. Ela **não** implementa por si só as fontes ainda ausentes de risco, orçamento, permissão granular, elegibilidade por unidade ou capacidade do adaptador. Enquanto essas fontes não existirem, o sistema deve continuar bloqueando o despacho, sem solicitar aprovação genérica ao operador e sem consumir créditos pagos.
