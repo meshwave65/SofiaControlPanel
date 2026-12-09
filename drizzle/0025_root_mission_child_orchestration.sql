@@ -34,7 +34,7 @@ BEGIN
          AND NEW."parentTaskId" IS NULL
          AND NEW."agentId" IS NULL
          AND NEW."manusTaskId" IS NULL
-         AND NEW."manusStatus" = 'awaiting_child_tasks'
+         AND NEW."manusStatus" IS NOT DISTINCT FROM 'awaiting_child_tasks'
        ) THEN
       RAISE EXCEPTION 'Execution blocked: PROGRESS requires a STAGED claim, an existing external execution resumed from PAUSED, or a non-executing root child-task coordinator';
     END IF;
