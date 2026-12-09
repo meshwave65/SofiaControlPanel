@@ -906,7 +906,6 @@ export const appRouter = router({
             agentEligible: false,
             idempotencyKey: dependencyEvidence.idempotencyKey,
             executionAdapterAvailable: false,
-            explicitUnitApproval: dependencyEvidence.unitApproved,
           });
 
           return {
@@ -928,7 +927,7 @@ export const appRouter = router({
               "Dependências do plano ainda não possuem vínculo persistido com tarefas operacionais; dependências não vazias permanecem bloqueadas.",
               "Classificação/limite de risco, orçamento autorizado, permissão por unidade, elegibilidade do executor-filho, idempotência persistida e adaptador de execução por unidade ainda não estão implementados.",
               "O snapshot de elegibilidade da missão-pai não é reutilizado como prova de elegibilidade de uma futura tarefa-filha.",
-              "A aprovação do plano inteiro não equivale à aprovação individual desta unidade.",
+              "A autorização de decomposição decorre do TR validado; execução externa continua condicionada aos gates operacionais verificáveis.",
             ],
           };
         }),
@@ -988,8 +987,8 @@ export const appRouter = router({
                   "Divida o trabalho em unidades pequenas, com IDs T01, T02 etc., dependências explícitas e critérios objetivos de aceite.",
                   "Só proponha proposedAgentId dentre os agentes elegíveis fornecidos; se nenhum for adequado, use null e explique em agentRationale.",
                   "Não existe neste sistema um modelo de preço/crédito verificado por tarefa: estimatedCredits deve ser null em todas as tarefas e creditEstimateBasis deve declarar essa limitação. Não confunda saldo disponível do agente com custo estimado.",
-                  "Registre riscos e reversibilidade por tarefa e globalmente. approvalRequired deve ser true. Não execute, reserve, despache, altere status ou atribua agentes.",
-                  "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility.",
+                  "Registre riscos e reversibilidade por tarefa e globalmente. approvalRequired deve ser false, pois o operador já autorizou o escopo ao validar o TR. Não amplie o TR, não invente orçamento e não execute ações fora do escopo validado.",
+                  "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. approvalRequired deve ser false e approvalReason deve registrar que a autorização decorre do TR validado. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility.",
                 ].join("\n"),
               },
               {
@@ -1026,11 +1025,13 @@ export const appRouter = router({
           const existing = documents.find((document) => document.typeKey === "ACTION_PLAN" && document.documentKey === "ACTION_PLAN");
           const version = {
             content,
-            state: "PROPOSED",
+            state: "APPROVED",
             authorType: "SOFIA" as const,
             sourceDocumentVersionId: blueprintRecord.version.id,
             provenance: {
               source: "validated_TR_and_READY_BLUEPRINT",
+              authorizationMode: "VALIDATED_TR_SCOPE",
+              authorizationBasis: "operator_approved_TR",
               sourceTRVersionId: trRecord.version.id,
               sourceTRVersionNumber: trRecord.version.version,
               sourceBlueprintVersionId: blueprintRecord.version.id,
@@ -1038,7 +1039,7 @@ export const appRouter = router({
               eligibilityObservedAt: eligibility?.observedAt ?? null,
               eligibleAgentIds: eligibleAgents.map((agent: any) => agent.agentId),
             },
-            changeSummary: "Plano estruturado proposto pela SOFIA a partir do TR e Blueprint vigentes",
+            changeSummary: "Plano estruturado e autorizado automaticamente pela SOFIA a partir do TR validado e Blueprint vigente",
             contentHash,
             publishedAt: new Date(),
           };
@@ -1051,7 +1052,18 @@ export const appRouter = router({
               canViewAll: false,
               version,
             });
-            return { documentId: existing.id, version: createdVersion };
+            const registeredUnits = await db.registerMissionActionPlanUnits({
+              missionTaskId: missionRootId,
+              ownerId: ctx.user.id,
+              documentId: existing.id,
+              expectedVersion: createdVersion.version,
+              expectedContentHash: contentHash,
+            });
+            const materialized = await db.materializeApprovedMissionActionPlanUnits({
+              missionTaskId: missionRootId,
+              ownerId: ctx.user.id,
+            });
+            return { documentId: existing.id, version: createdVersion, registeredUnits, materialized };
           }
 
           const created = await db.createMissionDocumentWithVersion({
@@ -1063,7 +1075,18 @@ export const appRouter = router({
             title: "Plano de ação — " + mission.title,
             version,
           });
-          return { documentId: created.document.id, version: created.version };
+          const registeredUnits = await db.registerMissionActionPlanUnits({
+            missionTaskId: missionRootId,
+            ownerId: ctx.user.id,
+            documentId: created.document.id,
+            expectedVersion: created.version.version,
+            expectedContentHash: contentHash,
+          });
+          const materialized = await db.materializeApprovedMissionActionPlanUnits({
+            missionTaskId: missionRootId,
+            ownerId: ctx.user.id,
+          });
+          return { documentId: created.document.id, version: created.version, registeredUnits, materialized };
         }),
       approveActionPlan: protectedProcedure
         .input(z.object({
