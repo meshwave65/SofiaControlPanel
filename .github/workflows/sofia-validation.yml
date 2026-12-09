@@ -42,7 +42,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0023 and dispatch boundary
+    name: PostgreSQL migrations 0010–0025 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -135,6 +135,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0023_tr_scope_autonomous_action_plan.sql
+      - name: Apply migration 0025 root mission child orchestration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0025_root_mission_child_orchestration.sql
+      - name: Verify root child orchestration without execution claim
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/root-mission-child-orchestration-test.sql
       - name: Verify canonical mission registry and parameter compatibility
         env:
           PGPASSWORD: postgres
