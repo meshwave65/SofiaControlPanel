@@ -56,10 +56,11 @@ BEGIN
   VALUES (root_id, (SELECT id FROM sofia."missionDocumentTypes" WHERE "typeKey" = 'ACTION_PLAN'), 'ACTION_PLAN', 'Action plan')
   RETURNING id INTO action_plan_document_id;
   INSERT INTO sofia."missionDocumentVersions" (
-    "documentId", version, state, content, "authorType", "sourceDocumentVersionId", "contentHash"
+    "documentId", version, state, content, "authorType", "sourceDocumentVersionId", "contentHash", provenance
   )
   VALUES (
-    action_plan_document_id, 1, 'APPROVED', action_plan_content, 'HUMAN', blueprint_version_id, action_plan_hash
+    action_plan_document_id, 1, 'APPROVED', action_plan_content, 'SOFIA', blueprint_version_id, action_plan_hash,
+    jsonb_build_object('authorizationMode', 'VALIDATED_TR_SCOPE', 'sourceTRVersionId', tr_version_id)
   )
   RETURNING id INTO action_plan_version_id;
 
@@ -86,28 +87,45 @@ BEGIN
   INSERT INTO sofia."missionActionUnits" (
     "missionTaskId", "actionPlanDocumentId", "actionPlanVersionId", "actionPlanVersionNumber",
     "actionPlanContentHash", "unitId", "unitTitle", "idempotencyKey",
-    state
+    state, "governanceEvidence"
   )
   VALUES (
     root_id, action_plan_document_id, action_plan_version_id, 1,
     action_plan_hash, 'T01', 'Unidade autorizada', 'fixture-idempotency-key-0001',
-    'AWAITING_APPROVAL'
+    'AWAITING_APPROVAL',
+    jsonb_build_object('registration', jsonb_build_object('source', 'ci_fixture'))
   );
 
-  -- A unit is registered without an operational child; owner approval is a separate transition.
-  UPDATE sofia."missionActionUnits"
-     SET state = 'APPROVED', "approvalUserId" = owner_id, "approvedAt" = now()
-   WHERE "missionTaskId" = root_id AND "unitId" = 'T01';
-
-  -- Approval identity is immutable after it has been recorded.
+  -- A unit without TR-derived authorization cannot advance to APPROVED.
   BEGIN
     UPDATE sofia."missionActionUnits"
-       SET "approvalUserId" = owner_id + 100000
+       SET state = 'APPROVED'
      WHERE "missionTaskId" = root_id AND "unitId" = 'T01';
-    RAISE EXCEPTION 'TEST FAILURE: individual approval identity was mutable';
+    RAISE EXCEPTION 'TEST FAILURE: unit without authorization evidence was approved';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE 'TEST FAILURE:%' THEN RAISE; END IF;
   END;
+
+  -- The exact validated TR and current Blueprint authorize the unit automatically.
+  UPDATE sofia."missionActionUnits"
+     SET state = 'APPROVED',
+         "governanceEvidence" = "governanceEvidence" || jsonb_build_object(
+           'authorization', jsonb_build_object(
+             'mode', 'VALIDATED_TR_SCOPE',
+             'trDocumentVersionId', tr_version_id,
+             'actionPlanVersionId', action_plan_version_id,
+             'actionPlanContentHash', action_plan_hash,
+             'dispatchPerformed', false
+           )
+         )
+   WHERE "missionTaskId" = root_id AND "unitId" = 'T01';
+
+  IF (SELECT "approvalUserId" FROM sofia."missionActionUnits"
+       WHERE "missionTaskId" = root_id AND "unitId" = 'T01') IS NOT NULL
+     OR (SELECT "approvedAt" FROM sofia."missionActionUnits"
+       WHERE "missionTaskId" = root_id AND "unitId" = 'T01') IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILURE: automatic TR authorization was incorrectly recorded as human approval';
+  END IF;
 
   -- Materialization links the PAUSED child while the unit remains APPROVED.
   -- This must not create an execution authorization or fire the dispatch trigger.
@@ -159,7 +177,7 @@ BEGIN
     IF SQLERRM LIKE 'TEST FAILURE:%' THEN RAISE; END IF;
   END;
 
-  -- A linked PAUSED child is still blocked from STAGED until all gates separately
+  -- A linked PAUSED child is still blocked from STAGED until all operational gates
   -- advance the unit to READY_FOR_DISPATCH.
   BEGIN
     UPDATE sofia.tasks
@@ -174,7 +192,7 @@ BEGIN
      SET state = 'READY_FOR_DISPATCH'
    WHERE "missionTaskId" = root_id AND "unitId" = 'T01';
 
-  -- Only the exact approved, linked and dispatch-ready unit can reach the callback.
+  -- Only the exact TR-authorized, linked and dispatch-ready unit can reach the callback.
   -- Vault has no secrets in this fixture, so no network request is made.
   UPDATE sofia.tasks
      SET "statusId" = (SELECT id FROM sofia."taskStatuses" WHERE name = 'STAGED')
