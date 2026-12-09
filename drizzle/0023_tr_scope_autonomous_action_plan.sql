@@ -317,8 +317,6 @@ BEGIN
         RAISE EXCEPTION 'Sofia dispatch blocked: current ACTION_PLAN is not approved or has no integrity hash';
       END IF;
 
-      IF latest_action_plan_authorization_mode = 'VALIDATED_TR_SCOPE'
-         OR latest_action_plan_provenance_action = 'explicit_human_approval' THEN
         SELECT version_row.id, version_row.state
           INTO latest_tr_version_id, latest_tr_state
           FROM sofia."missionDocuments" document_row
@@ -349,10 +347,7 @@ BEGIN
            OR latest_blueprint_state NOT IN ('READY', 'ACTIVE')
            OR latest_blueprint_tr_version_id IS DISTINCT FROM latest_tr_version_id THEN
           RAISE EXCEPTION 'Sofia dispatch blocked: ACTION_PLAN authorization is stale against the current TR/Blueprint';
-        END IF;
-      END IF;
-
-      IF to_regclass('sofia."missionActionUnits"') IS NULL THEN
+        END IF;\n\n      IF to_regclass('sofia."missionActionUnits"') IS NULL THEN
         RAISE EXCEPTION 'Sofia dispatch blocked: action-unit governance migration is not installed';
       END IF;
 
