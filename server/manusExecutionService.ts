@@ -337,7 +337,7 @@ export async function createManusTask(
       mime_type: prepared.attachments[index].contentType.split(";")[0],
     })),
   ];
-  const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.create", {
+  const response = await manusRequest<ManusTaskResponse>(manusToken, "/task.create", {
     method: "POST",
     body: JSON.stringify({
       title: task.title,
