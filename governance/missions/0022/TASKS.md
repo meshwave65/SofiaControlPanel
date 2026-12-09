@@ -33,4 +33,4 @@
 
 ## Aviso de validade — revisão de escopo 2026-12-09
 
-O quadro acima pertence ao escopo original da missão e fica preservado como histórico. **Não despachar nem executar suas tarefas 22.1–22.6** até a aprovação do `TR-v0.1.0-DRAFT.md` e a publicação de um novo BP pelo agente atribuído. A decomposição executável revisada está no TR em estado DRAFT e ainda não é autorização de execução.
+O quadro acima pertence ao escopo original da missão e fica preservado como histórico. Este quadro permanece como histórico do escopo inicial. O TR v0.1.0 foi aprovado em 2026-12-09 e redefine o escopo vigente. O agente executor deverá reconciliar a execução já iniciada, sem reiniciar ou duplicar entregas, e publicar/atualizar o BP vigente vinculado ao TR aprovado.
