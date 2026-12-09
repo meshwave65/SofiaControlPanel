@@ -214,6 +214,13 @@ DECLARE
   latest_action_plan_version_id integer;
   latest_action_plan_state text;
   latest_action_plan_hash text;
+  latest_action_plan_authorization_mode text;
+  latest_action_plan_source_tr_id text;
+  latest_action_plan_source_blueprint_id integer;
+  latest_tr_version_id integer;
+  latest_blueprint_version_id integer;
+  latest_blueprint_state text;
+  latest_blueprint_tr_version_id integer;
   action_plan_document_exists boolean := false;
   authorized_unit_row_id integer;
   authorized_unit_id text;
@@ -263,8 +270,13 @@ BEGIN
       RAISE EXCEPTION 'Sofia dispatch blocked: root mission could not be resolved for task %', NEW.id;
     END IF;
 
-    SELECT version_row.id, version_row.state, version_row."contentHash"
-      INTO latest_action_plan_version_id, latest_action_plan_state, latest_action_plan_hash
+    SELECT version_row.id, version_row.state, version_row."contentHash",
+           version_row.provenance ->> 'authorizationMode',
+           version_row.provenance ->> 'sourceTRVersionId',
+           version_row."sourceDocumentVersionId"
+      INTO latest_action_plan_version_id, latest_action_plan_state, latest_action_plan_hash,
+           latest_action_plan_authorization_mode, latest_action_plan_source_tr_id,
+           latest_action_plan_source_blueprint_id
       FROM sofia."missionDocuments" document_row
       JOIN sofia."missionDocumentTypes" type_row ON type_row.id = document_row."documentTypeId"
       JOIN sofia."missionDocumentVersions" version_row ON version_row."documentId" = document_row.id
@@ -296,6 +308,39 @@ BEGIN
         RAISE EXCEPTION 'Sofia dispatch blocked: current ACTION_PLAN is not approved or has no integrity hash';
       END IF;
 
+      IF latest_action_plan_authorization_mode = 'VALIDATED_TR_SCOPE' THEN
+        SELECT version_row.id
+          INTO latest_tr_version_id
+          FROM sofia."missionDocuments" document_row
+          JOIN sofia."missionDocumentTypes" type_row ON type_row.id = document_row."documentTypeId"
+          JOIN sofia."missionDocumentVersions" version_row ON version_row."documentId" = document_row.id
+         WHERE document_row."taskId" = mission_id
+           AND document_row."documentKey" = 'TR'
+           AND type_row."typeKey" = 'TR'
+           AND version_row.state IN ('VALIDATED', 'ACTIVE', 'REORIENTED')
+         ORDER BY version_row.version DESC
+         LIMIT 1;
+
+        SELECT version_row.id, version_row.state, version_row."sourceDocumentVersionId"
+          INTO latest_blueprint_version_id, latest_blueprint_state, latest_blueprint_tr_version_id
+          FROM sofia."missionDocuments" document_row
+          JOIN sofia."missionDocumentTypes" type_row ON type_row.id = document_row."documentTypeId"
+          JOIN sofia."missionDocumentVersions" version_row ON version_row."documentId" = document_row.id
+         WHERE document_row."taskId" = mission_id
+           AND document_row."documentKey" = 'BLUEPRINT'
+           AND type_row."typeKey" = 'BLUEPRINT'
+         ORDER BY version_row.version DESC
+         LIMIT 1;
+
+        IF latest_tr_version_id IS NULL
+           OR latest_tr_version_id::text IS DISTINCT FROM latest_action_plan_source_tr_id
+           OR latest_blueprint_version_id IS DISTINCT FROM latest_action_plan_source_blueprint_id
+           OR latest_blueprint_state NOT IN ('READY', 'ACTIVE')
+           OR latest_blueprint_tr_version_id IS DISTINCT FROM latest_tr_version_id THEN
+          RAISE EXCEPTION 'Sofia dispatch blocked: ACTION_PLAN authorization is stale against the current TR/Blueprint';
+        END IF;
+      END IF;
+
       IF to_regclass('sofia."missionActionUnits"') IS NULL THEN
         RAISE EXCEPTION 'Sofia dispatch blocked: action-unit governance migration is not installed';
       END IF;
@@ -316,6 +361,7 @@ BEGIN
              AND "governanceEvidence" #>> '{authorization,mode}' = 'VALIDATED_TR_SCOPE'
              AND "governanceEvidence" #>> '{authorization,actionPlanVersionId}' = "actionPlanVersionId"::text
              AND "governanceEvidence" #>> '{authorization,actionPlanContentHash}' = "actionPlanContentHash"
+             AND "governanceEvidence" #>> '{authorization,trDocumentVersionId}' = latest_tr_version_id::text
            )
          )
        LIMIT 1;
