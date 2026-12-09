@@ -4,6 +4,74 @@ import { invokeLLM } from "./_core/llm";
 import { extractTextContent } from "./messageService";
 import { validateActionPlan } from "./actionPlan";
 
+/**
+ * Validates the model's JSON response and, on schema/semantic failure, asks
+ * the model for one constrained repair before anything is persisted.
+ */
+export async function validateOrRepairActionPlan(
+  rawContent: string,
+  eligibleAgentIds: number[],
+) {
+  let validationError = "A resposta inicial não pôde ser validada.";
+  try {
+    const parsed = JSON.parse(rawContent);
+    try {
+      return validateActionPlan(parsed, eligibleAgentIds);
+    } catch (error) {
+      validationError = error instanceof Error ? error.message : String(error);
+    }
+  } catch (error) {
+    validationError = error instanceof Error ? error.message : String(error);
+  }
+
+  const repairResponse = await invokeLLM({
+    messages: [
+      {
+        role: "system",
+        content: [
+          "Você é um reparador estrito de ACTION_PLAN JSON.",
+          "Retorne somente JSON válido, sem Markdown, comentários ou cercas de código.",
+          "Preserve o objetivo, as tarefas, os IDs, os títulos, as descrições e as dependências do plano original. Não amplie escopo nem invente recursos.",
+          "Corrija os tipos conforme o contrato: acceptanceCriteria é string não vazia; reversibility é string não vazia; approvalReason é string não vazia; creditEstimateBasis é string não vazia; risks e dependsOn são arrays de strings; proposedAgentId é número inteiro elegível ou null; estimatedCredits é sempre null.",
+          "Se acceptanceCriteria veio como booleano ou array, transforme o conteúdo em um critério textual verificável baseado apenas na descrição da tarefa, no TR e no Blueprint.",
+          "Se reversibility veio como booleano ou array, transforme o conteúdo em uma explicação textual fiel, sem afirmar reversibilidade que não esteja sustentada.",
+          "approvalRequired deve ser false e approvalReason deve declarar que a autorização de escopo foi herdada do TR validado.",
+          "Remova propriedades que não pertençam ao schema. Não altere IDs ou dependências para contornar validação.",
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: [
+          "Erros de validação da resposta anterior:",
+          validationError,
+          "",
+          "Resposta JSON original:",
+          rawContent,
+        ].join("\n"),
+      },
+    ],
+    toolChoice: "none",
+    maxTokens: 6000,
+  });
+
+  const repairedContent = extractTextContent(repairResponse.choices?.[0]?.message?.content);
+  let repaired: unknown;
+  try {
+    repaired = JSON.parse(repairedContent);
+  } catch {
+    throw new Error("A tentativa de reparo do ACTION_PLAN não retornou JSON válido.");
+  }
+
+  try {
+    return validateActionPlan(repaired, eligibleAgentIds);
+  } catch (error) {
+    throw new Error(
+      "ACTION_PLAN continuou inválido após uma tentativa de reparo: "
+      + (error instanceof Error ? error.message : String(error)),
+    );
+  }
+}
+
 export async function generateAndPersistMissionActionPlan(input: {
   missionTaskId: number;
   ownerId: number;
@@ -75,7 +143,7 @@ export async function generateAndPersistMissionActionPlan(input: {
           "Só proponha proposedAgentId dentre os agentes elegíveis fornecidos; se nenhum for adequado, use null e explique em agentRationale.",
           "Não existe neste sistema um modelo de preço/crédito verificado por tarefa: estimatedCredits deve ser null em todas as tarefas e creditEstimateBasis deve declarar essa limitação. Não confunda saldo disponível do agente com custo estimado.",
           "approvalRequired deve ser false, pois o operador já autorizou o escopo ao validar o TR. Não amplie o TR, não invente orçamento e não execute ações fora do escopo validado.",
-          "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility.",
+          "Retorne exatamente as propriedades do schema: schemaVersion, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired, approvalReason. Cada tarefa: id, title, description, dependsOn, proposedAgentId, agentRationale, estimatedCredits, creditEstimateBasis, acceptanceCriteria, risks, reversibility. acceptanceCriteria e reversibility devem ser strings não vazias (nunca booleanos ou arrays); approvalReason e creditEstimateBasis também devem ser strings não vazias; risks e dependsOn são arrays de strings; estimatedCredits é null.",
         ].join("\n"),
       },
       {
@@ -90,13 +158,11 @@ export async function generateAndPersistMissionActionPlan(input: {
     maxTokens: 6000,
   });
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(extractTextContent(response.choices?.[0]?.message?.content));
-  } catch {
-    throw new Error("A SOFIA não retornou um ACTION_PLAN JSON válido; nenhuma proposta foi persistida.");
-  }
-  const plan = validateActionPlan(parsed, eligibleAgents.map((agent: any) => agent.agentId));
+  const rawContent = extractTextContent(response.choices?.[0]?.message?.content);
+  const plan = await validateOrRepairActionPlan(
+    rawContent,
+    eligibleAgents.map((agent: any) => agent.agentId),
+  );
   const content = JSON.stringify(plan, null, 2);
   const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
   const version = {
