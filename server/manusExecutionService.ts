@@ -204,9 +204,9 @@ export async function prepareManusTaskPayload(
     currentTR?.content
       ? "O TR validado e integral da missão principal está anexado a esta mensagem como arquivo. Leia o anexo completo antes de planejar ou executar. O TR é a fonte normativa e seus limites são herdados pela tarefa filha; não o resuma, não o substitua e não solicite nova aprovação."
       : "Descrição da tarefa:\n" + (task.description ?? ""),
-    "ESCOPO ESPECÍFICO DESTA TAREFA (aplicável também a tarefas filhas):\n" + (task.parentTaskId == null
-      ? "O escopo integral da missão principal está definido no TR validado; não repita a descrição original."
-      : (task.description?.trim() || "Sem instrução adicional além do TR.")),
+    "ESCOPO ESPECÍFICO DESTA TAREFA:\n" + (task.parentTaskId != null
+      ? task.description?.trim() || "Sem instrução adicional além do TR."
+      : "Missão principal: seguir o TR validado sem repetir a solicitação original."),
     "DOCS:\n" + JSON.stringify(documentMetadata),
     "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
@@ -380,9 +380,8 @@ export async function stopManusTask(task: NonNullable<LocalTask>, allowAlreadySt
   if (!task.agentId || !task.manusTaskId) throw new Error("A tarefa não possui executor e execução Manus atribuídos.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
-  const manusToken = credentials.manusToken;
 
-  const before = await getManusTaskDetail(task, manusToken);
+  const before = await getManusTaskDetail(task, credentials.manusToken);
   if (before.status === "stopped" && allowAlreadyStopped) {
     return {
       status: "stopped" as const,
@@ -395,12 +394,12 @@ export async function stopManusTask(task: NonNullable<LocalTask>, allowAlreadySt
     throw new Error(`A execução Manus não está em estado running (estado atual: ${before.status}). Atualize a missão antes de tentar pausar.`);
   }
 
-  await manusRequest<ManusTaskResponse>(manusToken, "/task.stop", {
+  await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.stop", {
     method: "POST",
     body: JSON.stringify({ task_id: task.manusTaskId }),
   });
 
-  const after = await getManusTaskDetail(task, manusToken);
+  const after = await getManusTaskDetail(task, credentials.manusToken);
   if (after.status !== "stopped") {
     throw new Error(`A Manus aceitou a solicitação, mas o estado confirmado ainda é ${after.status}. A missão local não foi marcada como pausada.`);
   }
@@ -417,8 +416,7 @@ export async function sendManusMessage(task: NonNullable<LocalTask>, text: strin
   if (!task.agentId || !task.manusTaskId) throw new Error("A missão não possui execução Manus para retomar.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
-  const manusToken = credentials.manusToken;
-  return manusRequest<ManusTaskResponse>(manusToken, "/task.sendMessage", {
+  return manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.sendMessage", {
     method: "POST",
     body: JSON.stringify({ task_id: task.manusTaskId, message: { content: [{ type: "text", text, visibility: "visible" }] } }),
   });
@@ -432,9 +430,8 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
   if (!task.agentId || !task.manusTaskId) throw new Error("A tarefa não possui executor e execução Manus atribuídos.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
-  const manusToken = credentials.manusToken;
 
-  const before = await getManusTaskDetail(task, manusToken);
+  const before = await getManusTaskDetail(task, credentials.manusToken);
   if (before.status === "running") {
     return { resumed: true, status: "running" as const };
   }
@@ -445,7 +442,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
     throw new Error("A Manus não confirmou que os processos em segundo plano terminaram. A retomada foi bloqueada.");
   }
 
-  await manusRequest<ManusTaskResponse>(manusToken, "/task.sendMessage", {
+  await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.sendMessage", {
     method: "POST",
     body: JSON.stringify({
       task_id: task.manusTaskId,
@@ -459,7 +456,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
     }),
   });
 
-  const after = await getManusTaskDetail(task, manusToken);
+  const after = await getManusTaskDetail(task, credentials.manusToken);
   if (after.status === "error") {
     throw new Error("A Manus retornou erro ao retomar a execução.");
   }
@@ -476,7 +473,6 @@ async function listManusMessages(
   if (!task.agentId || !task.manusTaskId) return [];
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) return [];
-  const manusToken = credentials.manusToken;
 
   const limit = Math.min(200, Math.max(1, options.limit ?? 20));
   const messages: ManusMessageEvent[] = [];
@@ -487,7 +483,7 @@ async function listManusMessages(
     const params = new URLSearchParams({ task_id: task.manusTaskId, order: "desc", limit: String(limit) });
     if (cursor) params.set("cursor", cursor);
     const response = await manusRequest<ManusMessagesResponse>(
-      manusToken,
+      credentials.manusToken,
       `/task.listMessages?${params.toString()}`,
       { method: "GET" },
     );
@@ -954,6 +950,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     }
   }
 
+  // Continue automatically once the receiving agent has persisted a READY Blueprint linked to the validated TR.
   const actionPlanResult = await generateAndPersistMissionActionPlan({
     missionTaskId: missionRootId,
     ownerId: task.createdBy,
@@ -1062,14 +1059,13 @@ export async function syncAgentCredits(agentId: number) {
   if (!credentials?.manusToken) {
     throw new Error("O agente não possui uma API key Manus configurada.");
   }
-  const manusToken = credentials.manusToken;
 
   const response = await manusRequest<ManusTaskResponse & {
     request_id?: string;
     total_credits?: unknown;
     data?: unknown;
   }>(
-    manusToken,
+    credentials.manusToken,
     "/usage.availableCredits",
     { method: "GET" },
   );
@@ -1126,10 +1122,9 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (!task.agentId || !task.manusTaskId) return null;
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) return null;
-  const manusToken = credentials.manusToken;
 
   const response = await manusRequest<ManusTaskResponse>(
-    manusToken,
+    credentials.manusToken,
     `/task.detail?task_id=${encodeURIComponent(task.manusTaskId)}`,
     { method: "GET" },
   );
@@ -1335,15 +1330,18 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   return { taskId: task.id, manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus, creditsUsed: externalTask.credit_usage ?? null };
 }
 
-/** Closes a root mission only after every direct child task has reached DONE. */
+/**
+ * Closes a root mission only after every direct child task has reached DONE.
+ * The parent remains PROGRESS while its approved ACTION_PLAN units are pending.
+ */
 export async function syncAwaitingChildTaskMissions() {
-  const waitingRoots = (await db.getAllTasksGlobal()).filter((task: any) =>
+  const tasks = (await db.getAllTasksGlobal()).filter((task: any) =>
     task.parentTaskId == null && task.manusStatus === "awaiting_child_tasks"
   );
   const doneStatusId = await db.getTaskStatusIdByName("DONE");
   const results: Array<{ taskId: number; completed: boolean }> = [];
 
-  for (const parent of waitingRoots) {
+  for (const parent of tasks) {
     const children = await db.getTasksByParentId(parent.id);
     if (children.length === 0) {
       results.push({ taskId: parent.id, completed: false });
@@ -1362,7 +1360,7 @@ export async function syncAwaitingChildTaskMissions() {
     await db.updateTaskExecution(parent.id, { manusStatus: "stopped", completedAt: new Date() });
     await updateTaskStatusAndMirror(parent.id, doneStatusId);
     results.push({ taskId: parent.id, completed: true });
-    console.log(`[Manus] Missão raiz ${parent.id} concluída após todas as tarefas-filhas chegarem a DONE.`);
+    console.log("[Manus] Missão raiz " + parent.id + " concluída após todas as tarefas-filhas chegarem a DONE.");
   }
   return results;
 }
