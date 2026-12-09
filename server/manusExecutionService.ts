@@ -204,7 +204,9 @@ export async function prepareManusTaskPayload(
     currentTR?.content
       ? "O TR validado e integral da missão principal está anexado a esta mensagem como arquivo. Leia o anexo completo antes de planejar ou executar. O TR é a fonte normativa e seus limites são herdados pela tarefa filha; não o resuma, não o substitua e não solicite nova aprovação."
       : "Descrição da tarefa:\n" + (task.description ?? ""),
-    "ESCOPO ESPECÍFICO DESTA TAREFA (aplicável também a tarefas filhas):\n" + (task.description?.trim() || "Sem instrução adicional além do TR."),
+    "ESCOPO ESPECÍFICO DESTA TAREFA:\n" + (task.parentTaskId != null
+      ? task.description?.trim() || "Sem instrução adicional além do TR."
+      : "Missão principal: seguir o TR validado sem repetir a solicitação original."),
     "DOCS:\n" + JSON.stringify(documentMetadata),
     "CHECKLIST:\n" + JSON.stringify(missionInventoryCheck),
     workflowInstructions.join("\n"),
