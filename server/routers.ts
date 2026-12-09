@@ -15,6 +15,7 @@ import { buildSofiaConversation, buildSofiaGeneralConversation, extractTextConte
 import { validateActionPlan, ActionPlanSchema } from "./actionPlan";
 import { evaluateExecutionGate } from "./executionGovernance";
 import { refreshActionUnitDependencyEvidence } from "./actionUnitGateEvidence";
+import { resolveMissionExecutionPolicy } from "./executionPolicyService";
 
 async function generateInitialMissionTR(title: string, description?: string | null, origin: "human" | "system" = "human"): Promise<string> {
   const response = await invokeLLM({
@@ -814,6 +815,9 @@ export const appRouter = router({
           const blueprintDocument = documents.find((document) =>
             document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT"
           );
+          const trDocument = documents.find((document) =>
+            document.typeKey === "TR" && document.documentKey === "TR"
+          );
           let sourceVersionsCurrent = false;
           if (blueprintDocument?.latestVersion
             && blueprintDocument.latestVersion.id === planVersionResult.version.sourceDocumentVersionId
@@ -824,9 +828,6 @@ export const appRouter = router({
               blueprintDocument.latestVersion.version,
               ctx.user.id,
               false,
-            );
-            const trDocument = documents.find((document) =>
-              document.typeKey === "TR" && document.documentKey === "TR"
             );
             if (blueprintResult && trDocument?.latestVersion
               && ["VALIDATED", "ACTIVE", "REORIENTED"].includes(trDocument.latestVersion.state)
@@ -871,12 +872,33 @@ export const appRouter = router({
           }
           const permissionGranted = dependencyEvidence.unitAuthorized && sourceVersionsCurrent;
           const agentEligible = eligibleAgentIds.length > 0;
+          let executionPolicyResolution: Awaited<ReturnType<typeof resolveMissionExecutionPolicy>> = {
+            available: false,
+            reason: "validated_tr_missing",
+            detail: "TR vigente não localizado para resolver a política efetiva.",
+          };
+          if (sourceVersionsCurrent && trDocument?.latestVersion?.id) {
+            try {
+              executionPolicyResolution = await resolveMissionExecutionPolicy({
+                missionTaskId: missionRootId,
+                trVersionId: trDocument.latestVersion.id,
+              });
+            } catch (error) {
+              executionPolicyResolution = {
+                available: false,
+                reason: "database_unavailable",
+                detail: error instanceof Error ? error.message : "Falha ao consultar a política efetiva.",
+              };
+            }
+          }
           const gate = evaluateExecutionGate({
             planApproved: actionPlanDocument.latestVersion.state === "APPROVED",
             sourceVersionsCurrent,
             dependenciesCompleted: dependencyEvidence.decision === "VERIFIED",
             riskClass: null,
-            maximumAllowedRisk: null,
+            maximumAllowedRisk: executionPolicyResolution.available
+              ? executionPolicyResolution.effective.limits.maximumAllowedRisk
+              : null,
             estimatedCredits: unit.estimatedCredits,
             availableBudgetCredits: null,
             budgetEstimateVerified: false,
@@ -900,12 +922,14 @@ export const appRouter = router({
             },
             gate,
             dependencyEvidence,
+            executionPolicy: executionPolicyResolution,
             limitations: [
               "A avaliação é somente leitura e não cria autorização nem execução.",
               "Permissão é derivada da autorização da unidade pela versão vigente do TR e do Blueprint.",
               "Elegibilidade é verificada no inventário operacional atual; o despachante ainda revalida atomicamente a disponibilidade no momento da execução.",
               "A chave de idempotência é persistida por unidade e a integração Manus é o adaptador de execução disponível.",
-              "Classificação/limite de risco, estimativa verificável de créditos por unidade e teto de orçamento autorizado continuam sem fonte de dados/política; por isso permanecem bloqueados.",
+              "O limite global de risco e os overrides estruturados do TR são resolvidos quando existe política SCP_GLOBAL_EXECUTION ativa; a classificação de risco da ação ainda não possui fonte verificável e permanece bloqueada.",
+              "A estimativa verificável de créditos por unidade, o teto aplicado por unidade/missão e o orçamento disponível com reservas/consumo transacional ainda não estão integrados; o gate de orçamento permanece bloqueado.",
               "A autorização de decomposição decorre do TR validado; execução externa continua condicionada aos gates operacionais verificáveis.",
             ],
           };
