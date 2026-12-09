@@ -199,8 +199,8 @@ $function$;
 REVOKE ALL ON FUNCTION sofia.validate_mission_action_unit() FROM PUBLIC, anon, authenticated;
 
 -- Automatically dispatch eligible STAGED tasks to the Sofia backend.
--- For missions with an ACTION_PLAN, only an explicitly approved and persisted
--- operational unit may reach this callback. Legacy missions without ACTION_PLAN
+-- For missions with an ACTION_PLAN, only a TR-authorized, persisted and
+-- dispatch-ready operational unit may reach this callback. Legacy missions without ACTION_PLAN
 -- retain the original automatic-dispatch behavior.
 -- The URL and shared secret are stored encrypted in Supabase Vault:
 --   sofia_dispatch_url
@@ -221,7 +221,6 @@ DECLARE
   latest_action_plan_state text;
   latest_action_plan_hash text;
   latest_action_plan_authorization_mode text;
-  latest_action_plan_provenance_action text;
   latest_action_plan_source_tr_id text;
   latest_action_plan_source_blueprint_id integer;
   latest_tr_version_id integer;
@@ -280,12 +279,11 @@ BEGIN
 
     SELECT version_row.id, version_row.state, version_row."contentHash",
            version_row.provenance ->> 'authorizationMode',
-           version_row.provenance ->> 'action',
            version_row.provenance ->> 'sourceTRVersionId',
            version_row."sourceDocumentVersionId"
       INTO latest_action_plan_version_id, latest_action_plan_state, latest_action_plan_hash,
-           latest_action_plan_authorization_mode, latest_action_plan_provenance_action,
-           latest_action_plan_source_tr_id, latest_action_plan_source_blueprint_id
+           latest_action_plan_authorization_mode, latest_action_plan_source_tr_id,
+           latest_action_plan_source_blueprint_id
       FROM sofia."missionDocuments" document_row
       JOIN sofia."missionDocumentTypes" type_row ON type_row.id = document_row."documentTypeId"
       JOIN sofia."missionDocumentVersions" version_row ON version_row."documentId" = document_row.id
