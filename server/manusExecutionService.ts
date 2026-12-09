@@ -317,7 +317,8 @@ export async function createManusTask(
   if (!task.agentId) throw new Error("A missão precisa de um agente responsável antes da execução.");
 
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
-  if (!credentials?.manusToken) {
+  const manusToken = credentials?.manusToken;
+  if (!manusToken) {
     throw new Error("O agente não possui uma API key Manus configurada.");
   }
 
@@ -325,7 +326,7 @@ export async function createManusTask(
     ? { text: preparedPrompt, attachments: [] as ManusPromptAttachment[] }
     : preparedPrompt ?? await prepareManusTaskPayload(task, continuationContext);
   const uploadedFileIds = await Promise.all(
-    prepared.attachments.map((attachment) => uploadManusPromptAttachment(credentials.manusToken, attachment)),
+    prepared.attachments.map((attachment) => uploadManusPromptAttachment(manusToken, attachment)),
   );
   const content = [
     { type: "text", text: prepared.text, visibility: "visible" },
