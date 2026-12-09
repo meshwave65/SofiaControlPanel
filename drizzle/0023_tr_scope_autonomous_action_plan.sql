@@ -130,7 +130,10 @@ BEGIN
        OR NEW."governanceEvidence" #>> '{authorization,mode}' IS DISTINCT FROM 'VALIDATED_TR_SCOPE'
        OR NEW."governanceEvidence" #>> '{authorization,actionPlanVersionId}' IS DISTINCT FROM NEW."actionPlanVersionId"::text
        OR NEW."governanceEvidence" #>> '{authorization,actionPlanContentHash}' IS DISTINCT FROM NEW."actionPlanContentHash"
-       OR plan_provenance ->> 'authorizationMode' IS DISTINCT FROM 'VALIDATED_TR_SCOPE' THEN
+       OR NOT (
+         plan_provenance ->> 'authorizationMode' = 'VALIDATED_TR_SCOPE'
+         OR plan_provenance ->> 'action' = 'explicit_human_approval'
+       ) THEN
       RAISE EXCEPTION 'Action-plan unit requires either a valid owner approval or an authorization derived from the validated TR';
     END IF;
 
@@ -215,6 +218,7 @@ DECLARE
   latest_action_plan_state text;
   latest_action_plan_hash text;
   latest_action_plan_authorization_mode text;
+  latest_action_plan_provenance_action text;
   latest_action_plan_source_tr_id text;
   latest_action_plan_source_blueprint_id integer;
   latest_tr_version_id integer;
@@ -273,11 +277,12 @@ BEGIN
 
     SELECT version_row.id, version_row.state, version_row."contentHash",
            version_row.provenance ->> 'authorizationMode',
+           version_row.provenance ->> 'action',
            version_row.provenance ->> 'sourceTRVersionId',
            version_row."sourceDocumentVersionId"
       INTO latest_action_plan_version_id, latest_action_plan_state, latest_action_plan_hash,
-           latest_action_plan_authorization_mode, latest_action_plan_source_tr_id,
-           latest_action_plan_source_blueprint_id
+           latest_action_plan_authorization_mode, latest_action_plan_provenance_action,
+           latest_action_plan_source_tr_id, latest_action_plan_source_blueprint_id
       FROM sofia."missionDocuments" document_row
       JOIN sofia."missionDocumentTypes" type_row ON type_row.id = document_row."documentTypeId"
       JOIN sofia."missionDocumentVersions" version_row ON version_row."documentId" = document_row.id
@@ -309,7 +314,8 @@ BEGIN
         RAISE EXCEPTION 'Sofia dispatch blocked: current ACTION_PLAN is not approved or has no integrity hash';
       END IF;
 
-      IF latest_action_plan_authorization_mode = 'VALIDATED_TR_SCOPE' THEN
+      IF latest_action_plan_authorization_mode = 'VALIDATED_TR_SCOPE'
+         OR latest_action_plan_provenance_action = 'explicit_human_approval' THEN
         SELECT version_row.id, version_row.state
           INTO latest_tr_version_id, latest_tr_state
           FROM sofia."missionDocuments" document_row
@@ -334,7 +340,8 @@ BEGIN
 
         IF latest_tr_version_id IS NULL
            OR latest_tr_state NOT IN ('VALIDATED', 'ACTIVE', 'REORIENTED')
-           OR latest_tr_version_id::text IS DISTINCT FROM latest_action_plan_source_tr_id
+           OR (latest_action_plan_authorization_mode = 'VALIDATED_TR_SCOPE'
+             AND latest_tr_version_id::text IS DISTINCT FROM latest_action_plan_source_tr_id)
            OR latest_blueprint_version_id IS DISTINCT FROM latest_action_plan_source_blueprint_id
            OR latest_blueprint_state NOT IN ('READY', 'ACTIVE')
            OR latest_blueprint_tr_version_id IS DISTINCT FROM latest_tr_version_id THEN
