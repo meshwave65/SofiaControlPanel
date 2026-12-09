@@ -84,6 +84,14 @@ try {
     sql.unsafe(missionAgentProtocolMigration),
   );
 
+  const autonomousActionPlanMigration = await readFile(
+    new URL("../drizzle/0023_tr_scope_autonomous_action_plan.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Preserve TR-scope autonomous ACTION_PLAN dispatch authorization", () =>
+    sql.unsafe(autonomousActionPlanMigration),
+  );
+
   const rootMissionOrchestrationMigration = await readFile(
     new URL("../drizzle/0025_root_mission_child_orchestration.sql", import.meta.url),
     "utf8",
