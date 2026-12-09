@@ -50,7 +50,8 @@ BEGIN
 
   -- A root without the explicit orchestration marker remains blocked.
   UPDATE sofia.tasks
-     SET "statusId" = (SELECT id FROM sofia."taskStatuses" WHERE name = 'PAUSED')
+     SET "statusId" = (SELECT id FROM sofia."taskStatuses" WHERE name = 'PAUSED'),
+         "manusStatus" = NULL
    WHERE id = root_id;
   BEGIN
     UPDATE sofia.tasks
