@@ -1265,6 +1265,16 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
     }
 
+    if (normalizedStatus === "stopped" && agentUpdate.awaitingChildTasks) {
+      await db.updateTaskExecution(task.id, {
+        manusStatus: "awaiting_child_tasks",
+        creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+        completedAt: null,
+      });
+      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PROGRESS"));
+      return { taskId: task.id, manusStatus: "awaiting_child_tasks", creditsUsed: externalTask.credit_usage ?? null };
+    }
+
     if (agentUpdate.missionContentComplete) {
       isDone = true;
     } else {
@@ -1318,6 +1328,41 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   }
 
   return { taskId: task.id, manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus, creditsUsed: externalTask.credit_usage ?? null };
+}
+
+/**
+ * Closes a root mission only after every direct child task has reached DONE.
+ * The parent remains PROGRESS while its approved ACTION_PLAN units are pending.
+ */
+export async function syncAwaitingChildTaskMissions() {
+  const tasks = (await db.getAllTasksGlobal()).filter((task: any) =>
+    task.parentTaskId == null && task.manusStatus === "awaiting_child_tasks"
+  );
+  const doneStatusId = await db.getTaskStatusIdByName("DONE");
+  const results: Array<{ taskId: number; completed: boolean }> = [];
+
+  for (const parent of tasks) {
+    const children = await db.getTasksByParentId(parent.id);
+    if (children.length === 0) {
+      results.push({ taskId: parent.id, completed: false });
+      continue;
+    }
+    const statuses = await Promise.all(children.map((child: any) => db.getTaskStatusNameById(child.statusId)));
+    if (!statuses.every((statusName: string | null | undefined) => statusName?.toUpperCase() === "DONE")) {
+      results.push({ taskId: parent.id, completed: false });
+      continue;
+    }
+    const currentStatus = await db.getTaskStatusNameById(parent.statusId);
+    if (currentStatus?.toUpperCase() !== "PROGRESS") {
+      results.push({ taskId: parent.id, completed: false });
+      continue;
+    }
+    await db.updateTaskExecution(parent.id, { manusStatus: "stopped", completedAt: new Date() });
+    await updateTaskStatusAndMirror(parent.id, doneStatusId);
+    results.push({ taskId: parent.id, completed: true });
+    console.log("[Manus] Missão raiz " + parent.id + " concluída após todas as tarefas-filhas chegarem a DONE.");
+  }
+  return results;
 }
 
 export async function syncCompletedManusTaskReports(limit = 20) {
@@ -1376,6 +1421,7 @@ export async function syncRunningManusTasks() {
     && task.manusStatus !== "error"
     && task.manusStatus !== "waiting_credit"
     && task.manusStatus !== "execution_interrupted"
+    && task.manusStatus !== "awaiting_child_tasks"
   );
   const results = [];
 
