@@ -979,7 +979,22 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
         rawContent: pendingActionPlanUpdate.content,
       });
       console.log(`[Manus] ACTION_PLAN v${actionPlanResult.version} do agente validado, registrado e materializado para a missão ${missionRootId}.`);
-      documents = await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+      const blueprintDocument = documents.find((document: any) => document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT");
+      const existingActionPlan = documents.find((document: any) => document.typeKey === "ACTION_PLAN" && document.documentKey === "ACTION_PLAN");
+      const actionPlanMetadata = {
+        id: actionPlanResult.documentId,
+        taskId: missionRootId,
+        documentKey: "ACTION_PLAN",
+        title: "Plano de ação — " + task.title,
+        typeKey: "ACTION_PLAN",
+        latestVersion: {
+          version: actionPlanResult.version,
+          state: "APPROVED",
+          sourceDocumentVersionId: blueprintDocument?.latestVersion?.id ?? null,
+        },
+      };
+      if (existingActionPlan) existingActionPlan.latestVersion = actionPlanMetadata.latestVersion;
+      else documents.push(actionPlanMetadata);
     } catch (error) {
       actionPlanPersistenceFailed = true;
       console.warn(`[Manus] ACTION_PLAN do agente não pôde ser processado para a missão ${missionRootId}:`, error instanceof Error ? error.message : error);
