@@ -17,6 +17,7 @@ const dbMock = vi.hoisted(() => ({
   createManusConversationMessage: vi.fn(),
   createMissionDocumentWithVersion: vi.fn(),
   createMissionDocumentRevision: vi.fn(),
+  createSystemChildTask: vi.fn(),
 }));
 
 vi.mock("./db", () => dbMock);
@@ -56,6 +57,77 @@ import {
   syncRunningManusTasks,
   syncAwaitingChildTaskMissions,
 } from "./manusExecutionService";
+
+async function runChildTaskMissionUpdate(childMissions: unknown) {
+  const validBlueprint = [
+    "## Objetivo operacional", "Produzir o resultado solicitado.",
+    "## Escopo executável", "Executar somente o escopo aprovado.",
+    "## Exclusões e premissas", "Não ampliar o escopo.",
+    "## Etapas e unidades de trabalho", "S01: produzir e validar o entregável.",
+    "## Dependências e paralelismo", "S01 é sequencial.",
+    "## Perfil/capacidade do executor", "Agente executor com acesso autorizado.",
+    "## Entradas e contexto autorizado", "TR validado e repositório indicado.",
+    "## Restrições e riscos", "Não presumir permissões.",
+    "## Critérios objetivos de aceite", "Entregável produzido e conferido.",
+    "## Evidências exigidas", "Arquivo final anexado e documentos persistidos.",
+    "## Validação e consolidação", "Verificar arquivo e documentos.",
+    "## Contingência", "Registrar qualquer falha.",
+    "## Bloqueios e gates pendentes", "BLOQUEIOS NÃO RESOLVIDOS: NENHUM",
+  ].join("\n");
+  const update = {
+    child_missions: childMissions,
+    documents: [
+      { type: "CHECKPOINT", documentKey: "CHECKPOINT", title: "Checkpoint", state: "PUBLISHED", content: "Checkpoint inicial." },
+      { type: "HANDOFF", documentKey: "HANDOFF-INITIAL", title: "Handoff inicial", state: "PUBLISHED", content: "Recebido." },
+      { type: "BLUEPRINT", documentKey: "BLUEPRINT", title: "BP", state: "READY", content: validBlueprint },
+      { type: "FR", documentKey: "FR", title: "FR", state: "PUBLISHED", content: "Relatório final." },
+      { type: "FOR", documentKey: "FOR", title: "FOR", state: "PUBLISHED", content: "Registro operacional." },
+      { type: "OR", documentKey: "OR-S01", title: "OR S01", state: "PUBLISHED", content: "Etapa concluída." },
+      { type: "HANDOFF", documentKey: "HANDOFF-S01", title: "Handoff S01", state: "PUBLISHED", content: "Sem próxima etapa." },
+    ],
+    current_step_id: "S01",
+    plan_step_ids: ["S01"],
+    completed_step_ids: ["S01"],
+    execution_complete: true,
+  };
+
+  dbMock.getAllTasksGlobal.mockResolvedValue([{
+    id: 147,
+    agentId: 7,
+    manusTaskId: "fixture-manus-child-task",
+    manusStatus: "running",
+    createdBy: 5,
+    ownerUserId: null,
+    title: "Unidade filha fixture",
+  }]);
+  dbMock.getMissionRootTaskId.mockResolvedValue(51);
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      task: { status: "stopped", has_running_background_jobs: false },
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      messages: [{
+        id: "child-completion-message",
+        type: "assistant_message",
+        assistant_message: {
+          content: "<SOFIA_MISSION_UPDATE>" + JSON.stringify(update) + "</SOFIA_MISSION_UPDATE>",
+          attachments: [],
+        },
+      }],
+      has_more: false,
+    }), { status: 200 }));
+
+  if (!Array.isArray(childMissions) || childMissions.length > 0) {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      data: { total_credits: 88 },
+    }), { status: 200 }));
+  }
+
+  return syncRunningManusTasks();
+}
 
 function mockCreateManusTaskResponse(taskResponse: Record<string, unknown>) {
   vi.mocked(fetch)
@@ -603,6 +675,40 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       completedAt: null,
     }));
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(116, 2);
+  });
+
+  it("aceita child_missions vazio em tarefa filha e permite concluir o próprio trabalho", async () => {
+    const result = await runChildTaskMissionUpdate([]);
+
+    expect(result).toEqual([{ taskId: 147, manusStatus: "stopped", creditsUsed: null }]);
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(147, 3);
+    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(147, expect.objectContaining({
+      manusStatus: "stopped",
+      completedAt: expect.any(Date),
+    }));
+    expect(dbMock.createSystemChildTask).not.toHaveBeenCalled();
+    expect(dbMock.updateAgentCredits).not.toHaveBeenCalled();
+  });
+
+  it("rejeita solicitação não vazia de missão filha emitida por uma tarefa filha", async () => {
+    const result = await runChildTaskMissionUpdate([{ key: "NESTED", title: "Filha", description: "Não permitida." }]);
+
+    expect(result).toEqual([{ taskId: 147, manusStatus: "execution_interrupted", creditsUsed: null }]);
+    expect(dbMock.createSystemChildTask).not.toHaveBeenCalled();
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(147, 4);
+  });
+
+  it.each([
+    ["array acima do limite", Array.from({ length: 11 }, (_, index) => ({
+      key: `CHILD_${index}`, title: "Filha", description: "Solicitação fora do limite.",
+    }))],
+    ["valor que não é array", { key: "INVALID", title: "Filha", description: "Formato inválido." }],
+  ])("rejeita child_missions inválido em tarefa filha: %s", async (_label, childMissions) => {
+    const result = await runChildTaskMissionUpdate(childMissions);
+
+    expect(result).toEqual([{ taskId: 147, manusStatus: "execution_interrupted", creditsUsed: null }]);
+    expect(dbMock.createSystemChildTask).not.toHaveBeenCalled();
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(147, 4);
   });
 
   it("conclui a missão quando o protocolo e o artefato estão persistidos, mesmo se o espelho GitHub falhar", async () => {
