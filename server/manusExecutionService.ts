@@ -1291,7 +1291,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
     }
   } catch (error) {
-    console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.message : error);
+    console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.stack : error);
   }
 
   let isDone = false;
