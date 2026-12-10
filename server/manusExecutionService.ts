@@ -787,7 +787,7 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
       if (typeof payload.execution_complete === "boolean") completionCandidate = payload;
 
       if (payload.child_missions !== undefined) {
-        if (!Array.isArray(payload.child_missions) || payload.child_missions.length > 10 || task.id !== missionRootId) {
+        if (!Array.isArray(payload.child_missions) || payload.child_missions.length > 10 || (payload.child_missions.length > 0 && task.id !== missionRootId)) {
           childMissionCreationComplete = false;
           console.warn(`[Manus] Solicitação de missão filha inválida ou fora da missão raiz #${task.id}.`);
         } else {
