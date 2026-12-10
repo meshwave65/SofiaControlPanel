@@ -8,7 +8,7 @@ import { validateActionPlan } from "./actionPlan";
  * Validates the model's JSON response and, on schema/semantic failure, asks
  * the model for one constrained repair before anything is persisted.
  */
-export export async function validateOrRepairActionPlan(
+export async function validateOrRepairActionPlan(
   rawContent: string,
   eligibleAgentIds: number[],
 ) {
