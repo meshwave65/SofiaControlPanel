@@ -2,7 +2,6 @@ import * as db from "./db";
 import { notifyOwner } from "./_core/notification";
 import { invokeLLM } from "./_core/llm";
 import { syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncRunningManusTasks } from "./manusExecutionService";
-import { reconcilePausedMissionActionPlans } from "./actionPlanBootstrap";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
@@ -50,11 +49,6 @@ let agentPoolInterval: NodeJS.Timeout | null = null;
 export async function startHeartbeatSystem() {
   console.log("[Heartbeat] Sistema iniciado");
   void SofiaOrchestrator.refreshAgentEligibilityPool();
-  void reconcilePausedMissionActionPlans().then((result) => {
-    if (result.generated > 0 || result.reused > 0 || result.failed > 0) {
-      console.log(`[Heartbeat] ACTION_PLAN bootstrap: ${result.generated} gerado(s), ${result.reused} reconciliado(s), ${result.failed} falha(s).`);
-    }
-  }).catch((error) => console.error("[Heartbeat] Falha no bootstrap de ACTION_PLAN:", error));
   agentPoolInterval = setInterval(async () => {
     try {
       await SofiaOrchestrator.refreshAgentEligibilityPool();
@@ -84,10 +78,6 @@ export async function startHeartbeatSystem() {
     try {
       await syncAllAgentCredits();
       await syncRunningManusTasks();
-      const actionPlanBootstrap = await reconcilePausedMissionActionPlans();
-      if (actionPlanBootstrap.generated > 0 || actionPlanBootstrap.reused > 0 || actionPlanBootstrap.failed > 0) {
-        console.log(`[Heartbeat] ACTION_PLAN bootstrap: ${actionPlanBootstrap.generated} gerado(s), ${actionPlanBootstrap.reused} reconciliado(s), ${actionPlanBootstrap.failed} falha(s).`);
-      }
       await syncAwaitingChildTaskMissions();
       // A task can become DONE in the preceding poll; recover its final report
       // on the same lifecycle loop, with the service's idempotency guard.

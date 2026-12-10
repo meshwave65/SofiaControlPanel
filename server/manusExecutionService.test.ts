@@ -41,6 +41,7 @@ vi.mock("./controlPanelStorage", () => storageMock);
 
 const actionPlanServiceMock = vi.hoisted(() => ({
   generateAndPersistMissionActionPlan: vi.fn(),
+  validateAndPersistMissionActionPlan: vi.fn(),
 }));
 vi.mock("./actionPlanService", () => actionPlanServiceMock);
 
@@ -178,6 +179,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     vi.clearAllMocks();
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
     actionPlanServiceMock.generateAndPersistMissionActionPlan.mockResolvedValue({ generated: false, reason: "TR_OR_BLUEPRINT_NOT_READY" });
+    actionPlanServiceMock.validateAndPersistMissionActionPlan.mockResolvedValue({ generated: true, documentId: 999, version: 1 });
     dbMock.getAgentById.mockResolvedValue({ id: 26, ownerId: 7360 });
     storageMock.uploadTaskArtifact.mockResolvedValue({
       path: "users/7360/tasks/63/artifacts/fixture__infografico.png",
@@ -191,6 +193,16 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.createMissionDocumentWithVersion.mockImplementation(async (input: any) => ({
       document: { id: 100 + String(input.documentKey).length, taskId: input.taskId, documentKey: input.documentKey, title: input.title, typeKey: input.typeKey },
       version: { id: 200 + String(input.documentKey).length, version: 1, state: input.version.state, authorType: input.version.authorType, createdAt: new Date(), publishedAt: input.version.publishedAt, sourceDocumentVersionId: input.version.sourceDocumentVersionId, changeSummary: input.version.changeSummary },
+    }));
+    dbMock.createMissionDocumentRevision.mockImplementation(async (input: any) => ({
+      id: 300 + Number(input.documentId),
+      version: 2,
+      state: input.version.state,
+      authorType: input.version.authorType,
+      createdAt: new Date(),
+      publishedAt: input.version.publishedAt,
+      sourceDocumentVersionId: input.version.sourceDocumentVersionId,
+      changeSummary: input.version.changeSummary,
     }));
     dbMock.getAllMessageTypes.mockResolvedValue([
       { id: 4, name: "Message" },
@@ -363,8 +375,8 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
-    expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR"]');
-    const initialOrder = ["CHECKPOINT", "HANDOFF-INITIAL", "BP READY vinculado ao TR", "FR DRAFT vinculado ao TR", "FOR DRAFT"];
+    expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR","ACTION_PLAN"]');
+    const initialOrder = ["CHECKPOINT, HANDOFF-INITIAL", "BP READY vinculado ao TR, ACTION_PLAN", "FR DRAFT vinculado ao TR", "FOR DRAFT"];
     const positions = initialOrder.map((marker) => missionPrompt.indexOf(marker));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -732,6 +744,16 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
         { type: "CHECKPOINT", documentKey: "CHECKPOINT", title: "Checkpoint", state: "PUBLISHED", content: "Checkpoint inicial." },
         { type: "HANDOFF", documentKey: "HANDOFF-INITIAL", title: "Handoff inicial", state: "PUBLISHED", content: "Recebido." },
         { type: "BLUEPRINT", documentKey: "BLUEPRINT", title: "BP", state: "READY", content: validBlueprint },
+        { type: "ACTION_PLAN", documentKey: "ACTION_PLAN", title: "ACTION_PLAN", state: "APPROVED", content: JSON.stringify({
+          schemaVersion: 1,
+          objective: "Concluir a missão fixture.",
+          expectedOutcome: "Entregável validado.",
+          tasks: [{ id: "T01", title: "Executar etapa", description: "Executar S01.", dependsOn: [], proposedAgentId: null, agentRationale: "Despacho automático.", estimatedCredits: null, creditEstimateBasis: "Sem modelo de custo.", acceptanceCriteria: "Entregável conferido.", risks: [], reversibility: "Reversível." }],
+          globalRisks: [],
+          reversibility: "Reversível.",
+          approvalRequired: false,
+          approvalReason: "Autorização herdada do TR validado.",
+        }) },
         { type: "FR", documentKey: "FR", title: "FR", state: "PUBLISHED", content: "Relatório final." },
         { type: "FOR", documentKey: "FOR", title: "FOR", state: "PUBLISHED", content: "Registro operacional." },
         { type: "OR", documentKey: "OR-S01", title: "OR S01", state: "PUBLISHED", content: "Etapa concluída." },
@@ -746,6 +768,22 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       id: 101, agentId: 7, manusTaskId: "fixture-manus-complete",
       manusStatus: "running", createdBy: 5, ownerUserId: null, title: "Missão fixture",
     }]);
+    dbMock.getMissionDocumentsForTask
+      .mockResolvedValueOnce([{
+        id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
+        latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null },
+      }])
+      .mockResolvedValueOnce([
+        { id: 1, taskId: 101, documentKey: "TR", typeKey: "TR", latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null } },
+        { id: 110, taskId: 101, documentKey: "CHECKPOINT", typeKey: "CHECKPOINT", latestVersion: { id: 210, version: 1, state: "PUBLISHED" } },
+        { id: 115, taskId: 101, documentKey: "HANDOFF-INITIAL", typeKey: "HANDOFF", latestVersion: { id: 215, version: 1, state: "PUBLISHED" } },
+        { id: 109, taskId: 101, documentKey: "BLUEPRINT", typeKey: "BLUEPRINT", latestVersion: { id: 209, version: 1, state: "READY", sourceDocumentVersionId: 11 } },
+        { id: 12, taskId: 101, documentKey: "ACTION_PLAN", typeKey: "ACTION_PLAN", latestVersion: { id: 999, version: 1, state: "APPROVED", sourceDocumentVersionId: 209 } },
+        { id: 102, taskId: 101, documentKey: "FR", typeKey: "FR", latestVersion: { id: 202, version: 1, state: "PUBLISHED", sourceDocumentVersionId: 11 } },
+        { id: 103, taskId: 101, documentKey: "FOR", typeKey: "FOR", latestVersion: { id: 203, version: 1, state: "PUBLISHED" } },
+        { id: 106, taskId: 101, documentKey: "OR-S01", typeKey: "OR", latestVersion: { id: 206, version: 1, state: "PUBLISHED" } },
+        { id: 111, taskId: 101, documentKey: "HANDOFF-S01", typeKey: "HANDOFF", latestVersion: { id: 211, version: 1, state: "PUBLISHED" } },
+      ]);
     githubMirrorMock.mirrorMissionToGitHub.mockResolvedValue({
       status: "failed", error: "GET GitHub HTTP 401",
     });

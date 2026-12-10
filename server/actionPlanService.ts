@@ -95,6 +95,143 @@ export async function validateOrRepairActionPlan(
   }
 }
 
+export async function validateAndPersistMissionActionPlan(input: {
+  missionTaskId: number;
+  ownerId: number;
+  authorAgentId: number;
+  sourceTaskId: number;
+  manusTaskId: string | null;
+  messageId: string | null;
+  rawContent: string;
+}) {
+  const mission = await db.getTaskById(input.missionTaskId);
+  if (!mission || mission.createdBy !== input.ownerId || mission.parentTaskId !== null) {
+    throw new Error("O ACTION_PLAN do agente exige uma missão raiz válida.");
+  }
+
+  const documents = await db.getMissionDocumentsForTask(input.missionTaskId, input.ownerId, false);
+  const tr = documents.find((item) => item.typeKey === "TR" && item.documentKey === "TR");
+  const blueprint = documents.find((item) => item.typeKey === "BLUEPRINT" && item.documentKey === "BLUEPRINT");
+  if (!tr?.latestVersion || !["VALIDATED", "ACTIVE", "REORIENTED"].includes(tr.latestVersion.state)
+    || !blueprint?.latestVersion || !["READY", "ACTIVE"].includes(blueprint.latestVersion.state)
+    || blueprint.latestVersion.sourceDocumentVersionId !== tr.latestVersion.id) {
+    throw new Error("ACTION_PLAN recebido antes de existir Blueprint READY vinculado ao TR validado.");
+  }
+
+  const [trRecord, blueprintRecord, eligibility] = await Promise.all([
+    db.getMissionDocumentVersionForTask(input.missionTaskId, tr.id, tr.latestVersion.version, input.ownerId, false),
+    db.getMissionDocumentVersionForTask(input.missionTaskId, blueprint.id, blueprint.latestVersion.version, input.ownerId, false),
+    db.inspectTaskAgentEligibility(input.missionTaskId, input.ownerId),
+  ]);
+  if (!trRecord || !blueprintRecord) {
+    throw new Error("Não foi possível recuperar as versões-fonte do TR e Blueprint.");
+  }
+
+  const eligibleAgentIds = (eligibility?.candidates ?? [])
+    .filter((candidate: any) => candidate.eligible)
+    .map((candidate: any) => candidate.agentId);
+  const plan = await validateOrRepairActionPlan(input.rawContent, eligibleAgentIds);
+  const content = JSON.stringify(plan, null, 2);
+  const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
+  const existing = documents.find((item) => item.typeKey === "ACTION_PLAN" && item.documentKey === "ACTION_PLAN");
+
+  let documentId: number;
+  let versionNumber: number;
+  if (existing?.latestVersion) {
+    const latest = await db.getMissionDocumentVersionForTask(
+      input.missionTaskId, existing.id, existing.latestVersion.version, input.ownerId, false,
+    );
+    const previousHash = latest?.version?.contentHash
+      || (latest?.version?.content
+        ? createHash("sha256").update(latest.version.content, "utf8").digest("hex")
+        : null);
+    if (previousHash === contentHash
+      && existing.latestVersion.state === "APPROVED"
+      && existing.latestVersion.authorType === "AGENT"
+      && existing.latestVersion.sourceDocumentVersionId === blueprintRecord.version.id) {
+      documentId = existing.id;
+      versionNumber = existing.latestVersion.version;
+    } else {
+      const created = await db.createMissionDocumentRevision({
+        taskId: input.missionTaskId,
+        documentId: existing.id,
+        ownerId: input.ownerId,
+        canViewAll: false,
+        version: {
+          content,
+          state: "APPROVED",
+          authorType: "AGENT",
+          authorAgentId: input.authorAgentId,
+          sourceDocumentVersionId: blueprintRecord.version.id,
+          provenance: {
+            origin: "MANUS_AGENT_ACTION_PLAN",
+            authorizationMode: "VALIDATED_TR_SCOPE",
+            authorizationBasis: "operator_approved_TR",
+            sourceTRVersionId: trRecord.version.id,
+            sourceTRVersionNumber: trRecord.version.version,
+            sourceBlueprintVersionId: blueprintRecord.version.id,
+            sourceBlueprintVersionNumber: blueprintRecord.version.version,
+            taskId: input.sourceTaskId,
+            manusTaskId: input.manusTaskId,
+            messageId: input.messageId,
+          },
+          changeSummary: "ACTION_PLAN produzido pelo agente e validado pelo SCP",
+          contentHash,
+          publishedAt: new Date(),
+        },
+      });
+      documentId = existing.id;
+      versionNumber = created.version;
+    }
+  } else {
+    const created = await db.createMissionDocumentWithVersion({
+      taskId: input.missionTaskId,
+      ownerId: input.ownerId,
+      canViewAll: false,
+      typeKey: "ACTION_PLAN",
+      documentKey: "ACTION_PLAN",
+      title: "Plano de ação — " + mission.title,
+      version: {
+        content,
+        state: "APPROVED",
+        authorType: "AGENT",
+        authorAgentId: input.authorAgentId,
+        sourceDocumentVersionId: blueprintRecord.version.id,
+        provenance: {
+          origin: "MANUS_AGENT_ACTION_PLAN",
+          authorizationMode: "VALIDATED_TR_SCOPE",
+          authorizationBasis: "operator_approved_TR",
+          sourceTRVersionId: trRecord.version.id,
+          sourceTRVersionNumber: trRecord.version.version,
+          sourceBlueprintVersionId: blueprintRecord.version.id,
+          sourceBlueprintVersionNumber: blueprintRecord.version.version,
+          taskId: input.sourceTaskId,
+          manusTaskId: input.manusTaskId,
+          messageId: input.messageId,
+        },
+        changeSummary: "ACTION_PLAN produzido pelo agente e validado pelo SCP",
+        contentHash,
+        publishedAt: new Date(),
+      },
+    });
+    documentId = created.document.id;
+    versionNumber = created.version.version;
+  }
+
+  const registeredUnits = await db.registerMissionActionPlanUnits({
+    missionTaskId: input.missionTaskId,
+    ownerId: input.ownerId,
+    documentId,
+    expectedVersion: versionNumber,
+    expectedContentHash: contentHash,
+  });
+  const materialized = await db.materializeApprovedMissionActionPlanUnits({
+    missionTaskId: input.missionTaskId,
+    ownerId: input.ownerId,
+  });
+  return { generated: true, documentId, version: versionNumber, registeredUnits, materialized };
+}
+
 export async function generateAndPersistMissionActionPlan(input: {
   missionTaskId: number;
   ownerId: number;

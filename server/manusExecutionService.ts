@@ -3,7 +3,7 @@ import * as db from "./db";
 import { buildTaskArtifactStorageReference, uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
 import { mirrorMissionToGitHub, mirrorTaskArtifactToGitHub } from "./githubMissionMirror";
-import { generateAndPersistMissionActionPlan } from "./actionPlanService";
+import { validateAndPersistMissionActionPlan } from "./actionPlanService";
 
 const MANUS_API_BASE = "https://api.manus.ai/v2";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -108,7 +108,7 @@ export async function prepareManusTaskPayload(
     ? []
     : await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
 
-  const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR"]);
+  const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR", "ACTION_PLAN"]);
   const missionContext = await Promise.all(missionDocs.map(async (document: any) => {
     const latest = document.latestVersion;
     if (!latest) {
@@ -155,6 +155,7 @@ export async function prepareManusTaskPayload(
   const currentBP = missionContext.find((document: any) => document.type === "BLUEPRINT" && document.key === "BLUEPRINT");
   const currentFR = missionContext.find((document: any) => document.type === "FR" && document.key === "FR");
   const currentFOR = missionContext.find((document: any) => document.type === "FOR" && document.key === "FOR");
+  const currentActionPlan = missionContext.find((document: any) => document.type === "ACTION_PLAN" && document.key === "ACTION_PLAN");
   const existingOperationalArtifactTypes = missionContext
     .filter((document: any) => operationalDocumentTypes.has(document.type))
     .map((document: any): string => String(document.type))
@@ -174,6 +175,11 @@ export async function prepareManusTaskPayload(
     frPresent: Boolean(currentFR),
     frLinkedToCurrentTR: currentFR ? currentFR.sourceDocumentVersionId === currentTR?.versionId : false,
     forPresent: Boolean(currentFOR),
+    actionPlanPresent: Boolean(currentActionPlan),
+    actionPlanApproved: currentActionPlan?.state === "APPROVED",
+    actionPlanLinkedToCurrentBlueprint: Boolean(
+      currentActionPlan && currentBP && currentActionPlan.sourceDocumentVersionId === currentBP.versionId,
+    ),
     existingORCount,
     initialProtocolMissing: [
       !checkpointPresent ? "CHECKPOINT" : null,
@@ -181,17 +187,20 @@ export async function prepareManusTaskPayload(
       !currentBP ? "BLUEPRINT" : currentBP.sourceDocumentVersionId !== currentTR?.versionId ? "BLUEPRINT_REVIEW" : null,
       !currentFR ? "FR" : currentFR.sourceDocumentVersionId !== currentTR?.versionId ? "FR_REVIEW" : null,
       !currentFOR ? "FOR" : null,
+      !currentActionPlan || currentActionPlan.state !== "APPROVED"
+        || !currentBP || currentActionPlan.sourceDocumentVersionId !== currentBP.versionId ? "ACTION_PLAN" : null,
     ].filter(Boolean),
   };
 
   const workflowInstructions = [
     "TR VALIDADO autoriza o despacho; não solicite nova aprovação.",
     "Confira inventário e proveniência: sem artefatos operacionais = NOVA MISSÃO; caso contrário = CONTINUIDADE. Não invente dados.",
-    "NOVA MISSÃO: persista, nesta ordem, CHECKPOINT, HANDOFF-INITIAL, BP READY vinculado ao TR, FR DRAFT vinculado ao TR e FOR DRAFT.",
+    "NOVA MISSÃO: persista, nesta ordem, CHECKPOINT, HANDOFF-INITIAL, BP READY vinculado ao TR, ACTION_PLAN, FR DRAFT vinculado ao TR e FOR DRAFT.",
+    "Depois de persistir o BP READY, produza o ACTION_PLAN em JSON conforme o schema: schemaVersion=1, objective, expectedOutcome, tasks, globalRisks, reversibility, approvalRequired=false e approvalReason. Cada task deve conter id T01/T02..., title, description, dependsOn, proposedAgentId=null, agentRationale, estimatedCredits=null, creditEstimateBasis, acceptanceCriteria, risks e reversibility. Respeite o TR e o BP; não peça aprovação do plano inteiro. Envie-o como documento type=ACTION_PLAN e documentKey=ACTION_PLAN no mesmo SOFIA_MISSION_UPDATE. O SCP valida, registra como APPROVED e materializa as unidades.",
     "O BP deve conter, nesta ordem: Objetivo operacional; Escopo executável; Exclusões e premissas; Etapas e unidades de trabalho; Dependências e paralelismo; Perfil/capacidade do executor; Entradas e contexto autorizado; Restrições e riscos; Critérios objetivos de aceite; Evidências exigidas; Validação e consolidação; Contingência; Bloqueios e gates pendentes.",
-    "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija só ausências/vínculos. Não altere TR ou BP durante a execução.",
+    "CONTINUIDADE: reconcilie artefatos/versões, preserve histórico e corrija só ausências/vínculos. Não altere TR ou BP durante a execução; se ACTION_PLAN estiver ausente ou incompatível com o BP vigente, produza-o e envie-o ao SCP.",
     "Execute etapas do BP sequencialmente; antes/depois confira e persista OR-<stepId>, FR, FOR, CHECKPOINT e HANDOFF. Não aguarde aprovação.",
-    "FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados.",
+    "ACTION_PLAN: decomponha o trabalho do BP em unidades executáveis pequenas, IDs T01/T02..., dependências explícitas e critérios objetivos. Não fixe agentes (proposedAgentId=null), não estime créditos (estimatedCredits=null), approvalRequired=false. FR: objetivo, desenvolvimento, resultados e conclusão. FOR: ORs, problemas, soluções e aprendizados.",
     "Somente quando o TR/Blueprint exigir ou justificar uma unidade executável independente, delegue-a a uma missão filha. NÃO crie subtarefa/child task nativa na Manus e não declare que criou uma filha apenas em texto. Solicite a criação pelo SCP preenchendo child_missions no bloco SOFIA_MISSION_UPDATE.",
     "Cada child_missions deve conter objetos com key estável e única (ex.: C01), title, description objetiva e missionClass. O SCP criará a tarefa filha real vinculada à missão principal e acionará o despacho automático; não invente ID SCP nem declare despacho antes da confirmação.",
     "Só declare execution_complete=true com etapas, documentos, entregáveis e solicitações de filhas persistidos/conferidos. Anexe os arquivos à mensagem Manus.",
@@ -235,7 +244,7 @@ export async function prepareManusTaskPayload(
   const optionalDocs = missionContext
     .filter((document: any) => operationalDocumentTypes.has(document.type) && document.content)
     .sort((a: any, b: any) => {
-      const priority = ["CHECKPOINT", "HANDOFF", "BLUEPRINT", "FR", "FOR", "OR"];
+      const priority = ["CHECKPOINT", "HANDOFF", "BLUEPRINT", "ACTION_PLAN", "FR", "FOR", "OR"];
       return priority.indexOf(a.type) - priority.indexOf(b.type);
     });
 
@@ -769,6 +778,8 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
   let childMissionCreationComplete = true;
   let completionCandidate: any = null;
   const orderedMessages = [...messages].reverse();
+  let pendingActionPlanUpdate: { content: string; messageId: string | null } | null = null;
+  let actionPlanPersistenceFailed = false;
 
   for (const message of orderedMessages) {
     if (message.type !== "assistant_message") continue;
@@ -837,6 +848,12 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
           ? item.title.trim().slice(0, 255)
           : `${typeKey} — ${task.title}`;
         let content = typeof item?.content === "string" ? item.content.trim() : "";
+        if (typeKey === "ACTION_PLAN") {
+          if (documentKey === "ACTION_PLAN" && content && content.length <= 100_000) {
+            pendingActionPlanUpdate = { content, messageId: message.id ?? null };
+          }
+          continue;
+        }
         if (typeKey === "BLUEPRINT") {
           try {
             content = validateMissionBlueprintContent(content);
@@ -950,13 +967,38 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     }
   }
 
-  // Continue automatically once the receiving agent has persisted a READY Blueprint linked to the validated TR.
-  const actionPlanResult = await generateAndPersistMissionActionPlan({
-    missionTaskId: missionRootId,
-    ownerId: task.createdBy,
-  });
-  if (actionPlanResult.generated) {
-    console.log(`[Manus] ACTION_PLAN v${actionPlanResult.version} gerado e materializado automaticamente para a missão ${missionRootId}.`);
+  if (pendingActionPlanUpdate) {
+    try {
+      const actionPlanResult = await validateAndPersistMissionActionPlan({
+        missionTaskId: missionRootId,
+        ownerId: task.createdBy,
+        authorAgentId: task.agentId,
+        sourceTaskId: task.id,
+        manusTaskId: task.manusTaskId ?? null,
+        messageId: pendingActionPlanUpdate.messageId,
+        rawContent: pendingActionPlanUpdate.content,
+      });
+      console.log(`[Manus] ACTION_PLAN v${actionPlanResult.version} do agente validado, registrado e materializado para a missão ${missionRootId}.`);
+      const blueprintDocument = documents.find((document: any) => document.typeKey === "BLUEPRINT" && document.documentKey === "BLUEPRINT");
+      const existingActionPlan = documents.find((document: any) => document.typeKey === "ACTION_PLAN" && document.documentKey === "ACTION_PLAN");
+      const actionPlanMetadata = {
+        id: actionPlanResult.documentId,
+        taskId: missionRootId,
+        documentKey: "ACTION_PLAN",
+        title: "Plano de ação — " + task.title,
+        typeKey: "ACTION_PLAN",
+        latestVersion: {
+          version: actionPlanResult.version,
+          state: "APPROVED",
+          sourceDocumentVersionId: blueprintDocument?.latestVersion?.id ?? null,
+        },
+      };
+      if (existingActionPlan) existingActionPlan.latestVersion = actionPlanMetadata.latestVersion;
+      else documents.push(actionPlanMetadata);
+    } catch (error) {
+      actionPlanPersistenceFailed = true;
+      console.warn(`[Manus] ACTION_PLAN do agente não pôde ser processado para a missão ${missionRootId}:`, error instanceof Error ? error.message : error);
+    }
   }
 
   const mirror = await mirrorMissionToGitHub(task.id);
@@ -983,11 +1025,14 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
       && documentKeys.has(`OR-${stepId}`)
       && documentKeys.has(`HANDOFF-${stepId}`));
   const latestByKey = new Map(documents.map((document: any) => [document.documentKey, document]));
+  const actionPlanReady = task.id !== missionRootId
+    || (documentKeys.has("ACTION_PLAN") && latestByKey.get("ACTION_PLAN")?.latestVersion?.state === "APPROVED");
   const requiredArtifactsExist = ["BLUEPRINT", "FR", "FOR", "CHECKPOINT"].every((key) => documentKeys.has(key))
+    && actionPlanReady
     && ["READY", "ACTIVE"].includes(latestByKey.get("BLUEPRINT")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FR")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FOR")?.latestVersion?.state);
-  const rootContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete;
+  const rootContentComplete = allStepsComplete && requiredArtifactsExist && childMissionCreationComplete && !actionPlanPersistenceFailed;
   const directChildren = task.id === missionRootId ? await db.getTasksByParentId(missionRootId) : [];
   const childStatusNames = await Promise.all(directChildren.map((child: any) => db.getTaskStatusNameById(child.statusId)));
   const awaitingChildTasks = rootContentComplete && directChildren.length > 0
@@ -1246,7 +1291,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
     }
   } catch (error) {
-    console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.message : error);
+    console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.stack : error);
   }
 
   let isDone = false;

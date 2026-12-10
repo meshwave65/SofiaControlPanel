@@ -263,22 +263,6 @@ export default function TaskDetail() {
       toast.error(error.message);
     },
   });
-  const generateActionPlanMutation = trpc.tasks.documents.generateActionPlan.useMutation({
-    onSuccess: async (result) => {
-      if (result.documentId != null) setSelectedDocumentId(result.documentId);
-      setSelectedVersionNumber(null);
-      await Promise.all([documentsQuery.refetch(), subtasksQuery.refetch()]);
-      await actionPlanUnitRecordsQuery.refetch();
-      if (result.generated) {
-        toast.success("ACTION_PLAN autorizado pelo TR, unidades registradas e tarefas materializadas. O despacho depende dos gates operacionais.");
-      } else if (result.reused) {
-        toast.success("ACTION_PLAN vigente reconciliado; unidades e tarefas foram verificadas.");
-      } else {
-        toast.error("TR ou Blueprint ainda não estão prontos para gerar o ACTION_PLAN.");
-      }
-    },
-    onError: (error) => toast.error(error.message),
-  });
   const task = taskQuery.data;
   const messages = messagesQuery.data || [];
   const missionMessages = (missionMessagesQuery.data || []).filter((message) => message.typeId === 1);
@@ -719,23 +703,11 @@ export default function TaskDetail() {
                       {selectedDocumentVersionQuery.data?.version.content ?? "Conteúdo não disponível."}
                     </pre>
                   )}
-                  {blueprintReady && (
-                    <div className="flex justify-end">
-                      <Button
-                        variant="outline"
-                        onClick={() => generateActionPlanMutation.mutate({ taskId })}
-                        disabled={generateActionPlanMutation.isPending}
-                      >
-                        {generateActionPlanMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Gerar e processar ACTION_PLAN automaticamente
-                      </Button>
-                    </div>
-                  )}
                   {selectedDocument.typeKey === "ACTION_PLAN"
                     && selectedDocument.latestVersion?.state === "PROPOSED"
                     && selectedVersion === selectedDocument.latestVersion.version && (
                     <div className="rounded-md border p-4 text-sm text-muted-foreground">
-                      Este é um plano legado ainda não processado pela autorização automática do TR. Gere uma nova versão do ACTION_PLAN para que o SCP a valide, registre e materialize sem aprovação humana adicional.
+                      Este plano legado precisa ser atualizado pelo agente executor com base no Blueprint vigente. O SCP validará, registrará e materializará automaticamente a versão recebida.
                     </div>
                   )}
                   {selectedDocument.typeKey === "ACTION_PLAN"
