@@ -707,7 +707,7 @@ export default function TaskDetail() {
                     && selectedDocument.latestVersion?.state === "PROPOSED"
                     && selectedVersion === selectedDocument.latestVersion.version && (
                     <div className="rounded-md border p-4 text-sm text-muted-foreground">
-                      Este é um plano legado ainda não processado pela autorização automática do TR. Gere uma nova versão do ACTION_PLAN para que o SCP a valide, registre e materialize sem aprovação humana adicional.
+                      Este plano legado precisa ser atualizado pelo agente executor com base no Blueprint vigente. O SCP validará, registrará e materializará automaticamente a versão recebida.
                     </div>
                   )}
                   {selectedDocument.typeKey === "ACTION_PLAN"
