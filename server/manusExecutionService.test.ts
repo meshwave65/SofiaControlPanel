@@ -194,6 +194,16 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       document: { id: 100 + String(input.documentKey).length, taskId: input.taskId, documentKey: input.documentKey, title: input.title, typeKey: input.typeKey },
       version: { id: 200 + String(input.documentKey).length, version: 1, state: input.version.state, authorType: input.version.authorType, createdAt: new Date(), publishedAt: input.version.publishedAt, sourceDocumentVersionId: input.version.sourceDocumentVersionId, changeSummary: input.version.changeSummary },
     }));
+    dbMock.createMissionDocumentRevision.mockImplementation(async (input: any) => ({
+      id: 300 + Number(input.documentId),
+      version: 2,
+      state: input.version.state,
+      authorType: input.version.authorType,
+      createdAt: new Date(),
+      publishedAt: input.version.publishedAt,
+      sourceDocumentVersionId: input.version.sourceDocumentVersionId,
+      changeSummary: input.version.changeSummary,
+    }));
     dbMock.getAllMessageTypes.mockResolvedValue([
       { id: 4, name: "Message" },
       { id: 6, name: "Reply" },
