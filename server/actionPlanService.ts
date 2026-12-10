@@ -147,6 +147,7 @@ export async function validateAndPersistMissionActionPlan(input: {
         : null);
     if (previousHash === contentHash
       && existing.latestVersion.state === "APPROVED"
+      && existing.latestVersion.authorType === "AGENT"
       && existing.latestVersion.sourceDocumentVersionId === blueprintRecord.version.id) {
       documentId = existing.id;
       versionNumber = existing.latestVersion.version;
