@@ -1010,8 +1010,10 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
       && documentKeys.has(`OR-${stepId}`)
       && documentKeys.has(`HANDOFF-${stepId}`));
   const latestByKey = new Map(documents.map((document: any) => [document.documentKey, document]));
-  const requiredArtifactsExist = ["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "ACTION_PLAN"].every((key) => documentKeys.has(key))
-    && latestByKey.get("ACTION_PLAN")?.latestVersion?.state === "APPROVED"
+  const actionPlanReady = task.id !== missionRootId
+    || (documentKeys.has("ACTION_PLAN") && latestByKey.get("ACTION_PLAN")?.latestVersion?.state === "APPROVED");
+  const requiredArtifactsExist = ["BLUEPRINT", "FR", "FOR", "CHECKPOINT"].every((key) => documentKeys.has(key))
+    && actionPlanReady
     && ["READY", "ACTIVE"].includes(latestByKey.get("BLUEPRINT")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FR")?.latestVersion?.state)
     && ["ACTIVE", "PUBLISHED"].includes(latestByKey.get("FOR")?.latestVersion?.state);
