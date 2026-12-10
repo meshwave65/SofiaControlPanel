@@ -2784,6 +2784,12 @@ export async function inspectTaskDispatchAuthorization(taskId: number): Promise<
     return { authorized: false, requiresActionPlanUnit: false, idempotencyKey: null, reason: "A missão raiz não pôde ser resolvida." };
   }
 
+  // The root mission must remain dispatchable/resumable after its executor
+  // creates ACTION_PLAN. Unit-level dispatch continues through the full gate below.
+  if (taskId === missionId) {
+    return { authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null };
+  }
+
   const [actionPlanDocument] = await database
     .select({ id: missionDocuments.id })
     .from(missionDocuments)
