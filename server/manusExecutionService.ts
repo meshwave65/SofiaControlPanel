@@ -176,6 +176,10 @@ export async function prepareManusTaskPayload(
     frLinkedToCurrentTR: currentFR ? currentFR.sourceDocumentVersionId === currentTR?.versionId : false,
     forPresent: Boolean(currentFOR),
     actionPlanPresent: Boolean(currentActionPlan),
+    actionPlanApproved: currentActionPlan?.state === "APPROVED",
+    actionPlanLinkedToCurrentBlueprint: Boolean(
+      currentActionPlan && currentBP && currentActionPlan.sourceDocumentVersionId === currentBP.versionId,
+    ),
     existingORCount,
     initialProtocolMissing: [
       !checkpointPresent ? "CHECKPOINT" : null,
@@ -183,7 +187,8 @@ export async function prepareManusTaskPayload(
       !currentBP ? "BLUEPRINT" : currentBP.sourceDocumentVersionId !== currentTR?.versionId ? "BLUEPRINT_REVIEW" : null,
       !currentFR ? "FR" : currentFR.sourceDocumentVersionId !== currentTR?.versionId ? "FR_REVIEW" : null,
       !currentFOR ? "FOR" : null,
-      !currentActionPlan ? "ACTION_PLAN" : null,
+      !currentActionPlan || currentActionPlan.state !== "APPROVED"
+        || !currentBP || currentActionPlan.sourceDocumentVersionId !== currentBP.versionId ? "ACTION_PLAN" : null,
     ].filter(Boolean),
   };
 
