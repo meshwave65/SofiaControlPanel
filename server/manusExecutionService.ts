@@ -1382,9 +1382,16 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   const doneStatusId = isDone ? await db.getTaskStatusIdByName("DONE") : null;
   const pausedStatusId = waitingForCredits ? await db.getTaskStatusIdByName("PAUSED") : null;
   const failStatusId = isFailed ? await db.getTaskStatusIdByName("FAIL") : null;
+  // Keep polling a submitted task every heartbeat until Manus confirms "running".
+  // Intermediate external states such as queued/created are not executor acceptance.
+  const persistedManusStatus = waitingForCredits
+    ? "waiting_credit"
+    : task.manusStatus === "dispatched" && normalizedStatus !== "running"
+      ? "dispatched"
+      : normalizedStatus;
 
   await db.updateTaskExecution(task.id, {
-    manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus,
+    manusStatus: persistedManusStatus,
     creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
     completedAt: isDone || isFailed ? new Date() : waitingForCredits ? null : undefined,
   });
@@ -1392,7 +1399,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     await updateTaskStatusAndMirror(task.id, doneStatusId || failStatusId || pausedStatusId!);
   }
 
-  return { taskId: task.id, manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus, creditsUsed: externalTask.credit_usage ?? null };
+  return { taskId: task.id, manusStatus: persistedManusStatus, creditsUsed: externalTask.credit_usage ?? null };
 }
 
 /**
