@@ -21,7 +21,6 @@ type AgentEligibilityPool = {
   eligibleAgentIds: number[];
   reservedAgentIdsByTask: Map<number, number>;
 };
-const AGENT_POOL_REFRESH_MS = 60_000;
 const agentEligibilityPools = new Map<number, AgentEligibilityPool>();
 let agentPoolRefreshPromise: Promise<void> | null = null;
 
@@ -63,6 +62,8 @@ export class SofiaOrchestrator {
         .map((task: any) => Number(task.agentId)));
       const reservedTasks = tasks.filter((task: any) => task.statusId === stagedStatusId && task.agentId != null);
       const reservedAgentIds = new Set<number>(reservedTasks.map((task: any) => Number(task.agentId)));
+      const platformOwner = ENV.ownerOpenId ? await db.getUserByOpenId(ENV.ownerOpenId) : null;
+      const systemPoolOwnerId = platformOwner?.id ?? null;
       const byOwner = new Map<number, any[]>();
       for (const agent of agents as any[]) {
         const ownerId = Number(agent.ownerId);
@@ -91,7 +92,10 @@ export class SofiaOrchestrator {
         const byId = new Map<number, any>(ownerAgents.map((agent: any) => [Number(agent.id), agent]));
         const reservedAgentIdsByTask = new Map<number, number>();
         for (const task of reservedTasks) {
-          if (Number(task.createdBy) !== ownerId) continue;
+          const taskPoolOwnerId = task.creatorType === "system"
+            ? (task.ownerUserId ?? systemPoolOwnerId)
+            : (task.ownerUserId ?? task.createdBy);
+          if (taskPoolOwnerId == null || Number(taskPoolOwnerId) !== ownerId) continue;
           const id = Number(task.agentId), agent = byId.get(id);
           const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
           const canHonor = Boolean(agent) && agent.status === "online"
@@ -139,6 +143,9 @@ export class SofiaOrchestrator {
     if (agentId == null) return;
     agentEligibilityPools.forEach((pool) => {
       pool.eligibleAgentIds = pool.eligibleAgentIds.filter((id: number) => id !== Number(agentId));
+      pool.reservedAgentIdsByTask.forEach((reservedId, taskId) => {
+        if (reservedId === Number(agentId)) pool.reservedAgentIdsByTask.delete(taskId);
+      });
     });
   }
   static async resumeCreditBlockedTasks() {
@@ -439,7 +446,7 @@ export class SofiaOrchestrator {
     }
 
     if (!claimedTask) {
-      // The atomic claim returns null both when no agent is eligible and when
+      // The targeted reservation returns null both when no agent is eligible and when
       // another dispatcher has already moved the task out of STAGED. Re-read
       // before writing a wait state so we never overwrite another dispatcher's claim.
       const latestTask = await db.getTaskById(taskId);
