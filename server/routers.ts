@@ -1860,7 +1860,8 @@ export const appRouter = router({
               || "Consultei os dados da missão, mas não consegui produzir uma síntese textual.";
             if (assistantContent.startsWith("Consultei os dados")) responseStatus = "failed";
           } else if (eligibilityCall) {
-            const eligibilitySnapshot = await db.inspectTaskAgentEligibility(input.taskId, task.createdBy);
+            const poolOwnerId = await SofiaOrchestrator.getAgentPoolOwnerId(task);
+            const eligibilitySnapshot = await db.inspectTaskAgentEligibility(input.taskId, poolOwnerId);
             if (!eligibilitySnapshot) {
               throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada para consulta de elegibilidade." });
             }
