@@ -8,6 +8,7 @@ on:
       - feat/mvp-autonomous-action-plan-dispatch-20261209
       - fix/action-plan-llm-schema-repair-20261209
       - fix/action-plan-agent-rationale-repair-20261209
+      - fix/dispatcher-pool-first-agent
   pull_request:
     branches:
       - main
