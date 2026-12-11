@@ -265,7 +265,6 @@ describe("SofiaOrchestrator.startTask", () => {
   it("dispatches a staged mission with validated TR even when no Blueprint exists", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
     dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
-    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-tr-only", status: "dispatched" });
 
     const result = await SofiaOrchestrator.startTask(30);
@@ -301,7 +300,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     const result = await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 2, [6]);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       started: true,
