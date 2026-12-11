@@ -67,7 +67,8 @@ export class SofiaOrchestrator {
         .map((task: any) => Number(task.agentId)));
       const reservedTasks = tasks.filter((task: any) => task.statusId === stagedStatusId && task.agentId != null);
       const reservedAgentIds = new Set<number>(reservedTasks.map((task: any) => Number(task.agentId)));
-      const platformOwner = ENV.ownerOpenId ? await db.getUserByOpenId(ENV.ownerOpenId) : null;
+      const platformOwnerOpenId = ENV.ownerOpenId ?? process.env.OWNER_OPEN_ID;
+      const platformOwner = platformOwnerOpenId ? await db.getUserByOpenId(platformOwnerOpenId) : null;
       const systemPoolOwnerId = platformOwner?.id ?? null;
       const byOwner = new Map<number, any[]>();
       for (const agent of agents as any[]) {
@@ -134,10 +135,11 @@ export class SofiaOrchestrator {
   static async getAgentPoolOwnerId(task: Pick<Task, "creatorType" | "createdBy" | "ownerUserId">) {
     if (task.creatorType !== "system") return task.ownerUserId ?? task.createdBy;
     if (task.ownerUserId != null) return task.ownerUserId;
-    if (!ENV.ownerOpenId) {
+    const ownerOpenId = ENV.ownerOpenId ?? process.env.OWNER_OPEN_ID;
+    if (!ownerOpenId) {
       throw new Error("OWNER_OPEN_ID não está configurado; não é possível resolver a conta proprietária do pool sistêmico.");
     }
-    const platformOwner = await db.getUserByOpenId(ENV.ownerOpenId);
+    const platformOwner = await db.getUserByOpenId(ownerOpenId);
     if (!platformOwner) {
       throw new Error("A conta definida em OWNER_OPEN_ID não foi encontrada; o despacho sistêmico foi bloqueado.");
     }
