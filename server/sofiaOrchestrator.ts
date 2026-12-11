@@ -460,12 +460,14 @@ export class SofiaOrchestrator {
       const latestTask = await db.getTaskById(taskId);
       if (!latestTask) return null;
       if (latestTask.statusId !== stagedStatusId) {
+        const statusName = (await db.getTaskStatusNameById(latestTask.statusId))?.toUpperCase();
         return {
           task: latestTask,
           started: false,
           factorized: false,
           subtaskIds: [],
-          executionStarted: Boolean(latestTask.manusTaskId),
+          executionStarted: statusName === "PROGRESS" && Boolean(latestTask.manusTaskId),
+          executionSubmitted: statusName === "DISPATCHED" && Boolean(latestTask.manusTaskId),
           externalTaskIds: latestTask.manusTaskId ? [latestTask.manusTaskId] : [],
         };
       }
@@ -479,6 +481,7 @@ export class SofiaOrchestrator {
         factorized: false,
         subtaskIds: [],
         executionStarted: false,
+        executionSubmitted: false,
         externalTaskIds: [],
         waitingForAgent: true,
       };
