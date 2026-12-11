@@ -335,33 +335,11 @@ export class SofiaOrchestrator {
   }
 
   /**
-   * Processa o ciclo de vida de uma tarefa.
+   * Compatibilidade para chamadas legadas: toda inicialização usa o mesmo
+   * pipeline de despacho, reserva e confirmação do executor.
    */
   static async processTask(taskId: number) {
-    const task = await db.getTaskById(taskId);
-    if (!task) return null;
-
-    const stagedStatusId = await db.getTaskStatusIdByName(STATUS_STAGED);
-    if (task.statusId !== stagedStatusId) {
-      return { task, started: false, factorized: false, subtaskIds: [] };
-    }
-    if (!(await db.hasValidatedMissionTR(taskId))) {
-      throw new Error("Execução bloqueada: a missão exige TR validado.");
-    }
-
-    const subtaskIds: number[] = [];
-    const factorized = false;
-
-    await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName(STATUS_PROGRESS));
-    await syncTaskMirror(taskId);
-    const updatedTask = await db.getTaskById(taskId);
-
-    return {
-      task: updatedTask,
-      started: true,
-      factorized,
-      subtaskIds,
-    };
+    return this.startTask(taskId);
   }
 
   /**
