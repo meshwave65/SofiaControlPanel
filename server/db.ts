@@ -823,7 +823,10 @@ export async function updateTaskStatus(id: number, statusId: number) {
       .from(taskStatuses).where(eq(taskStatuses.id, statusId)).limit(1);
     if (!status) throw new Error(`Task status ${statusId} is not configured`);
 
-    await tx.update(tasks).set({ statusId, updatedAt: new Date() }).where(eq(tasks.id, id));
+    const [updatedTask] = await tx.update(tasks)
+      .set({ statusId, updatedAt: new Date() })
+      .where(eq(tasks.id, id))
+      .returning();
 
     if (task?.agentId != null) {
       if (status.name === "DISPATCHED" || status.name === "PROGRESS") {
@@ -834,6 +837,7 @@ export async function updateTaskStatus(id: number, statusId: number) {
           .where(eq(agents.id, task.agentId));
       }
     }
+    return updatedTask ?? null;
   });
 }
 
