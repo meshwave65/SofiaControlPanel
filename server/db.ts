@@ -1042,23 +1042,33 @@ export async function requeueProgressTaskWaitingForAgent(
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
-  const [requeued] = await database.execute(sql`
-    UPDATE sofia.tasks
-       SET "statusId" = ${stagedStatusId},
-           "updatedAt" = NOW()
-     WHERE id = ${id}
-       AND "statusId" = ${progressStatusId}
-       AND "manusTaskId" IS NULL
-       AND "manusStatus" IN ('waiting_for_available_agent', 'waiting_for_pinned_agent')
-       AND NOT EXISTS (
-         SELECT 1
-           FROM sofia.tasks child
-          WHERE child."parentTaskId" = sofia.tasks.id
-       )
-    RETURNING id
-  `) as any;
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({
+      agentId: tasks.agentId,
+      agentPinned: tasks.agentPinned,
+    }).from(tasks).where(and(
+      eq(tasks.id, id),
+      eq(tasks.statusId, progressStatusId),
+      isNull(tasks.manusTaskId),
+      inArray(tasks.manusStatus, ["waiting_for_available_agent", "waiting_for_pinned_agent"]),
+    )).for("update");
+    if (!task) return false;
 
-  return Boolean(requeued);
+    const children = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentTaskId, id)).limit(1);
+    if (children.length > 0) return false;
+
+    await tx.update(tasks).set({
+      statusId: stagedStatusId,
+      agentId: task.agentPinned ? task.agentId : null,
+      updatedAt: new Date(),
+    }).where(eq(tasks.id, id));
+
+    if (task.agentId != null) {
+      await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+        .where(eq(agents.id, task.agentId));
+    }
+    return true;
+  });
 }
 
 /**
@@ -1109,10 +1119,26 @@ export async function updateTaskExecution(id: number, data: {
   return db.update(tasks).set({ ...data, lastSyncedAt: new Date(), updatedAt: new Date() }).where(eq(tasks.id, id));
 }
 
-export async function reassignTaskAgent(id: number, agentId: number) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-  return db.update(tasks).set({ agentId, agentPinned: false, updatedAt: new Date() }).where(eq(tasks.id, id));
+export async function reassignTaskAgent(id: number, agentId: number | null) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({ agentId: tasks.agentId, statusId: tasks.statusId })
+      .from(tasks).where(eq(tasks.id, id)).for("update");
+    await tx.update(tasks).set({ agentId, agentPinned: false, updatedAt: new Date() }).where(eq(tasks.id, id));
+    if (task?.agentId != null && task.agentId !== agentId) {
+      await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+        .where(eq(agents.id, task.agentId));
+    }
+    if (agentId != null && task) {
+      const [status] = await tx.select({ name: taskStatuses.name })
+        .from(taskStatuses).where(eq(taskStatuses.id, task.statusId)).limit(1);
+      if (status && ["DISPATCHED", "PROGRESS"].includes(status.name)) {
+        await tx.update(agents).set({ dispatchBusy: true, updatedAt: new Date() })
+          .where(eq(agents.id, agentId));
+      }
+    }
+  });
 }
 
 // ============================================
