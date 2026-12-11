@@ -3,11 +3,11 @@ DO $test$
 DECLARE
   agent_id integer;
   owner_id integer;
-  staged_id integer;
   dispatched_id integer;
   progress_id integer;
   task_id integer;
   busy_value boolean;
+  transition_function text;
 BEGIN
   IF NOT EXISTS (
     SELECT 1
@@ -26,8 +26,13 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILURE: DISPATCHED task status was not installed';
   END IF;
 
-  SELECT id INTO staged_id FROM sofia."taskStatuses" WHERE name = 'STAGED';
   SELECT id INTO progress_id FROM sofia."taskStatuses" WHERE name = 'PROGRESS';
+  SELECT pg_get_functiondef('sofia.enforce_execution_documents_before_staged()'::regprocedure)
+    INTO transition_function;
+  IF position('dispatched_status_id' IN transition_function) = 0
+     OR position('NEW."manusTaskId" IS NOT NULL' IN transition_function) = 0 THEN
+    RAISE EXCEPTION 'TEST FAILURE: DISPATCHED to PROGRESS must require a persisted Manus task ID';
+  END IF;
   INSERT INTO sofia."users" DEFAULT VALUES RETURNING id INTO owner_id;
   INSERT INTO sofia.agents DEFAULT VALUES RETURNING id INTO agent_id;
 
