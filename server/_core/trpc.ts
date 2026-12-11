@@ -1,5 +1,7 @@
+import { timingSafeEqual } from "node:crypto";
 import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from "@shared/const";
 import { initTRPC, TRPCError } from "@trpc/server";
+import { ENV } from "./env";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
 
@@ -42,3 +44,26 @@ export const adminProcedure = t.procedure.use(
     });
   })
 );
+
+// Server-to-server authentication for narrowly scoped SOFIA system operations.
+const requireSystemIdentity = t.middleware(async ({ ctx, next }) => {
+  const expectedSecret = ENV.sofiaSystemApiKey;
+  const authorization = ctx.req.headers.authorization;
+  const suppliedSecret = typeof authorization === "string" && /^Bearer\\s+/i.test(authorization)
+    ? authorization.replace(/^Bearer\\s+/i, "")
+    : "";
+
+  if (!expectedSecret || expectedSecret.length < 32 || !suppliedSecret) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Autenticação sistêmica inválida." });
+  }
+
+  const expected = Buffer.from(expectedSecret, "utf8");
+  const supplied = Buffer.from(suppliedSecret, "utf8");
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Autenticação sistêmica inválida." });
+  }
+
+  return next({ ctx: { ...ctx, systemAuthenticated: true as const } });
+});
+
+export const systemProcedure = t.procedure.use(requireSystemIdentity);
