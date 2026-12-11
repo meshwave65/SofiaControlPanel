@@ -1189,8 +1189,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
 
   const normalizedStatus = externalTask.status.toLowerCase();
 
-  const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
-  if (task.statusId === dispatchedStatusId && normalizedStatus === "running") {
+  if (task.manusStatus === "dispatched" && normalizedStatus === "running") {
     await db.updateTaskExecution(task.id, {
       manusStatus: "running",
       completedAt: null,
@@ -1481,9 +1480,8 @@ export async function syncCompletedManusTaskReports(limit = 20) {
 }
 
 export async function syncDispatchedManusTasks() {
-  const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
   const tasks = (await db.getAllTasksGlobal()).filter((task) =>
-    task.statusId === dispatchedStatusId && Boolean(task.manusTaskId)
+    task.manusStatus === "dispatched" && Boolean(task.manusTaskId)
   );
   const results = [];
   for (const task of tasks) {
@@ -1498,9 +1496,8 @@ export async function syncDispatchedManusTasks() {
 }
 
 export async function syncRunningManusTasks() {
-  const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
   const tasks = (await db.getAllTasksGlobal()).filter((task) =>
-    task.statusId !== dispatchedStatusId
+    task.manusStatus !== "dispatched"
     && task.manusTaskId
     && task.manusStatus !== "stopped"
     && task.manusStatus !== "error"
