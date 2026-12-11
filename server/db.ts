@@ -1061,6 +1061,42 @@ export async function requeueProgressTaskWaitingForAgent(
   return Boolean(requeued);
 }
 
+/**
+ * Requeues a mission only when the selected unpinned agent's credential was
+ * explicitly rejected before Manus accepted the task. The STAGED transition
+ * re-enters the normal automatic dispatch trigger.
+ */
+export async function requeueTaskAfterDispatchFailure(
+  taskId: number,
+  agentId: number,
+  dispatchedStatusId: number,
+  stagedStatusId: number,
+) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({
+      agentId: tasks.agentId,
+      agentPinned: tasks.agentPinned,
+      statusId: tasks.statusId,
+    }).from(tasks).where(eq(tasks.id, taskId)).for("update");
+    if (!task || task.statusId !== dispatchedStatusId || task.agentId !== agentId || task.agentPinned) {
+      return false;
+    }
+
+    await tx.update(tasks).set({
+      agentId: null,
+      statusId: stagedStatusId,
+      manusStatus: "waiting_for_available_agent",
+      updatedAt: new Date(),
+    }).where(eq(tasks.id, taskId));
+    await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+      .where(eq(agents.id, agentId));
+    return true;
+  });
+}
+
 export async function updateTaskExecution(id: number, data: {
   manusTaskId?: string;
   manusStatus?: string;
