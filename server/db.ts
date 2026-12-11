@@ -1103,6 +1103,7 @@ export async function requeueTaskAfterDispatchFailure(
       agentId: null,
       statusId: stagedStatusId,
       manusStatus: "waiting_for_available_agent",
+      completedAt: null,
       updatedAt: new Date(),
     }).where(eq(tasks.id, taskId));
     await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
