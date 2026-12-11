@@ -23,6 +23,7 @@ type AgentEligibilityPool = {
 };
 const agentEligibilityPools = new Map<number, AgentEligibilityPool>();
 let agentPoolRefreshPromise: Promise<void> | null = null;
+let systemPoolOwnerIdCache: number | null = null;
 
 /** The dispatcher never re-sorts or scans the pool: it takes the first ID. */
 export function selectFirstEligibleAgentId(eligibleAgentIds: number[]): number | null {
@@ -70,6 +71,7 @@ export class SofiaOrchestrator {
       const platformOwnerOpenId = ENV.ownerOpenId || process.env.OWNER_OPEN_ID;
       const platformOwner = platformOwnerOpenId ? await db.getUserByOpenId(platformOwnerOpenId) : null;
       const systemPoolOwnerId = platformOwner?.id ?? null;
+      systemPoolOwnerIdCache = systemPoolOwnerId;
       const byOwner = new Map<number, any[]>();
       for (const agent of agents as any[]) {
         const ownerId = Number(agent.ownerId);
@@ -135,15 +137,16 @@ export class SofiaOrchestrator {
   static async getAgentPoolOwnerId(task: Pick<Task, "creatorType" | "createdBy" | "ownerUserId">) {
     if (task.creatorType !== "system") return task.ownerUserId ?? task.createdBy;
     if (task.ownerUserId != null) return task.ownerUserId;
+    if (systemPoolOwnerIdCache == null) {
+      await this.refreshAgentEligibilityPool();
+    }
+    if (systemPoolOwnerIdCache != null) return systemPoolOwnerIdCache;
+
     const ownerOpenId = ENV.ownerOpenId || process.env.OWNER_OPEN_ID;
     if (!ownerOpenId) {
       throw new Error("OWNER_OPEN_ID não está configurado; não é possível resolver a conta proprietária do pool sistêmico.");
     }
-    const platformOwner = await db.getUserByOpenId(ownerOpenId);
-    if (!platformOwner) {
-      throw new Error("A conta definida em OWNER_OPEN_ID não foi encontrada; o despacho sistêmico foi bloqueado.");
-    }
-    return platformOwner.id;
+    throw new Error("A conta definida em OWNER_OPEN_ID não foi encontrada; o despacho sistêmico foi bloqueado.");
   }
 
   static markAgentUnavailable(agentId: number | null | undefined) {
