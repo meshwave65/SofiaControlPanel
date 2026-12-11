@@ -49,6 +49,7 @@ export const agents = sofia.table(
     manusToken: text("manusToken"),
     lastHeartbeat: timestamp("lastHeartbeat"),
     connectionStatus: varchar("connectionStatus", { length: 32 }).default("not_configured").notNull(),
+    dispatchBusy: boolean("dispatchBusy").default(false).notNull(),
     connectionError: text("connectionError"),
     creditsRemaining: numeric("creditsRemaining", { precision: 12, scale: 2 }),
     creditsUpdatedAt: timestamp("creditsUpdatedAt"),
