@@ -984,39 +984,44 @@ export async function reserveStagedTaskForAgent(
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
-  return database.transaction(async (tx) => {
-    const [task] = await tx.execute(sql`
-      SELECT id, "agentId", "agentPinned"
-      FROM sofia.tasks
-      WHERE id = ${taskId} AND "statusId" = ${stagedStatusId}
-      FOR UPDATE
-    `) as any;
-    if (!task) return null;
-    if (task.agentPinned && Number(task.agentId) !== agentId) return null;
+  try {
+    return await database.transaction(async (tx) => {
+      // First reserve the mission row for this exact agent. No candidate query,
+      // agent scan, credit read, credential check or database-side reordering.
+      const [reservedTask] = await tx.update(tasks)
+        .set({
+          agentId,
+          statusId: dispatchedStatusId,
+          manusStatus: "dispatching",
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(tasks.id, taskId),
+          eq(tasks.statusId, stagedStatusId),
+          or(eq(tasks.agentPinned, false), eq(tasks.agentId, agentId)),
+        ))
+        .returning();
+      if (!reservedTask) return null;
 
-    const [reservedAgent] = await tx.update(agents)
-      .set({ dispatchBusy: true, updatedAt: new Date() })
-      .where(and(
-        eq(agents.id, agentId),
-        eq(agents.ownerId, poolOwnerId),
-        eq(agents.dispatchBusy, false),
-      ))
-      .returning({ id: agents.id });
-    if (!reservedAgent) return null;
+      // Persist unavailability on the one selected agent. The conditional
+      // UPDATE is the cross-request concurrency guard; failure rolls back the
+      // mission update above instead of selecting a different agent.
+      const [reservedAgent] = await tx.update(agents)
+        .set({ dispatchBusy: true, updatedAt: new Date() })
+        .where(and(
+          eq(agents.id, agentId),
+          eq(agents.ownerId, poolOwnerId),
+          eq(agents.dispatchBusy, false),
+        ))
+        .returning({ id: agents.id });
+      if (!reservedAgent) throw new Error("AGENT_ALREADY_RESERVED");
 
-    const [reservedTask] = await tx.update(tasks)
-      .set({
-        agentId,
-        statusId: dispatchedStatusId,
-        manusStatus: "dispatching",
-        updatedAt: new Date(),
-      })
-      .where(and(eq(tasks.id, taskId), eq(tasks.statusId, stagedStatusId)))
-      .returning();
-    if (!reservedTask) throw new Error("A reserva do agente foi feita, mas a missão deixou de estar STAGED.");
-
-    return reservedTask;
-  });
+      return reservedTask;
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AGENT_ALREADY_RESERVED") return null;
+    throw error;
+  }
 }
 
 /** Atomically reserves a STAGED task by moving it to PROGRESS. Only one caller can win. */
