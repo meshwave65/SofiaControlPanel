@@ -2,8 +2,8 @@
 ALTER TABLE sofia.agents
   ADD COLUMN IF NOT EXISTS "dispatchBusy" boolean NOT NULL DEFAULT false;
 
-INSERT INTO sofia."taskStatuses" (name, description)
-VALUES ('DISPATCHED', 'Agente reservado e missão enviada ou em tentativa de entrega; aceite ainda não confirmado.')
+INSERT INTO sofia."taskStatuses" (name)
+VALUES ('DISPATCHED')
 ON CONFLICT (name) DO NOTHING;
 
 -- Preserve reservations already represented by active execution tasks.
