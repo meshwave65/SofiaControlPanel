@@ -371,7 +371,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       createdBy: 5,
     } as any);
 
-    expect(result).toEqual({ manusTaskId: "fixture-manus-1", status: "running" });
+    expect(result).toEqual({ manusTaskId: "fixture-manus-1", status: "dispatched" });
     const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
@@ -405,7 +405,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     );
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, {
       manusTaskId: "fixture-manus-1",
-      manusStatus: "running",
+      manusStatus: "dispatched",
     });
   });
 
