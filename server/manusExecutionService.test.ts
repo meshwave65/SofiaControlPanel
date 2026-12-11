@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = vi.hoisted(() => ({
   getManusCredentialsForAgent: vi.fn(),
+  markAgentCredentialInvalid: vi.fn(),
+  recordAgentCreditSyncError: vi.fn(),
   getAgentById: vi.fn(),
   updateTaskExecution: vi.fn(),
   getAllTasksGlobal: vi.fn(),
@@ -56,6 +58,7 @@ import {
   stopManusTask,
   syncAgentCredits,
   syncRunningManusTasks,
+  syncDispatchedManusTasks,
   syncAwaitingChildTaskMissions,
 } from "./manusExecutionService";
 
@@ -171,6 +174,25 @@ describe("reconciliação da conclusão da missão raiz", () => {
     await expect(syncAwaitingChildTaskMissions()).resolves.toEqual([{ taskId: 101, completed: false }]);
     expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncDispatchedManusTasks", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    dbMock.getAllTasksGlobal.mockResolvedValue([
+      { id: 11, agentId: 7, manusTaskId: "manus-awaiting-acceptance", manusStatus: "dispatched" },
+      { id: 12, agentId: 8, manusTaskId: "manus-already-running", manusStatus: "running" },
+      { id: 13, agentId: 9, manusTaskId: null, manusStatus: "dispatched" },
+    ]);
+    dbMock.getManusCredentialsForAgent.mockResolvedValue(null);
+  });
+
+  it("polls only submitted tasks that have an external Manus task ID", async () => {
+    await expect(syncDispatchedManusTasks()).resolves.toEqual([]);
+
+    expect(dbMock.getManusCredentialsForAgent).toHaveBeenCalledTimes(1);
+    expect(dbMock.getManusCredentialsForAgent).toHaveBeenCalledWith(7);
   });
 });
 
