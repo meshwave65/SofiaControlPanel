@@ -339,6 +339,58 @@ async function createSystemMission(input: {
   };
 }
 
+
+/**
+ * One-shot, server-startup bootstrap for the explicitly enabled system audit mission.
+ * The database lookup makes the operation safe across restarts after the mission commits.
+ */
+export async function runSofiaSystemMissionBootstrap() {
+  const title = "Auditoria Geral do Histórico Operacional";
+  const systemUser = await db.getOrCreateSofiaSystemUser();
+  const existingTasks = await db.getAllTasks(systemUser.id, false);
+  const existing = existingTasks.find((task) => task.creatorType === "system" && task.title === title);
+  if (existing) {
+    return { alreadyExists: true, id: existing.id, missionKey: existing.missionKey };
+  }
+
+  const description = [
+    "Auditoria sistêmica, somente leitura, do histórico operacional da plataforma SOFIA.",
+    "",
+    "ESCOPO:",
+    "1. Inventariar as tarefas existentes e seus estados atuais.",
+    "2. Examinar o histórico de processamento, transições de estado, atribuições, despachos e tentativas registradas.",
+    "3. Verificar documentos obrigatórios, versões, autoria, proveniência e vínculos entre missão, documentos e artefatos.",
+    "4. Verificar a integridade dos artefatos gerados, referências, espelhamento no GitHub e consistência entre banco e armazenamento.",
+    "5. Identificar lacunas, duplicidades, órfãos, divergências e demais inconsistências comprováveis.",
+    "",
+    "RESTRIÇÕES OBRIGATÓRIAS:",
+    "- A missão é estritamente de leitura e auditoria.",
+    "- Não alterar, excluir, reprocessar, reabrir, pausar, cancelar ou despachar tarefas antigas.",
+    "- Não modificar nem apagar arquivos, documentos, registros ou artefatos preexistentes.",
+    "- Não corrigir inconsistências durante esta missão; apenas documentá-las e recomendar ações separadamente.",
+    "- Não declarar como auditado qualquer dado ao qual não tenha tido acesso; registrar explicitamente limitações e lacunas de cobertura.",
+    "",
+    "ENTREGÁVEIS:",
+    "- Relatório consolidado com metodologia, data de referência, escopo efetivamente coberto e limitações.",
+    "- Inventário e contagens por estado, histórico de processamento, integridade documental, vínculos e armazenamento.",
+    "- Lista de inconsistências identificadas, cada uma com evidência, impacto e prioridade.",
+    "- Recomendações de correção separadas por prioridade, sem executá-las.",
+    "",
+    "PERSISTÊNCIA:",
+    "Salvar todos os artefatos produzidos pela execução na raiz do diretório desta missão e persistir os resultados permanentes na BCE. O subdiretório artifacts/ permanece reservado exclusivamente a materiais extraídos de fontes externas.",
+    "",
+    "A missão pode consultar os registros históricos necessários, mas não deve executar ações corretivas.",
+  ].join("\\n");
+
+  const result = await createSystemMission({
+    title,
+    description,
+    systemUserId: systemUser.id,
+    missionClass: "GOVERNANCE",
+  });
+  return { alreadyExists: false, ...result };
+}
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
