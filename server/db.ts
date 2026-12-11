@@ -283,6 +283,18 @@ export async function recordAgentCreditSyncError(id: number, message: string) {
   }).where(eq(agents.id, id));
 }
 
+/** Excludes a credential explicitly rejected by Manus without erasing known credits. */
+export async function markAgentCredentialInvalid(id: number, message: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return db.update(agents).set({
+    connectionStatus: "invalid_credential",
+    connectionError: message,
+    updatedAt: new Date(),
+  }).where(eq(agents.id, id));
+}
+
 export async function updateAgent(id: number, data: Partial<InsertAgent>) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -801,17 +813,39 @@ export async function ensureArcAssessment(taskId: number) {
 }
 
 export async function updateTaskStatus(id: number, statusId: number) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
 
-  return db.update(tasks).set({ statusId, updatedAt: new Date() }).where(eq(tasks.id, id));
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({ agentId: tasks.agentId })
+      .from(tasks).where(eq(tasks.id, id)).for("update");
+    const [status] = await tx.select({ name: taskStatuses.name })
+      .from(taskStatuses).where(eq(taskStatuses.id, statusId)).limit(1);
+    if (!status) throw new Error(`Task status ${statusId} is not configured`);
+
+    const [updatedTask] = await tx.update(tasks)
+      .set({ statusId, updatedAt: new Date() })
+      .where(eq(tasks.id, id))
+      .returning();
+
+    if (task?.agentId != null) {
+      if (status.name === "DISPATCHED" || status.name === "PROGRESS") {
+        await tx.update(agents).set({ dispatchBusy: true, updatedAt: new Date() })
+          .where(eq(agents.id, task.agentId));
+      } else if (["STAGED", "PAUSED", "DONE", "FAIL"].includes(status.name)) {
+        await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+          .where(eq(agents.id, task.agentId));
+      }
+    }
+    return updatedTask ?? null;
+  });
 }
 
 /**
- * Inspects agent eligibility for a STAGED task without locks or mutations.
- * The predicates intentionally mirror claimStagedTaskWithAvailableAgent.
+ * Produces a read-only diagnostic snapshot for the resolved agent-pool owner.
+ * Dispatch itself consumes the in-memory pool and never uses this query to select an agent.
  */
-export async function inspectTaskAgentEligibility(taskId: number, ownerId: number) {
+export async function inspectTaskAgentEligibility(taskId: number, poolOwnerId: number) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
@@ -819,7 +853,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
     SELECT t.id, t."createdBy", t."agentId", t."agentPinned", status.name AS "taskStatus"
     FROM sofia.tasks t
     JOIN sofia."taskStatuses" status ON status.id = t."statusId"
-    WHERE t.id = ${taskId} AND t."createdBy" = ${ownerId}
+    WHERE t.id = ${taskId}
     LIMIT 1
   `) as any;
   if (!task) return null;
@@ -835,9 +869,10 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       a."lastHeartbeat",
       a."creditsRemaining",
       a."creditsUpdatedAt",
+      a."dispatchBusy",
       (a."manusToken" IS NOT NULL) AS "hasCredential",
       (a.status = 'online') AS "isOnline",
-      (a."connectionStatus" IN ('configured', 'connected')) AS "connectionEligible",
+      (a."connectionStatus" = 'connected') AS "connectionEligible",
       (a."creditsRemaining" IS NOT NULL AND a."creditsRemaining"::numeric > 0) AS "hasPositiveCredits",
       (a."creditsUpdatedAt" >= NOW() - INTERVAL '60 seconds') AS "creditSnapshotFresh",
       NOT EXISTS (
@@ -846,10 +881,10 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
         JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
         WHERE active_task."agentId" = a.id
           AND active_task.id <> ${taskId}
-          AND active_status.name IN ('PROGRESS', 'STAGED')
+          AND active_status.name IN ('DISPATCHED', 'PROGRESS', 'STAGED')
       ) AS "hasNoProgressTask"
     FROM sofia.agents a
-    WHERE a."ownerId" = ${task.createdBy}
+    WHERE a."ownerId" = ${poolOwnerId}
   `) as any[];
 
   const taskIsStaged = task.taskStatus === "STAGED";
@@ -865,9 +900,10 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
     if (!isPinnedTarget) reasons.push("excluded_by_human_pin");
     if (assignmentMode === "PINNED_WITHOUT_AGENT") reasons.push("pin_without_agent");
     if (!agent.isOnline) reasons.push("agent_not_online");
-    if (!agent.connectionEligible) reasons.push("connection_not_configured_or_connected");
+    if (!agent.connectionEligible) reasons.push("credential_not_verified");
     if (!agent.hasCredential) reasons.push("credential_missing");
-    if (!agent.hasPositiveCredits) reasons.push("credits_not_positive");
+    if (!agent.hasPositiveCredits) reasons.push("credits_not_positive_or_unknown");
+    if (agent.dispatchBusy) reasons.push("agent_dispatch_busy");
     if (!agent.hasNoProgressTask) reasons.push("agent_has_active_or_reserved_task");
 
     const eligible = taskIsStaged
@@ -877,6 +913,7 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       && Boolean(agent.connectionEligible)
       && Boolean(agent.hasCredential)
       && Boolean(agent.hasPositiveCredits)
+      && !Boolean(agent.dispatchBusy)
       && Boolean(agent.hasNoProgressTask);
 
     return {
@@ -888,11 +925,12 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
       lastHeartbeat: agent.lastHeartbeat,
       creditsRemaining: agent.creditsRemaining,
       creditsUpdatedAt: agent.creditsUpdatedAt,
+      creditSnapshotFresh: Boolean(agent.creditSnapshotFresh),
+      dispatchBusy: Boolean(agent.dispatchBusy),
       hasCredential: Boolean(agent.hasCredential),
       isOnline: Boolean(agent.isOnline),
       connectionEligible: Boolean(agent.connectionEligible),
       hasPositiveCredits: Boolean(agent.hasPositiveCredits),
-      creditSnapshotFresh: Boolean(agent.creditSnapshotFresh),
       hasNoProgressTask: Boolean(agent.hasNoProgressTask),
       eligible,
       reasons,
@@ -912,124 +950,78 @@ export async function inspectTaskAgentEligibility(taskId: number, ownerId: numbe
     observedAt: observedAt.toISOString(),
     task: {
       taskId: Number(task.id),
-      ownerId: Number(task.createdBy),
+      ownerId: poolOwnerId,
+      creatorId: Number(task.createdBy),
       status: task.taskStatus,
       assignedAgentId: task.agentId === null ? null : Number(task.agentId),
       agentPinned: Boolean(task.agentPinned),
       assignmentMode,
     },
     candidates,
+    eligibleAgentIdsInPoolOrder: candidates.filter((candidate: any) => candidate.eligible).map((candidate: any) => candidate.agentId),
     interpretationLimits: [
-      "Consulta somente leitura, sem FOR UPDATE, SKIP LOCKED, reserva ou alteração de estado.",
-      "Os critérios de elegibilidade espelham o predicado atual de claimStagedTaskWithAvailableAgent.",
-      "O resultado é um snapshot; a elegibilidade pode mudar antes de um claim posterior.",
-      "A idade do snapshot de créditos é informativa e não elimina agente com saldo positivo conhecido.",
-      "A conexão 'configured' é aceita pelo claim atual, assim como 'connected'.",
-      "A ordem de candidatos elegíveis segue créditos decrescentes, snapshot mais antigo e Agent ID.",
+      "Consulta somente leitura, sem reserva ou alteração de estado.",
+      "A idade do snapshot de créditos é informativa; saldo positivo conhecido não é invalidado por falha de atualização.",
+      "A lista operacional é atualizada em background a cada 60 segundos e ordenada por saldo decrescente.",
+      "O despachante seleciona somente o primeiro agente da lista; não reconsulta nem reordena candidatos no momento do despacho.",
+      "A reserva efetiva marca dispatchBusy no agente escolhido e persiste a missão como DISPATCHED.",
     ],
   };
 }
 
 /**
- * Builds a Postgres IN predicate with one scalar bind parameter per agent ID.
- * postgres-js does not accept numeric JS arrays as encoded ANY() parameters.
+ * Reserva exatamente o agente já escolhido pelo pool em memória.
+ * Não procura, filtra, consulta créditos nem reordena outros agentes.
+ * O UPDATE condicional de uma única linha impede duas reservas simultâneas.
  */
-export function buildEligibleAgentIdFilter(eligibleAgentIds: number[]) {
-  if (eligibleAgentIds.length === 0) {
-    throw new Error("A lista de agentes elegíveis não pode estar vazia.");
-  }
-  return sql`a.id IN (${sql.join(eligibleAgentIds.map((id) => sql`${id}`), sql`, `)})`;
-}
-
-/**
- * Atomically claims a STAGED task and reserves one eligible agent.
- * Explicitly selected agents are pinned; automatic assignments may be changed.
- */
-export async function claimStagedTaskWithAvailableAgent(
+export async function reserveStagedTaskForAgent(
   taskId: number,
   stagedStatusId: number,
-  progressStatusId: number,
-  eligibleAgentIds: number[],
+  dispatchedStatusId: number,
+  agentId: number,
+  poolOwnerId: number,
 ) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
-  if (!eligibleAgentIds.length) return null;
 
-  return database.transaction(async (tx) => {
-    const [task] = await tx.execute(sql`
-      SELECT id, "createdBy", "agentId", "agentPinned"
-      FROM sofia.tasks
-      WHERE id = ${taskId} AND "statusId" = ${stagedStatusId}
-      FOR UPDATE
-    `) as any;
-    if (!task) return null;
+  try {
+    return await database.transaction(async (tx) => {
+      // First reserve the mission row for this exact agent. No candidate query,
+      // agent scan, credit read, credential check or database-side reordering.
+      const [reservedTask] = await tx.update(tasks)
+        .set({
+          agentId,
+          statusId: dispatchedStatusId,
+          manusStatus: "dispatching",
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(tasks.id, taskId),
+          eq(tasks.statusId, stagedStatusId),
+          or(eq(tasks.agentPinned, false), eq(tasks.agentId, agentId)),
+        ))
+        .returning();
+      if (!reservedTask) return null;
 
-    if (task.agentId && task.agentPinned) {
-      const [pinned] = await tx.execute(sql`
-        SELECT a.id
-        FROM sofia.agents a
-        WHERE a.id = ${task.agentId}
-          AND a."ownerId" = ${task.createdBy}
-          AND a.status = 'online'
-          AND a."connectionStatus" IN ('configured', 'connected')
-          AND a."manusToken" IS NOT NULL
-          AND a."creditsRemaining" IS NOT NULL
-          AND a."creditsRemaining"::numeric > 0
-          AND a.id IN (${sql.join(eligibleAgentIds.map((id) => sql`${id}`), sql`, `)})
-          AND NOT EXISTS (
-            SELECT 1
-            FROM sofia.tasks active_task
-            JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
-            WHERE active_task."agentId" = a.id
-              AND active_task.id <> ${taskId}
-              AND active_status.name IN ('PROGRESS', 'STAGED')
-          )
-        FOR UPDATE OF a
-      `) as any;
-      if (!pinned) return null;
-      const [claimed] = await tx.execute(sql`
-        UPDATE sofia.tasks
-        SET "statusId" = ${progressStatusId}, "updatedAt" = NOW()
-        WHERE id = ${taskId} AND "statusId" = ${stagedStatusId}
-        RETURNING *
-      `) as any;
-      return claimed ?? null;
-    }
+      // Persist unavailability on the one selected agent. The conditional
+      // UPDATE is the cross-request concurrency guard; failure rolls back the
+      // mission update above instead of selecting a different agent.
+      const [reservedAgent] = await tx.update(agents)
+        .set({ dispatchBusy: true, updatedAt: new Date() })
+        .where(and(
+          eq(agents.id, agentId),
+          eq(agents.ownerId, poolOwnerId),
+          eq(agents.dispatchBusy, false),
+        ))
+        .returning({ id: agents.id });
+      if (!reservedAgent) throw new Error("AGENT_ALREADY_RESERVED");
 
-    const [candidate] = await tx.execute(sql`
-      SELECT a.id
-      FROM sofia.agents a
-      WHERE a."ownerId" = ${task.createdBy}
-        AND a.status = 'online'
-        AND a."connectionStatus" IN ('configured', 'connected')
-        AND a."manusToken" IS NOT NULL
-        AND a."creditsRemaining" IS NOT NULL
-          AND a."creditsRemaining"::numeric > 0
-          AND ${buildEligibleAgentIdFilter(eligibleAgentIds)}
-        AND NOT EXISTS (
-          SELECT 1
-          FROM sofia.tasks active_task
-          JOIN sofia."taskStatuses" active_status ON active_status.id = active_task."statusId"
-          WHERE active_task."agentId" = a.id
-            AND active_task.id <> ${taskId}
-            AND active_status.name IN ('PROGRESS', 'STAGED')
-        )
-      ORDER BY a."creditsRemaining"::numeric DESC, a."creditsUpdatedAt" ASC NULLS FIRST, a.id
-      LIMIT 1
-      FOR UPDATE OF a SKIP LOCKED
-    `) as any;
-    if (!candidate) return null;
-
-    const [claimed] = await tx.execute(sql`
-      UPDATE sofia.tasks
-      SET "agentId" = ${Number(candidate.id)},
-          "statusId" = ${progressStatusId},
-          "updatedAt" = NOW()
-      WHERE id = ${taskId} AND "statusId" = ${stagedStatusId} AND "agentPinned" = false
-      RETURNING *
-    `) as any;
-    return claimed ?? null;
-  });
+      return reservedTask;
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AGENT_ALREADY_RESERVED") return null;
+    throw error;
+  }
 }
 
 /** Atomically reserves a STAGED task by moving it to PROGRESS. Only one caller can win. */
@@ -1059,23 +1051,70 @@ export async function requeueProgressTaskWaitingForAgent(
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
-  const [requeued] = await database.execute(sql`
-    UPDATE sofia.tasks
-       SET "statusId" = ${stagedStatusId},
-           "updatedAt" = NOW()
-     WHERE id = ${id}
-       AND "statusId" = ${progressStatusId}
-       AND "manusTaskId" IS NULL
-       AND "manusStatus" IN ('waiting_for_available_agent', 'waiting_for_pinned_agent')
-       AND NOT EXISTS (
-         SELECT 1
-           FROM sofia.tasks child
-          WHERE child."parentTaskId" = sofia.tasks.id
-       )
-    RETURNING id
-  `) as any;
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({
+      agentId: tasks.agentId,
+      agentPinned: tasks.agentPinned,
+    }).from(tasks).where(and(
+      eq(tasks.id, id),
+      eq(tasks.statusId, progressStatusId),
+      isNull(tasks.manusTaskId),
+      inArray(tasks.manusStatus, ["waiting_for_available_agent", "waiting_for_pinned_agent"]),
+    )).for("update");
+    if (!task) return false;
 
-  return Boolean(requeued);
+    const children = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentTaskId, id)).limit(1);
+    if (children.length > 0) return false;
+
+    await tx.update(tasks).set({
+      statusId: stagedStatusId,
+      agentId: task.agentPinned ? task.agentId : null,
+      updatedAt: new Date(),
+    }).where(eq(tasks.id, id));
+
+    if (task.agentId != null) {
+      await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+        .where(eq(agents.id, task.agentId));
+    }
+    return true;
+  });
+}
+
+/**
+ * Requeues a mission only when the selected unpinned agent's credential was
+ * explicitly rejected before Manus accepted the task. The STAGED transition
+ * re-enters the normal automatic dispatch trigger.
+ */
+export async function requeueTaskAfterDispatchFailure(
+  taskId: number,
+  agentId: number,
+  dispatchedStatusId: number,
+  stagedStatusId: number,
+) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({
+      agentId: tasks.agentId,
+      agentPinned: tasks.agentPinned,
+      statusId: tasks.statusId,
+    }).from(tasks).where(eq(tasks.id, taskId)).for("update");
+    if (!task || task.statusId !== dispatchedStatusId || task.agentId !== agentId || task.agentPinned) {
+      return false;
+    }
+
+    await tx.update(tasks).set({
+      agentId: null,
+      statusId: stagedStatusId,
+      manusStatus: "waiting_for_available_agent",
+      completedAt: null,
+      updatedAt: new Date(),
+    }).where(eq(tasks.id, taskId));
+    await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+      .where(eq(agents.id, agentId));
+    return true;
+  });
 }
 
 export async function updateTaskExecution(id: number, data: {
@@ -1090,10 +1129,26 @@ export async function updateTaskExecution(id: number, data: {
   return db.update(tasks).set({ ...data, lastSyncedAt: new Date(), updatedAt: new Date() }).where(eq(tasks.id, id));
 }
 
-export async function reassignTaskAgent(id: number, agentId: number) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-  return db.update(tasks).set({ agentId, agentPinned: false, updatedAt: new Date() }).where(eq(tasks.id, id));
+export async function reassignTaskAgent(id: number, agentId: number | null) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  return database.transaction(async (tx) => {
+    const [task] = await tx.select({ agentId: tasks.agentId, statusId: tasks.statusId })
+      .from(tasks).where(eq(tasks.id, id)).for("update");
+    await tx.update(tasks).set({ agentId, agentPinned: false, updatedAt: new Date() }).where(eq(tasks.id, id));
+    if (task?.agentId != null && task.agentId !== agentId) {
+      await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+        .where(eq(agents.id, task.agentId));
+    }
+    if (agentId != null && task) {
+      const [status] = await tx.select({ name: taskStatuses.name })
+        .from(taskStatuses).where(eq(taskStatuses.id, task.statusId)).limit(1);
+      if (status && ["DISPATCHED", "PROGRESS"].includes(status.name)) {
+        await tx.update(agents).set({ dispatchBusy: true, updatedAt: new Date() })
+          .where(eq(agents.id, agentId));
+      }
+    }
+  });
 }
 
 // ============================================
@@ -1574,6 +1629,7 @@ export async function getLookups() {
   await Promise.all([
     db.insert(taskStatuses).values([
       { name: "STAGED" },
+      { name: "DISPATCHED" },
       { name: "PROGRESS" },
       { name: "PAUSED" },
       { name: "DONE" },

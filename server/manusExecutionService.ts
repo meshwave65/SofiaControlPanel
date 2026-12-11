@@ -364,10 +364,12 @@ export async function createManusTask(
 
   await db.updateTaskExecution(task.id, {
     manusTaskId,
-    manusStatus: "running",
+    // A task_id proves submission, not executor acceptance. DISPATCHED remains
+    // until task.detail confirms that Manus reports the execution as running.
+    manusStatus: "dispatched",
   });
 
-  return { manusTaskId, status: "running" as const };
+  return { manusTaskId, status: "dispatched" as const };
 }
 
 async function getManusTaskDetail(task: NonNullable<LocalTask>, token: string) {
@@ -1146,6 +1148,15 @@ export async function syncAllAgentCredits() {
       results.push({ agentId: agent.id, ok: true, creditsRemaining });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (/\b401\b|invalid api key|unauthorized/i.test(message)) {
+        await db.markAgentCredentialInvalid(agent.id, message).catch((recordError) =>
+          console.warn(`[Manus] Não foi possível registrar credencial inválida do agente ${agent.id}:`, recordError),
+        );
+      } else {
+        await db.recordAgentCreditSyncError(agent.id, message).catch((recordError) =>
+          console.warn(`[Manus] Não foi possível registrar falha de atualização de créditos do agente ${agent.id}:`, recordError),
+        );
+      }
       results.push({ agentId: agent.id, ok: false, error: message });
       console.warn(`[Manus] Não foi possível atualizar créditos do agente ${agent.id}: ${message}`);
     }
@@ -1177,6 +1188,15 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (!externalTask?.status) return null;
 
   const normalizedStatus = externalTask.status.toLowerCase();
+
+  if (task.manusStatus === "dispatched" && normalizedStatus === "running") {
+    await db.updateTaskExecution(task.id, {
+      manusStatus: "running",
+      completedAt: null,
+    });
+    await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PROGRESS"));
+    console.log(`[Manus] Missão ${task.id} aceita pelo executor; estado DISPATCHED → PROGRESS.`);
+  }
 
   if (task.manusStatus === "manual_resume_pending" && normalizedStatus === "running") {
     const progressStatusId = await db.getTaskStatusIdByName("PROGRESS");
@@ -1362,9 +1382,16 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   const doneStatusId = isDone ? await db.getTaskStatusIdByName("DONE") : null;
   const pausedStatusId = waitingForCredits ? await db.getTaskStatusIdByName("PAUSED") : null;
   const failStatusId = isFailed ? await db.getTaskStatusIdByName("FAIL") : null;
+  // Keep polling a submitted task every heartbeat until Manus confirms "running".
+  // Intermediate external states such as queued/created are not executor acceptance.
+  const persistedManusStatus = waitingForCredits
+    ? "waiting_credit"
+    : task.manusStatus === "dispatched" && normalizedStatus !== "running"
+      ? "dispatched"
+      : normalizedStatus;
 
   await db.updateTaskExecution(task.id, {
-    manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus,
+    manusStatus: persistedManusStatus,
     creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
     completedAt: isDone || isFailed ? new Date() : waitingForCredits ? null : undefined,
   });
@@ -1372,7 +1399,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     await updateTaskStatusAndMirror(task.id, doneStatusId || failStatusId || pausedStatusId!);
   }
 
-  return { taskId: task.id, manusStatus: waitingForCredits ? "waiting_credit" : normalizedStatus, creditsUsed: externalTask.credit_usage ?? null };
+  return { taskId: task.id, manusStatus: persistedManusStatus, creditsUsed: externalTask.credit_usage ?? null };
 }
 
 /**
@@ -1459,9 +1486,26 @@ export async function syncCompletedManusTaskReports(limit = 20) {
   return results;
 }
 
+export async function syncDispatchedManusTasks() {
+  const tasks = (await db.getAllTasksGlobal()).filter((task) =>
+    task.manusStatus === "dispatched" && Boolean(task.manusTaskId)
+  );
+  const results = [];
+  for (const task of tasks) {
+    try {
+      const result = await syncRunningTask(task);
+      if (result) results.push(result);
+    } catch (error) {
+      console.warn(`[Manus] Falha ao confirmar despacho da tarefa ${task.id}:`, error instanceof Error ? error.message : error);
+    }
+  }
+  return results;
+}
+
 export async function syncRunningManusTasks() {
   const tasks = (await db.getAllTasksGlobal()).filter((task) =>
-    task.manusTaskId
+    task.manusStatus !== "dispatched"
+    && task.manusTaskId
     && task.manusStatus !== "stopped"
     && task.manusStatus !== "error"
     && task.manusStatus !== "waiting_credit"

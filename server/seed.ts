@@ -7,6 +7,7 @@ async function seed() {
     // Status de Tarefas
     console.log("Populando status de tarefas...");
     await db.getOrCreateTaskStatus("STAGED");
+    await db.getOrCreateTaskStatus("DISPATCHED");
     await db.getOrCreateTaskStatus("PROGRESS");
     await db.getOrCreateTaskStatus("PAUSED");
     await db.getOrCreateTaskStatus("DONE");

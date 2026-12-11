@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = vi.hoisted(() => ({
   getTaskById: vi.fn(),
+  getUserByOpenId: vi.fn(),
   getAllTasksGlobal: vi.fn(),
   getAllAgentsGlobal: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
@@ -13,6 +14,10 @@ const dbMock = vi.hoisted(() => ({
   updateTaskStatus: vi.fn(),
   claimStagedTask: vi.fn(),
   claimStagedTaskWithAvailableAgent: vi.fn(),
+  reserveStagedTaskForAgent: vi.fn(),
+  markAgentCredentialInvalid: vi.fn(),
+  requeueTaskAfterDispatchFailure: vi.fn(),
+  reassignTaskAgent: vi.fn(),
   getAgentsByOwnerId: vi.fn(),
   getManusCredentialsForAgent: vi.fn(),
   recordAgentCreditSyncError: vi.fn(),
@@ -64,72 +69,14 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
 });
 
 describe("SofiaOrchestrator.processTask", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
-    dbMock.hasValidatedMissionTR.mockResolvedValue(true);
-    manusMock.prepareManusTaskPayload.mockResolvedValue({ text: "prompt dentro do orçamento", attachments: [] });
-    dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
-    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
-    dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
-      if (name === "STAGED") return 1;
-      if (name === "PROGRESS") return 2;
-      if (name === "FAIL") return 5;
-      return 2;
-    });
-    dbMock.getTasksByParentId.mockResolvedValue([]);
-    dbMock.updateTaskStatus.mockResolvedValue(undefined);
-    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 7 });
-    dbMock.createActivityLog.mockResolvedValue(undefined);
-  });
+  it("delegates legacy callers to the single automatic dispatch pipeline", async () => {
+    const expected = { started: false, waitingForAgent: true };
+    const startTaskSpy = vi.spyOn(SofiaOrchestrator, "startTask").mockResolvedValueOnce(expected);
 
-  it("moves a staged mission to progress without requiring a pre-existing Blueprint or factorizing it", async () => {
-    const stagedTask = {
-      id: 10,
-      title: "Análise operacional completa",
-      description: "Executar uma análise detalhada em várias etapas.",
-      statusId: 1,
-      priorityId: 1,
-      createdBy: 5,
-      agentId: 3,
-    };
-    const startedTask = { ...stagedTask, statusId: 2 };
-    dbMock.getTaskById
-      .mockResolvedValueOnce(stagedTask)
-      // The task enters execution before the receiving agent prepares a Blueprint.
-      .mockResolvedValue(startedTask);
+    await expect(SofiaOrchestrator.processTask(10)).resolves.toBe(expected);
+    expect(startTaskSpy).toHaveBeenCalledWith(10);
 
-    const result = await SofiaOrchestrator.processTask(10);
-
-    expect(result).toEqual({
-      task: startedTask,
-      started: true,
-      factorized: false,
-      subtaskIds: [],
-    });
-    expect(dbMock.hasValidatedMissionTR).toHaveBeenCalledWith(10);
-    expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
-    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(10, 2);
-    expect(dbMock.createTask).not.toHaveBeenCalled();
-  });
-
-  it("does not restart a mission that is already in progress", async () => {
-    const progressTask = {
-      id: 20,
-      title: "Tarefa já iniciada",
-      description: "Executar.",
-      statusId: 2,
-      priorityId: 1,
-      createdBy: 5,
-      agentId: null,
-    };
-    dbMock.getTaskById.mockResolvedValueOnce(progressTask);
-
-    const result = await SofiaOrchestrator.processTask(20);
-
-    expect(result).toEqual({ task: progressTask, started: false, factorized: false, subtaskIds: [] });
-    expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
-    expect(dbMock.createTask).not.toHaveBeenCalled();
+    startTaskSpy.mockRestore();
   });
 });
 
@@ -141,11 +88,14 @@ describe("SofiaOrchestrator.startTask", () => {
     statusId: 1,
     priorityId: 1,
     createdBy: 5,
-    agentId: 6,
+    agentId: null,
+    agentPinned: false,
+    creatorType: "user",
+    ownerUserId: null,
     parentTaskId: null,
     manusTaskId: null,
   };
-  const claimedTask = { ...stagedTask, statusId: 2 };
+  const claimedTask = { ...stagedTask, agentId: 6, statusId: 6, manusStatus: "dispatching" };
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -153,12 +103,15 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.hasValidatedMissionTR.mockResolvedValue(true);
     dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
-    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) => id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : "PAUSED");
+    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) =>
+      id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : id === 6 ? "DISPATCHED" : "PAUSED"
+    );
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
       if (name === "STAGED") return 1;
+      if (name === "DISPATCHED") return 6;
       if (name === "PROGRESS") return 2;
       if (name === "FAIL") return 5;
-      return 2;
+      return 4;
     });
     dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 7 });
@@ -168,11 +121,11 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.getAgentsByOwnerId.mockResolvedValue([{ id: 6, hasCredential: true, status: "online", creditsUpdatedAt: new Date() }]);
     dbMock.getAllAgentsGlobal.mockResolvedValue([{
       id: 6, ownerId: 5, status: "online", connectionStatus: "connected",
-      manusToken: "encrypted-token", creditsRemaining: 300,
+      manusToken: "encrypted-token", dispatchBusy: false, creditsRemaining: 300,
       creditsUpdatedAt: new Date(Date.now() - 60 * 60 * 1000),
     }]);
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-manus-token" });
-    dbMock.getAllTasksGlobal.mockResolvedValue([stagedTask]);
+    dbMock.getAllTasksGlobal.mockResolvedValue([{ ...stagedTask, agentId: null, agentPinned: false }]);
     manusMock.syncAgentCredits.mockResolvedValue(100);
     await SofiaOrchestrator.refreshAgentEligibilityPool();
   });
@@ -188,7 +141,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("unidade sem vínculo aprovado");
 
-    expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
+    expect(dbMock.reserveStagedTaskForAgent).not.toHaveBeenCalled();
     expect(dbMock.getAgentsByOwnerId).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
   });
@@ -204,7 +157,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("chave de idempotência persistida");
 
-    expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
+    expect(dbMock.reserveStagedTaskForAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
   });
 
@@ -218,7 +171,7 @@ describe("SofiaOrchestrator.startTask", () => {
       executionStarted: false,
       externalTaskIds: [],
     });
-    expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
+    expect(dbMock.reserveStagedTaskForAgent).not.toHaveBeenCalled();
     expect(dbMock.getAgentsByOwnerId).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
     expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
@@ -232,7 +185,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     expect(result).toMatchObject({ started: false, executionStarted: false });
     expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
-    expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
+    expect(dbMock.reserveStagedTaskForAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
   });
 
@@ -243,15 +196,15 @@ describe("SofiaOrchestrator.startTask", () => {
     await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("prompt exceeds safe budget");
 
     expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(stagedTask);
-    expect(dbMock.claimStagedTaskWithAvailableAgent).not.toHaveBeenCalled();
+    expect(dbMock.reserveStagedTaskForAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
   });
 
   it("dispatches a staged mission with validated TR even when no Blueprint exists", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
-    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
-    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-tr-only", status: "running" });
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
+    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-tr-only", status: "dispatched" });
 
     const result = await SofiaOrchestrator.startTask(30);
 
@@ -260,34 +213,36 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       started: true,
-      executionStarted: true,
+      executionStarted: false,
+      executionSubmitted: true,
       externalTaskIds: ["manus-tr-only"],
     });
   });
 
   it("keeps an agent eligible when its last successful credit snapshot is older than 60 seconds", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
-    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
-    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-stale-credit-snapshot", status: "running" });
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
+    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-stale-credit-snapshot", status: "dispatched" });
 
     await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.claimStagedTaskWithAvailableAgent).toHaveBeenCalledWith(30, 1, 2, [6]);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
     expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
   });
 
   it("atomically claims a staged task and creates one Manus execution", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
-    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
-    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-123", status: "running" });
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
+    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-123", status: "dispatched" });
 
     const result = await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.claimStagedTaskWithAvailableAgent).toHaveBeenCalledWith(30, 1, 2, [6]);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       started: true,
-      executionStarted: true,
+      executionStarted: false,
+      executionSubmitted: true,
       externalTaskIds: ["manus-123"],
     });
   });
@@ -296,7 +251,7 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.getTaskById
       .mockResolvedValueOnce(stagedTask)
       .mockResolvedValueOnce(claimedTask);
-    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(null);
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(null);
 
     const result = await SofiaOrchestrator.startTask(30);
 
@@ -306,10 +261,11 @@ describe("SofiaOrchestrator.startTask", () => {
   });
 
   it("keeps the mission staged and records an explicit wait when no agent is eligible", async () => {
+    dbMock.getAllAgentsGlobal.mockResolvedValue([]);
+    await SofiaOrchestrator.refreshAgentEligibilityPool();
     dbMock.getTaskById
       .mockResolvedValueOnce(stagedTask)
       .mockResolvedValueOnce({ ...stagedTask, manusStatus: "waiting_for_available_agent" });
-    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(null);
 
     const result = await SofiaOrchestrator.startTask(30);
 
@@ -325,9 +281,39 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
   });
 
+  it("resolves the platform owner pool for a system-created mission", async () => {
+    const systemTask = { ...stagedTask, createdBy: 9365, creatorType: "system", ownerUserId: null };
+    vi.stubEnv("OWNER_OPEN_ID", "owner-open-id");
+    dbMock.getUserByOpenId.mockResolvedValueOnce({ id: 5 });
+    dbMock.getTaskById.mockResolvedValueOnce(systemTask);
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
+    manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-system", status: "dispatched" });
+
+    const result = await SofiaOrchestrator.startTask(30);
+
+    expect(dbMock.getUserByOpenId).toHaveBeenCalled();
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
+    expect(result).toMatchObject({ executionSubmitted: true, executionStarted: false });
+  });
+
+  it("requeues an automatic mission when Manus explicitly rejects the selected credential", async () => {
+    dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
+    dbMock.markAgentCredentialInvalid.mockResolvedValueOnce(undefined);
+    dbMock.requeueTaskAfterDispatchFailure.mockResolvedValueOnce(true);
+    dbMock.getTaskById.mockResolvedValueOnce({ ...stagedTask, manusStatus: "dispatch_pending" });
+    manusMock.createManusTask.mockRejectedValueOnce(new Error("Manus API returned HTTP 401: invalid API key"));
+
+    const result = await SofiaOrchestrator.startTask(30);
+
+    expect(dbMock.markAgentCredentialInvalid).toHaveBeenCalledWith(6, expect.stringContaining("401"));
+    expect(dbMock.requeueTaskAfterDispatchFailure).toHaveBeenCalledWith(30, 6, 6, 1);
+    expect(result).toMatchObject({ retryScheduled: true, executionSubmitted: false });
+  });
+
   it("persists dispatch_failed/FAIL and an activity event when the external adapter errors", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
-    dbMock.claimStagedTaskWithAvailableAgent.mockResolvedValueOnce(claimedTask);
+    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     manusMock.createManusTask.mockRejectedValueOnce(new Error("fixture Manus timeout"));
 
     await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("fixture Manus timeout");

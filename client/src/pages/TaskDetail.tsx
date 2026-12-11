@@ -23,7 +23,21 @@ export default function TaskDetail() {
   // Sem retry automático: falhas devem ser exibidas, não parecer carregamento infinito.
   const taskQuery = trpc.tasks.getById.useQuery(
     { id: taskId },
-    { enabled: canLoadTask, retry: false, refetchOnWindowFocus: false },
+    {
+      enabled: canLoadTask,
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchInterval: (query) => [
+        "dispatch_pending",
+        "waiting_for_available_agent",
+        "waiting_for_pinned_agent",
+        "dispatching",
+        "dispatched",
+        "running",
+        "artifact_sync_pending",
+        "manual_pause_pending",
+      ].includes(query.state.data?.manusStatus ?? "") ? 15000 : false,
+    },
   );
   const assignedAgentId = taskQuery.data?.agentId ?? null;
   const assignedAgentQuery = trpc.agents.getById.useQuery(
@@ -352,6 +366,7 @@ export default function TaskDetail() {
     const statusName = statuses.find((status) => status.id === statusId)?.name || `Status ${statusId}`;
     const colorMap: Record<string, string> = {
       STAGED: "bg-yellow-500/20 text-yellow-500",
+      DISPATCHED: "bg-violet-500/20 text-violet-500",
       PROGRESS: "bg-blue-500/20 text-blue-500",
       PAUSED: "bg-orange-500/20 text-orange-500",
       DONE: "bg-green-500/20 text-green-500",
@@ -461,6 +476,8 @@ export default function TaskDetail() {
   const operationalReports = messages.filter(m => m.typeId === 2); // OperationalReport type
   const currentStatusName = statuses.find((status) => status.id === task.statusId)?.name.toUpperCase();
   const externalStatusLabels: Record<string, string> = {
+    dispatching: "Reservando agente e preparando envio",
+    dispatched: "Enviada à Manus — aguardando confirmação do executor",
     running: "Em execução",
     completed: "Concluída",
     stopped: "Interrompida",
@@ -1024,9 +1041,10 @@ export default function TaskDetail() {
                   <CardContent className="pt-5 text-sm">
                     <p className="font-semibold text-amber-500">Missão aguardando agente elegível</p>
                     <p className="mt-2 text-muted-foreground">
-                      A missão permanece em STAGED. A atribuição automática depende de um agente online,
-                      com credencial válida e saldo de créditos confirmado nos últimos 60 segundos.
-                      Nenhuma execução foi enviada à Manus.
+                      A missão permanece em STAGED. O pool operacional é atualizado em background a cada
+                      60 segundos e ordenado pelo saldo positivo conhecido. O despachante seleciona somente
+                      o primeiro agente elegível; uma falha ao atualizar créditos não invalida o último saldo
+                      positivo conhecido. Nenhuma execução foi enviada à Manus.
                     </p>
                   </CardContent>
                 </Card>

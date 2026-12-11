@@ -30,6 +30,7 @@ type CreateTaskInput = z.infer<typeof createTaskSchema>;
 
 const STATUS_PRESENTATION: Record<string, { color: string; icon: any }> = {
   STAGED: { color: "border-slate-500/50 text-slate-400", icon: Clock },
+  DISPATCHED: { color: "border-violet-500/50 text-violet-400", icon: Clock },
   PROGRESS: { color: "border-blue-500/50 text-blue-400", icon: PlayCircle },
   PAUSED: { color: "border-yellow-500/50 text-yellow-400", icon: PauseCircle },
   DONE: { color: "border-green-500/50 text-green-400", icon: CheckCircle2 },

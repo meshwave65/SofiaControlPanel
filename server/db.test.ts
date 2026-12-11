@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { PgDialect } from "drizzle-orm/pg-core";
 import { buildSofiaConversation, extractTextContent, normalizeOperatorMessage, OPERATOR_MESSAGE_MAX_LENGTH } from "./messageService";
 
 /**
@@ -9,13 +8,10 @@ import { buildSofiaConversation, extractTextContent, normalizeOperatorMessage, O
  */
 
 describe("Database Helpers - Type Validation", () => {
-  it("binds eligible agent IDs as scalar Postgres parameters", async () => {
+  it("exposes the targeted agent reservation helper", async () => {
     const db = await import("./db");
-    const query = new PgDialect().sqlToQuery(db.buildEligibleAgentIdFilter([26, 27]));
-
-    expect(query.sql).toContain("a.id IN ($1, $2)");
-    expect(query.params).toEqual([26, 27]);
-    expect(query.params.every((value) => typeof value === "number")).toBe(true);
+    expect(typeof db.reserveStagedTaskForAgent).toBe("function");
+    expect(typeof db.markAgentCredentialInvalid).toBe("function");
   });
 
   it("should have correct database helper signatures", async () => {

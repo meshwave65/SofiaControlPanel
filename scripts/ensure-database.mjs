@@ -100,6 +100,14 @@ try {
     sql.unsafe(rootMissionOrchestrationMigration),
   );
 
+  const dispatchPoolMigration = await readFile(
+    new URL("../drizzle/0026_dispatch_pool_reservation.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Install persistent dispatch reservations and DISPATCHED lifecycle", () =>
+    sql.unsafe(dispatchPoolMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",

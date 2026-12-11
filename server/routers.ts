@@ -1288,8 +1288,17 @@ export const appRouter = router({
         }
         const requestedStatus = (await db.getTaskStatusNameById(input.statusId))?.toUpperCase();
         const currentStatus = (await db.getTaskStatusNameById(task.statusId))?.toUpperCase();
+        if (requestedStatus === "DISPATCHED") {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "DISPATCHED é um estado reservado ao despachante; não pode ser definido manualmente.",
+          });
+        }
         if (requestedStatus === "PROGRESS" && currentStatus !== "PROGRESS") {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A transição para PROGRESS é exclusiva dos fluxos internos de claim atômico e retomada; a procedure genérica não pode promovê-la." });
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "PROGRESS só pode ser aplicado após a confirmação externa de execução pelo executor.",
+          });
         }
         if (requestedStatus === "STAGED" && !(await db.hasValidatedMissionTR(input.id))) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A missão não pode entrar em STAGED sem TR vigente validado; os artefatos operacionais serão criados pelo agente executor após o despacho." });
@@ -1860,18 +1869,30 @@ export const appRouter = router({
               || "Consultei os dados da missão, mas não consegui produzir uma síntese textual.";
             if (assistantContent.startsWith("Consultei os dados")) responseStatus = "failed";
           } else if (eligibilityCall) {
-            const eligibilitySnapshot = await db.inspectTaskAgentEligibility(input.taskId, task.createdBy);
+            const poolOwnerId = await SofiaOrchestrator.getAgentPoolOwnerId(task);
+            const [eligibilitySnapshot, eligibleAgentIdsInPoolOrder] = await Promise.all([
+              db.inspectTaskAgentEligibility(input.taskId, poolOwnerId),
+              SofiaOrchestrator.getEligibleAgentIds(poolOwnerId, input.taskId),
+            ]);
             if (!eligibilitySnapshot) {
               throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada para consulta de elegibilidade." });
             }
 
-            const eligibleAgents = eligibilitySnapshot.candidates.filter((candidate: any) => candidate.eligible);
+            const eligibleIdSet = new Set(eligibleAgentIdsInPoolOrder);
+            const candidates = eligibilitySnapshot.candidates.map((candidate: any) => ({
+              ...candidate,
+              eligible: eligibleIdSet.has(candidate.agentId),
+              reasons: eligibleIdSet.has(candidate.agentId)
+                ? candidate.reasons
+                : [...candidate.reasons, "not_in_current_in_memory_pool"],
+            }));
             const snapshot = {
-              source: "database_read_only_agent_eligibility_snapshot",
+              source: "in_memory_agent_eligibility_pool_with_read_only_diagnostics",
               ...eligibilitySnapshot,
-              eligibleAgentCount: eligibleAgents.length,
-              eligibleAgentIdsInClaimOrder: eligibleAgents.map((candidate: any) => candidate.agentId),
-              warning: "Elegibilidade é um snapshot; somente o claim transacional pode reservar o agente. Não houve reserva nesta consulta.",
+              candidates,
+              eligibleAgentCount: eligibleAgentIdsInPoolOrder.length,
+              eligibleAgentIdsInPoolOrder,
+              warning: "A lista exibida é o snapshot operacional em memória. A consulta não reserva nem altera o agente; no despacho, somente o primeiro ID é selecionado.",
             };
 
             const followUp = await invokeLLM({
