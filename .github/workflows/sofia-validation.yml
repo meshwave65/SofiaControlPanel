@@ -141,6 +141,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0025_root_mission_child_orchestration.sql
+      - name: Apply migration 0026 dispatch pool reservation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0026_dispatch_pool_reservation.sql
+      - name: Verify persistent dispatch reservation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/dispatch-pool-reservation-test.sql
       - name: Verify root child orchestration without execution claim
         env:
           PGPASSWORD: postgres
