@@ -124,7 +124,9 @@ export class SofiaOrchestrator {
 
   static async getEligibleAgentIds(ownerId: number, taskId?: number) {
     // The pool refresh timer is the only periodic database inventory read.
-    // Dispatch consumes the in-memory snapshot and does not refresh/reselect agents.
+    // Dispatch consumes this in-memory order, selects only index 0, and never
+    // queries, scans, filters, or reorders the agent table to find a replacement.
+    // The selected row is persisted only by reserveStagedTaskForAgent().
     if (!agentEligibilityPools.has(ownerId)) await this.refreshAgentEligibilityPool();
     const current = agentEligibilityPools.get(ownerId);
     if (!current) return [];
