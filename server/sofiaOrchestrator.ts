@@ -393,7 +393,8 @@ export class SofiaOrchestrator {
     // A root mission with existing children is a coordinator, not an executor.
     // It must not reserve an agent; its child tasks use the normal dispatch pipeline.
     const existingSubtasks = await db.getTasksByParentId(taskId);
-    if (task.parentTaskId == null && existingSubtasks.length > 0) {
+    if (task.parentTaskId == null && existingSubtasks.length > 0 && !task.agentPinned) {
+      if (task.agentId != null) await db.reassignTaskAgent(taskId, null);
       await db.updateTaskExecution(taskId, { manusStatus: "awaiting_child_tasks", completedAt: null });
       await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName(STATUS_PROGRESS));
       await syncTaskMirror(taskId);
@@ -426,6 +427,8 @@ export class SofiaOrchestrator {
     const selectedAgentId = task.agentPinned
       ? (task.agentId != null && eligibleAgentIds.includes(task.agentId) ? task.agentId : null)
       : selectFirstEligibleAgentId(eligibleAgentIds);
+
+    console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, poolOwnerId=${poolOwnerId}, poolSize=${eligibleAgentIds.length}, selectedAgentId=${selectedAgentId ?? "none"}.`);
 
     let claimedTask: Task | null = null;
     if (selectedAgentId != null) {
