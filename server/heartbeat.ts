@@ -48,7 +48,9 @@ let agentPoolInterval: NodeJS.Timeout | null = null;
  */
 export async function startHeartbeatSystem() {
   console.log("[Heartbeat] Sistema iniciado");
-  void SofiaOrchestrator.refreshAgentEligibilityPool();
+  void SofiaOrchestrator.refreshAgentEligibilityPool().catch((error) => {
+    console.error("[Heartbeat] Falha ao montar o inventário inicial de agentes elegíveis:", error);
+  });
   agentPoolInterval = setInterval(async () => {
     try {
       await SofiaOrchestrator.refreshAgentEligibilityPool();
