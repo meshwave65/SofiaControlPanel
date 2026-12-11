@@ -119,6 +119,22 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
+/** Resolve the dedicated non-human identity used by authenticated system procedures. */
+export async function getOrCreateSofiaSystemUser() {
+  const openId = "sofia-system-internal";
+  await upsertUser({
+    openId,
+    name: "SOFIA System",
+    email: null,
+    loginMethod: "system",
+    role: "user",
+  });
+
+  const systemUser = await getUserByOpenId(openId);
+  if (!systemUser) throw new Error("SOFIA_SYSTEM identity could not be loaded from the database");
+  return systemUser;
+}
+
 // ============================================
 // AGENTS HELPERS
 // ============================================
