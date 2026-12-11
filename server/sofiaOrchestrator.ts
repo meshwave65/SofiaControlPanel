@@ -496,7 +496,7 @@ export class SofiaOrchestrator {
       // The agent creates the Blueprint after receiving the validated TR.
       const execution = await createManusTask(claimedTask, undefined, preparedPrompt);
       return {
-        task: claimedTask,
+        task: await db.getTaskById(taskId),
         started: true,
         factorized: false,
         subtaskIds: [],
@@ -506,7 +506,7 @@ export class SofiaOrchestrator {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const rejectedCredential = /HTTP 401|invalid api key|unauthorized/i.test(message);
+      const rejectedCredential = /\b401\b|invalid api key|unauthorized/i.test(message);
 
       if (rejectedCredential && claimedTask.agentId != null) {
         try {
