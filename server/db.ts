@@ -838,8 +838,8 @@ export async function updateTaskStatus(id: number, statusId: number) {
 }
 
 /**
- * Inspects agent eligibility for a STAGED task without locks or mutations.
- * The predicates intentionally mirror claimStagedTaskWithAvailableAgent.
+ * Produces a read-only diagnostic snapshot for the resolved agent-pool owner.
+ * Dispatch itself consumes the in-memory pool and never uses this query to select an agent.
  */
 export async function inspectTaskAgentEligibility(taskId: number, poolOwnerId: number) {
   const database = await getDb();
