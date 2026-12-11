@@ -24,6 +24,11 @@ type AgentEligibilityPool = {
 const agentEligibilityPools = new Map<number, AgentEligibilityPool>();
 let agentPoolRefreshPromise: Promise<void> | null = null;
 
+/** The dispatcher never re-sorts or scans the pool: it takes the first ID. */
+export function selectFirstEligibleAgentId(eligibleAgentIds: number[]): number | null {
+  return eligibleAgentIds[0] ?? null;
+}
+
 async function syncTaskMirror(taskId: number) {
   try {
     await mirrorMissionToGitHub(taskId);
@@ -417,7 +422,7 @@ export class SofiaOrchestrator {
     // first entry in the already sorted in-memory pool.
     const selectedAgentId = task.agentPinned
       ? (task.agentId != null && eligibleAgentIds.includes(task.agentId) ? task.agentId : null)
-      : (eligibleAgentIds[0] ?? null);
+      : selectFirstEligibleAgentId(eligibleAgentIds);
 
     let claimedTask: Task | null = null;
     if (selectedAgentId != null) {
