@@ -61,6 +61,7 @@ router.post("/task-dispatch", async (req, res) => {
       taskId,
       started: result.started,
       executionStarted: result.executionStarted,
+      executionSubmitted: result.executionSubmitted,
       factorized: result.factorized,
       subtaskIds: result.subtaskIds,
       externalTaskIds: result.externalTaskIds,
