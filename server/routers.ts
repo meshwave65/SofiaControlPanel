@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
+import { publicProcedure, protectedProcedure, adminProcedure, systemProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import * as db from "./db";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
@@ -206,7 +206,7 @@ async function generateLegacyMissionTR(input: {
 async function createSystemMission(input: {
   title: string;
   description?: string;
-  operatorId: number;
+  systemUserId: number;
   missionClass?: "GOVERNANCE" | "OPERATIONAL" | "RESEARCH" | "PRODUCT" | "INFRASTRUCTURE" | "OTHER";
 }) {
   let activeDocumentTypes: Awaited<ReturnType<typeof db.getMissionDocumentTypes>>;
@@ -252,8 +252,8 @@ async function createSystemMission(input: {
   const originalContent = [
     "# Solicitação sistêmica — " + input.title,
     "",
-    "**Origem:** SOFIA (missão criada por solicitação administrativa explícita).",
-    "**Solicitante registrado:** usuário #" + input.operatorId,
+    "**Origem:** SOFIA (missão sistêmica criada pela própria plataforma).",
+    "**Identidade solicitante:** SOFIA_SYSTEM (usuário técnico interno #" + input.systemUserId + ").",
     "**Registrada em:** " + new Date().toISOString(),
     "",
     "## Descrição original",
@@ -264,7 +264,7 @@ async function createSystemMission(input: {
   try {
     created = await db.createMissionWithInitialDocuments({
       task: {
-        createdBy: input.operatorId,
+        createdBy: input.systemUserId,
         creatorType: "system",
         missionClass: input.missionClass ?? "OPERATIONAL",
         title: input.title,
@@ -277,7 +277,7 @@ async function createSystemMission(input: {
         content: originalContent,
         state: "PUBLISHED",
         authorType: "SOFIA",
-        provenance: { origin: "SOFIA", source: "tasks.createSystem", requestedByUserId: input.operatorId },
+        provenance: { origin: "SOFIA", source: "tasks.createSystem", requestedBySystemIdentity: "SOFIA_SYSTEM", systemUserId: input.systemUserId },
         changeSummary: "Solicitação sistêmica original preservada como snapshot imutável",
         publishedAt: new Date(),
       },
@@ -1182,18 +1182,21 @@ export const appRouter = router({
         };
       }),
 
-    createSystem: adminProcedure
+    createSystem: systemProcedure
       .input(z.object({
         title: z.string().trim().min(1).max(255),
         description: z.string().trim().max(OPERATOR_MESSAGE_MAX_LENGTH).optional(),
         missionClass: z.enum(["GOVERNANCE", "OPERATIONAL", "RESEARCH", "PRODUCT", "INFRASTRUCTURE", "OTHER"]).optional(),
       }))
-      .mutation(async ({ input, ctx }) => createSystemMission({
-        title: input.title,
-        description: input.description,
-        operatorId: ctx.user.id,
-        missionClass: input.missionClass,
-      })),
+      .mutation(async ({ input }) => {
+        const systemUser = await db.getOrCreateSofiaSystemUser();
+        return createSystemMission({
+          title: input.title,
+          description: input.description,
+          systemUserId: systemUser.id,
+          missionClass: input.missionClass,
+        });
+      }),
 
     getById: protectedProcedure
       .input(z.object({ id: z.number().int().positive() }))
