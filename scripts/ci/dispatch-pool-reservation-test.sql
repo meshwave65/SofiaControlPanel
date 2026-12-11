@@ -4,7 +4,7 @@ DECLARE
   agent_id integer;
   owner_id integer;
   dispatched_id integer;
-  progress_id integer;
+  done_id integer;
   task_id integer;
   busy_value boolean;
   transition_function text;
@@ -26,7 +26,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILURE: DISPATCHED task status was not installed';
   END IF;
 
-  SELECT id INTO progress_id FROM sofia."taskStatuses" WHERE name = 'PROGRESS';
+  SELECT id INTO done_id FROM sofia."taskStatuses" WHERE name = 'DONE';
   SELECT pg_get_functiondef('sofia.enforce_execution_documents_before_staged()'::regprocedure)
     INTO transition_function;
   IF position('dispatched_status_id' IN transition_function) = 0
@@ -51,7 +51,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILURE: agent reservation flag did not persist';
   END IF;
 
-  UPDATE sofia.tasks SET "statusId" = progress_id WHERE id = task_id;
+  UPDATE sofia.tasks SET "statusId" = done_id WHERE id = task_id;
   UPDATE sofia.agents SET "dispatchBusy" = false WHERE id = agent_id;
   SELECT "dispatchBusy" INTO busy_value FROM sofia.agents WHERE id = agent_id;
   IF busy_value IS DISTINCT FROM false THEN
