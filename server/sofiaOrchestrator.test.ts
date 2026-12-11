@@ -69,75 +69,14 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
 });
 
 describe("SofiaOrchestrator.processTask", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
-    dbMock.hasValidatedMissionTR.mockResolvedValue(true);
-    manusMock.prepareManusTaskPayload.mockResolvedValue({ text: "prompt dentro do orçamento", attachments: [] });
-    dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({ authorized: true, requiresActionPlanUnit: false, idempotencyKey: null, reason: null });
-    dbMock.getTaskStatusNameById.mockImplementation(async (id: number) =>
-      id === 1 ? "STAGED" : id === 2 ? "PROGRESS" : id === 6 ? "DISPATCHED" : "PAUSED"
-    );
-    dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => {
-      if (name === "STAGED") return 1;
-      if (name === "DISPATCHED") return 6;
-      if (name === "PROGRESS") return 2;
-      if (name === "FAIL") return 5;
-      return 4;
-    });
-    dbMock.getTasksByParentId.mockResolvedValue([]);
-    dbMock.updateTaskStatus.mockResolvedValue(undefined);
-    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 7 });
-    dbMock.createActivityLog.mockResolvedValue(undefined);
-  });
+  it("delegates legacy callers to the single automatic dispatch pipeline", async () => {
+    const expected = { started: false, waitingForAgent: true };
+    const startTaskSpy = vi.spyOn(SofiaOrchestrator, "startTask").mockResolvedValueOnce(expected);
 
-  it("moves a staged mission to progress without requiring a pre-existing Blueprint or factorizing it", async () => {
-    const stagedTask = {
-      id: 10,
-      title: "Análise operacional completa",
-      description: "Executar uma análise detalhada em várias etapas.",
-      statusId: 1,
-      priorityId: 1,
-      createdBy: 5,
-      agentId: 3,
-    };
-    const startedTask = { ...stagedTask, statusId: 2 };
-    dbMock.getTaskById
-      .mockResolvedValueOnce(stagedTask)
-      // The task enters execution before the receiving agent prepares a Blueprint.
-      .mockResolvedValue(startedTask);
+    await expect(SofiaOrchestrator.processTask(10)).resolves.toBe(expected);
+    expect(startTaskSpy).toHaveBeenCalledWith(10);
 
-    const result = await SofiaOrchestrator.processTask(10);
-
-    expect(result).toEqual({
-      task: startedTask,
-      started: true,
-      factorized: false,
-      subtaskIds: [],
-    });
-    expect(dbMock.hasValidatedMissionTR).toHaveBeenCalledWith(10);
-    expect(dbMock.hasExecutionReadyMissionDocuments).not.toHaveBeenCalled();
-    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(10, 2);
-    expect(dbMock.createTask).not.toHaveBeenCalled();
-  });
-
-  it("does not restart a mission that is already in progress", async () => {
-    const progressTask = {
-      id: 20,
-      title: "Tarefa já iniciada",
-      description: "Executar.",
-      statusId: 2,
-      priorityId: 1,
-      createdBy: 5,
-      agentId: null,
-    };
-    dbMock.getTaskById.mockResolvedValueOnce(progressTask);
-
-    const result = await SofiaOrchestrator.processTask(20);
-
-    expect(result).toEqual({ task: progressTask, started: false, factorized: false, subtaskIds: [] });
-    expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
-    expect(dbMock.createTask).not.toHaveBeenCalled();
+    startTaskSpy.mockRestore();
   });
 });
 
