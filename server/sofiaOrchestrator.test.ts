@@ -283,7 +283,6 @@ describe("SofiaOrchestrator.startTask", () => {
   it("keeps an agent eligible when its last successful credit snapshot is older than 60 seconds", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
     dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
-    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-stale-credit-snapshot", status: "dispatched" });
 
     await SofiaOrchestrator.startTask(30);
@@ -294,7 +293,6 @@ describe("SofiaOrchestrator.startTask", () => {
 
   it("atomically claims a staged task and creates one Manus execution", async () => {
     dbMock.getTaskById.mockResolvedValueOnce(stagedTask);
-    dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-123", status: "dispatched" });
 
