@@ -1861,18 +1861,29 @@ export const appRouter = router({
             if (assistantContent.startsWith("Consultei os dados")) responseStatus = "failed";
           } else if (eligibilityCall) {
             const poolOwnerId = await SofiaOrchestrator.getAgentPoolOwnerId(task);
-            const eligibilitySnapshot = await db.inspectTaskAgentEligibility(input.taskId, poolOwnerId);
+            const [eligibilitySnapshot, eligibleAgentIdsInPoolOrder] = await Promise.all([
+              db.inspectTaskAgentEligibility(input.taskId, poolOwnerId),
+              SofiaOrchestrator.getEligibleAgentIds(poolOwnerId, input.taskId),
+            ]);
             if (!eligibilitySnapshot) {
               throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada para consulta de elegibilidade." });
             }
 
-            const eligibleAgents = eligibilitySnapshot.candidates.filter((candidate: any) => candidate.eligible);
+            const eligibleIdSet = new Set(eligibleAgentIdsInPoolOrder);
+            const candidates = eligibilitySnapshot.candidates.map((candidate: any) => ({
+              ...candidate,
+              eligible: eligibleIdSet.has(candidate.agentId),
+              reasons: eligibleIdSet.has(candidate.agentId)
+                ? candidate.reasons
+                : [...candidate.reasons, "not_in_current_in_memory_pool"],
+            }));
             const snapshot = {
-              source: "database_read_only_agent_eligibility_snapshot",
+              source: "in_memory_agent_eligibility_pool_with_read_only_diagnostics",
               ...eligibilitySnapshot,
-              eligibleAgentCount: eligibleAgents.length,
-              eligibleAgentIdsInClaimOrder: eligibleAgents.map((candidate: any) => candidate.agentId),
-              warning: "Elegibilidade é um snapshot; somente o claim transacional pode reservar o agente. Não houve reserva nesta consulta.",
+              candidates,
+              eligibleAgentCount: eligibleAgentIdsInPoolOrder.length,
+              eligibleAgentIdsInPoolOrder,
+              warning: "A lista exibida é o snapshot operacional em memória. A consulta não reserva nem altera o agente; no despacho, somente o primeiro ID é selecionado.",
             };
 
             const followUp = await invokeLLM({
