@@ -39,6 +39,8 @@ try {
   const columns = [
     ['isAssistant', 'boolean NOT NULL DEFAULT false'],
     ['agentPinned', 'boolean NOT NULL DEFAULT false'],
+    ['dispatchBusy', 'boolean NOT NULL DEFAULT false'],
+
     ['creatorType', "varchar(16) NOT NULL DEFAULT 'user'"],
     ['missionKey', 'varchar(64)'],
     ['githubPath', 'varchar(512)'],
@@ -98,6 +100,14 @@ try {
   );
   await runStep("Allow non-executing root mission child orchestration", () =>
     sql.unsafe(rootMissionOrchestrationMigration),
+  );
+
+  const dispatchPoolMigration = await readFile(
+    new URL("../drizzle/0026_dispatch_pool_reservation.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Install persistent dispatch reservations and DISPATCHED lifecycle", () =>
+    sql.unsafe(dispatchPoolMigration),
   );
 
   const activityLogMigration = await readFile(
