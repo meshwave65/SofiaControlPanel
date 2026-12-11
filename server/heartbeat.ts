@@ -1,7 +1,7 @@
 import * as db from "./db";
 import { notifyOwner } from "./_core/notification";
 import { invokeLLM } from "./_core/llm";
-import { syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncRunningManusTasks } from "./manusExecutionService";
+import { syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncDispatchedManusTasks, syncRunningManusTasks } from "./manusExecutionService";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
@@ -66,6 +66,7 @@ export async function startHeartbeatSystem() {
       if (releaseResult.released > 0 || releaseResult.blocked > 0) {
         console.log(`[Heartbeat] ACTION_PLAN release: ${releaseResult.released} liberada(s), ${releaseResult.blocked} aguardando dependências/gates.`);
       }
+      await syncDispatchedManusTasks();
       await dispatchWaitingTasks();
       await reconcileGitHubMissionMirrors();
     } catch (error) {
