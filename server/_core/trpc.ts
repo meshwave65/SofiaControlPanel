@@ -49,7 +49,7 @@ export const adminProcedure = t.procedure.use(
 const requireSystemIdentity = t.middleware(async ({ ctx, next }) => {
   const expectedSecret = ENV.sofiaSystemApiKey;
   const authorization = ctx.req.headers.authorization;
-  const suppliedSecret = typeof authorization === "string" && /^Bearer\\s+/i.test(authorization)
+  const suppliedSecret = typeof authorization === "string" && /^Bearer\s+/i.test(authorization)
     ? authorization.replace(/^Bearer\\s+/i, "")
     : "";
 
