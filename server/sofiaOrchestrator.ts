@@ -501,6 +501,45 @@ export class SofiaOrchestrator {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      const rejectedCredential = /HTTP 401|invalid api key|unauthorized/i.test(message);
+
+      if (rejectedCredential && claimedTask.agentId != null) {
+        try {
+          await db.markAgentCredentialInvalid(claimedTask.agentId, message);
+          this.markAgentUnavailable(claimedTask.agentId);
+          const requeued = await db.requeueTaskAfterDispatchFailure(
+            taskId,
+            claimedTask.agentId,
+            dispatchedStatusId,
+            stagedStatusId,
+          );
+          if (requeued) {
+            await syncTaskMirror(taskId);
+            const eventType = await db.getOrCreateActivityEventType("agent_credential_rejected");
+            await db.createActivityLog({
+              agentId: claimedTask.agentId,
+              taskId,
+              eventTypeId: eventType.id,
+              details: message + " A missão voltou a STAGED para seleção do próximo agente elegível.",
+            });
+            console.warn(`[Orchestrator] Credencial do agente ${claimedTask.agentId} rejeitada; missão ${taskId} reencaminhada para o próximo agente do pool.`);
+            return {
+              task: await db.getTaskById(taskId),
+              started: false,
+              factorized: false,
+              subtaskIds: [],
+              executionStarted: false,
+              executionSubmitted: false,
+              waitingForAgent: true,
+              retryScheduled: true,
+              externalTaskIds: [],
+            };
+          }
+        } catch (requeueError) {
+          console.error(`[Orchestrator] Não foi possível reencaminhar a missão ${taskId} após rejeição de credencial:`, requeueError);
+        }
+      }
+
       try {
         await db.updateTaskExecution(taskId, {
           manusStatus: "dispatch_failed",
@@ -510,7 +549,7 @@ export class SofiaOrchestrator {
         await syncTaskMirror(taskId);
         const eventType = await db.getOrCreateActivityEventType("task_execution_failed");
         await db.createActivityLog({
-          agentId: task.agentId ?? null,
+          agentId: claimedTask.agentId ?? null,
           taskId,
           eventTypeId: eventType.id,
           details: message,
