@@ -380,7 +380,7 @@ export async function runSofiaSystemMissionBootstrap() {
     "Salvar todos os artefatos produzidos pela execução na raiz do diretório desta missão e persistir os resultados permanentes na BCE. O subdiretório artifacts/ permanece reservado exclusivamente a materiais extraídos de fontes externas.",
     "",
     "A missão pode consultar os registros históricos necessários, mas não deve executar ações corretivas.",
-  ].join("\\n");
+  ].join("\n");
 
   const result = await createSystemMission({
     title,
