@@ -1,4 +1,5 @@
 import * as db from "./db";
+import { ENV } from "./_core/env";
 import { Task } from "../drizzle/schema";
 import { createManusTask, getManusCheckpoint, prepareManusTaskPayload, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
@@ -37,8 +38,10 @@ export class SofiaOrchestrator {
     if (agentPoolRefreshPromise) return agentPoolRefreshPromise;
     agentPoolRefreshPromise = (async () => {
       const [agents, tasks] = await Promise.all([db.getAllAgentsGlobal(), db.getAllTasksGlobal()]);
-      const [progressStatusId, stagedStatusId] = await Promise.all([
-        db.getTaskStatusIdByName(STATUS_PROGRESS), db.getTaskStatusIdByName(STATUS_STAGED),
+      const [progressStatusId, dispatchedStatusId, stagedStatusId] = await Promise.all([
+        db.getTaskStatusIdByName(STATUS_PROGRESS),
+        db.getTaskStatusIdByName("DISPATCHED"),
+        db.getTaskStatusIdByName(STATUS_STAGED),
       ]);
       // A ciphertext being present is not proof that the API credential can be
       // decrypted with the currently configured encryption key. Validate locally
@@ -55,7 +58,9 @@ export class SofiaOrchestrator {
           );
         }
       }));
-      const busyAgentIds = new Set<number>(tasks.filter((task: any) => task.statusId === progressStatusId && task.agentId != null).map((task: any) => Number(task.agentId)));
+      const busyAgentIds = new Set<number>(tasks
+        .filter((task: any) => [progressStatusId, dispatchedStatusId].includes(task.statusId) && task.agentId != null)
+        .map((task: any) => Number(task.agentId)));
       const reservedTasks = tasks.filter((task: any) => task.statusId === stagedStatusId && task.agentId != null);
       const reservedAgentIds = new Set<number>(reservedTasks.map((task: any) => Number(task.agentId)));
       const byOwner = new Map<number, any[]>();
@@ -70,10 +75,11 @@ export class SofiaOrchestrator {
       for (const [ownerId, ownerAgents] of Array.from(byOwner.entries())) {
         const eligible = ownerAgents.filter((agent: any) => {
           const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
-          return agent.status === "online" && ["configured", "connected"].includes(agent.connectionStatus)
+          return agent.status === "online" && agent.connectionStatus === "connected"
             && Boolean(agent.manusToken) && credentialReadyAgentIds.has(Number(agent.id))
             && credits !== null && Number.isFinite(credits) && credits > 0
-            && !busyAgentIds.has(Number(agent.id)) && !reservedAgentIds.has(Number(agent.id));
+            && !agent.dispatchBusy && !busyAgentIds.has(Number(agent.id))
+            && !reservedAgentIds.has(Number(agent.id));
         });
         eligible.sort((left: any, right: any) => {
           const delta = Number(right.creditsRemaining) - Number(left.creditsRemaining);
@@ -89,9 +95,10 @@ export class SofiaOrchestrator {
           const id = Number(task.agentId), agent = byId.get(id);
           const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
           const canHonor = Boolean(agent) && agent.status === "online"
-            && ["configured", "connected"].includes(agent.connectionStatus) && Boolean(agent.manusToken)
+            && agent.connectionStatus === "connected" && Boolean(agent.manusToken)
             && credentialReadyAgentIds.has(id)
-            && credits !== null && Number.isFinite(credits) && credits > 0 && !busyAgentIds.has(id);
+            && credits !== null && Number.isFinite(credits) && credits > 0
+            && !agent.dispatchBusy && !busyAgentIds.has(id);
           if (canHonor) reservedAgentIdsByTask.set(Number(task.id), id);
         }
         agentEligibilityPools.set(ownerId, { refreshedAt, totalAgents: ownerAgents.length,
@@ -104,14 +111,28 @@ export class SofiaOrchestrator {
   }
 
   static async getEligibleAgentIds(ownerId: number, taskId?: number) {
-    const pool = agentEligibilityPools.get(ownerId);
-    if (!pool || Date.now() - pool.refreshedAt >= AGENT_POOL_REFRESH_MS) await this.refreshAgentEligibilityPool();
+    // The pool refresh timer is the only periodic database inventory read.
+    // Dispatch consumes the in-memory snapshot and does not refresh/reselect agents.
+    if (!agentEligibilityPools.has(ownerId)) await this.refreshAgentEligibilityPool();
     const current = agentEligibilityPools.get(ownerId);
     if (!current) return [];
     const ids = [...current.eligibleAgentIds];
     const reservedId = taskId == null ? undefined : current.reservedAgentIdsByTask.get(taskId);
     if (reservedId != null && !ids.includes(reservedId)) ids.push(reservedId);
     return ids;
+  }
+
+  static async getAgentPoolOwnerId(task: Pick<Task, "creatorType" | "createdBy" | "ownerUserId">) {
+    if (task.creatorType !== "system") return task.ownerUserId ?? task.createdBy;
+    if (task.ownerUserId != null) return task.ownerUserId;
+    if (!ENV.ownerOpenId) {
+      throw new Error("OWNER_OPEN_ID não está configurado; não é possível resolver a conta proprietária do pool sistêmico.");
+    }
+    const platformOwner = await db.getUserByOpenId(ENV.ownerOpenId);
+    if (!platformOwner) {
+      throw new Error("A conta definida em OWNER_OPEN_ID não foi encontrada; o despacho sistêmico foi bloqueado.");
+    }
+    return platformOwner.id;
   }
 
   static markAgentUnavailable(agentId: number | null | undefined) {
@@ -355,18 +376,66 @@ export class SofiaOrchestrator {
     if (!(await db.hasValidatedMissionTR(taskId))) {
       throw new Error("Execução bloqueada: a missão exige TR validado. O Blueprint será elaborado pelo agente após o recebimento.");
     }
+    // A root mission with existing children is a coordinator, not an executor.
+    // It must not reserve an agent; its child tasks use the normal dispatch pipeline.
+    const existingSubtasks = await db.getTasksByParentId(taskId);
+    if (task.parentTaskId == null && existingSubtasks.length > 0) {
+      await db.updateTaskExecution(taskId, { manusStatus: "awaiting_child_tasks", completedAt: null });
+      await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName(STATUS_PROGRESS));
+      await syncTaskMirror(taskId);
+      const childResults = [];
+      for (const subtask of existingSubtasks) {
+        if (subtask.statusId !== stagedStatusId) continue;
+        childResults.push(await this.startTask(subtask.id));
+      }
+      const externalTaskIds: string[] = childResults.flatMap((result: any) => result?.externalTaskIds ?? []);
+      return {
+        task: await db.getTaskById(taskId),
+        started: true,
+        factorized: false,
+        subtaskIds: existingSubtasks.map((item) => item.id),
+        executionStarted: externalTaskIds.length > 0 || childResults.some((result: any) => result?.executionStarted),
+        externalTaskIds,
+      };
+    }
+
     // Prepare the complete mission payload before reserving an agent.
     // The TR is kept intact as a file attachment, outside the API text-token budget.
     const preparedPrompt = await prepareManusTaskPayload(task);
-    const progressStatusId = await db.getTaskStatusIdByName(STATUS_PROGRESS);
+    const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
+    const poolOwnerId = await this.getAgentPoolOwnerId(task);
+    const eligibleAgentIds = await this.getEligibleAgentIds(poolOwnerId, task.id);
 
-    // Use the periodically refreshed eligibility inventory; the database only performs
-    // the final atomic reservation and rechecks live availability/positive known balance.
-    const eligibleAgentIds = await this.getEligibleAgentIds(task.createdBy, task.id);
-    const claimedTask = await db.claimStagedTaskWithAvailableAgent(taskId, stagedStatusId, progressStatusId, eligibleAgentIds);
-    if (claimedTask) {
-      this.markAgentUnavailable(claimedTask.agentId);
-      await syncTaskMirror(taskId);
+    // A human pin is authoritative. Otherwise the dispatcher takes only the
+    // first entry in the already sorted in-memory pool.
+    const selectedAgentId = task.agentPinned
+      ? (task.agentId != null && eligibleAgentIds.includes(task.agentId) ? task.agentId : null)
+      : (eligibleAgentIds[0] ?? null);
+
+    let claimedTask: Task | null = null;
+    if (selectedAgentId != null) {
+      // Remove locally first, then persist that exact agent as unavailable.
+      this.markAgentUnavailable(selectedAgentId);
+      try {
+        claimedTask = await db.reserveStagedTaskForAgent(
+          taskId,
+          stagedStatusId,
+          dispatchedStatusId,
+          selectedAgentId,
+          poolOwnerId,
+        );
+      } catch (error) {
+        await this.refreshAgentEligibilityPool();
+        throw error;
+      }
+      if (claimedTask) {
+        await syncTaskMirror(taskId);
+      } else {
+        // A concurrent dispatcher may have reserved this exact agent already.
+        // Refresh only after the targeted reservation loses; never search the DB
+        // for a replacement agent during this dispatch.
+        await this.refreshAgentEligibilityPool();
+      }
     }
 
     if (!claimedTask) {
@@ -400,30 +469,8 @@ export class SofiaOrchestrator {
       };
     }
 
-    const existingSubtasks = await db.getTasksByParentId(taskId);
-
     try {
-      // New missions are dispatched to an agent before any automatic factorization.
-      // The agent prepares the Blueprint after receiving the validated TR.
-      if (existingSubtasks.length > 0) {
-        // Backward compatibility: dispatch subtasks created before automatic dispatch
-        // was installed. Newly created subtasks are dispatched by their INSERT trigger.
-        const childResults = [];
-        for (const subtask of existingSubtasks) {
-          if (subtask.statusId !== stagedStatusId) continue;
-          childResults.push(await this.startTask(subtask.id));
-        }
-        const externalTaskIds: string[] = childResults.flatMap((result: any) => result?.externalTaskIds ?? []);
-        return {
-          task: claimedTask,
-          started: true,
-          factorized: false,
-          subtaskIds: existingSubtasks.map((item) => item.id),
-          executionStarted: externalTaskIds.length > 0 || childResults.some((result: any) => result?.executionStarted),
-          externalTaskIds,
-        };
-      }
-
+      // The agent creates the Blueprint after receiving the validated TR.
       const execution = await createManusTask(claimedTask, undefined, preparedPrompt);
       return {
         task: claimedTask,
