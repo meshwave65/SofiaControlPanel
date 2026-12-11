@@ -1288,8 +1288,17 @@ export const appRouter = router({
         }
         const requestedStatus = (await db.getTaskStatusNameById(input.statusId))?.toUpperCase();
         const currentStatus = (await db.getTaskStatusNameById(task.statusId))?.toUpperCase();
+        if (requestedStatus === "DISPATCHED") {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "DISPATCHED é um estado reservado ao despachante; não pode ser definido manualmente.",
+          });
+        }
         if (requestedStatus === "PROGRESS" && currentStatus !== "PROGRESS") {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A transição para PROGRESS é exclusiva dos fluxos internos de claim atômico e retomada; a procedure genérica não pode promovê-la." });
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "PROGRESS só pode ser aplicado após a confirmação externa de execução pelo executor.",
+          });
         }
         if (requestedStatus === "STAGED" && !(await db.hasValidatedMissionTR(input.id))) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A missão não pode entrar em STAGED sem TR vigente validado; os artefatos operacionais serão criados pelo agente executor após o despacho." });
