@@ -347,6 +347,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
   it("resolves the platform owner pool for a system-created mission", async () => {
     const systemTask = { ...stagedTask, createdBy: 9365, creatorType: "system", ownerUserId: null };
+    vi.stubEnv("OWNER_OPEN_ID", "owner-open-id");
     dbMock.getUserByOpenId.mockResolvedValueOnce({ id: 5 });
     dbMock.getTaskById.mockResolvedValueOnce(systemTask);
     dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
