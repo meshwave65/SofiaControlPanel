@@ -369,7 +369,7 @@ export async function createManusTask(
     manusStatus: "dispatched",
   });
 
-  return { manusTaskId, status: "running" as const };
+  return { manusTaskId, status: "dispatched" as const };
 }
 
 async function getManusTaskDetail(task: NonNullable<LocalTask>, token: string) {
