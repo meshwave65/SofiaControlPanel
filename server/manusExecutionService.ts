@@ -1148,7 +1148,7 @@ export async function syncAllAgentCredits() {
       results.push({ agentId: agent.id, ok: true, creditsRemaining });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (/HTTP 401|invalid api key|unauthorized/i.test(message)) {
+      if (/\b401\b|invalid api key|unauthorized/i.test(message)) {
         await db.markAgentCredentialInvalid(agent.id, message).catch((recordError) =>
           console.warn(`[Manus] Não foi possível registrar credencial inválida do agente ${agent.id}:`, recordError),
         );
