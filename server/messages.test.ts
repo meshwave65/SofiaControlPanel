@@ -134,7 +134,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
     dbMock.getTaskById.mockImplementation(async (id: number) => id === 20 ? child : root);
     dbMock.getTasksByParentId.mockResolvedValue([child]);
     dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
-    dbMock.createMessage.mockResolvedValue({ id: 111, taskId: 19, senderId: 152, content: "Continue.", origin: "outbound_pending" });
+    dbMock.createMessage.mockReset().mockResolvedValue({ id: 111, taskId: 19, senderId: 152, content: "Continue.", origin: "outbound_pending" });
 
     const result = await appRouter.createCaller(context).messages.sendToManus({
       taskId: 19,
@@ -169,7 +169,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
     dbMock.getMissionRootTaskId.mockResolvedValue(19);
     dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
-    dbMock.createMessage.mockResolvedValue({ id: 112, taskId: 19, content: "Verificar.", origin: "outbound_pending" });
+    dbMock.createMessage.mockReset().mockResolvedValue({ id: 112, taskId: 19, content: "Verificar.", origin: "outbound_pending" });
     sendManusMessageMock.mockRejectedValue(new Error("network timeout"));
 
     await expect(appRouter.createCaller(context).messages.sendToManus({
