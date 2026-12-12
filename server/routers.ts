@@ -2011,7 +2011,7 @@ export const appRouter = router({
         }
 
         const childTasks = await db.getTasksByParentId(rootTask.id);
-        const relatedTasks = [rootTask, ...childTasks];
+        const relatedTasks = [rootTask, ...childTasks.filter((child) => child.createdBy === rootTask.createdBy)];
         const executionCandidates = [];
         for (const candidate of relatedTasks) {
           if (!candidate.agentId || !candidate.manusTaskId) continue;
