@@ -11,7 +11,7 @@
 | 26.1 | Inventariar blockchain, MWN, UMS, MW-Ex, ledger, carteiras e PoUW | PARTIAL — baseline live e reconciliações estruturais concluídos; inventário global complementar pendente | TR + Blueprint | [OR-WP26.1](./operational_reports/OR-WP26.1-2026-11-16.md) |
 | 26.2 | Mapear stack Ethereum/EVM, padrões, ferramentas, clientes e infraestrutura | DONE | TR + Blueprint | [OR-WP26.2](./operational_reports/OR-WP26.2-2026-11-16.md) |
 | 26.3 | Avaliar PoUW separadamente de consenso e execução EVM | DONE | TR + Blueprint | [OR-WP26.3](./operational_reports/OR-WP26.3-2026-11-16.md) |
-| 26.4 | Mapear equivalências e lacunas MeshWave × Ethereum | IN PROGRESS — etapa estrutural recuperada em 12/12; etapas operacional e síntese pendentes | 26.1 (baseline suficiente), 26.2, 26.3 | [OR estrutural recuperado](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md); [matriz inicial](./operational_reports/OR-WP26.4-2026-11-16.md) |
+| 26.4 | Mapear equivalências e lacunas MeshWave × Ethereum | IN PROGRESS — etapas estrutural e operacional recuperadas em 12/12; síntese pendente | 26.1 (baseline suficiente), 26.2, 26.3 | [OR estrutural](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md); [OR operacional](./operational_reports/OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md); [matriz inicial](./operational_reports/OR-WP26.4-2026-11-16.md) |
 | 26.5 | Comparar arquiteturas A–F | BLOCKED | 26.4 | Matriz ponderada e análise de sensibilidade |
 | 26.6 | Definir arquitetura recomendada e matriz de reaproveitamento | BLOCKED | 26.5 | Arquitetura-alvo e mapa ADOTAR/INTEGRAR/ADAPTAR/MANTER/SUBSTITUIR/NÃO USAR |
 | 26.7 | Avaliar impacto econômico, migração, segurança, operação e riscos | BLOCKED | 26.1, 26.5, 26.6 | Análise de impacto e controles |
@@ -26,7 +26,8 @@
 - WP26.2 e WP26.3 concluídos.
 - WP26.4 — etapa estrutural recuperada em 12/12 por inspeção read-only; relatório individual publicado em OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md.
 - SCP-TASK-000029 permanece FAIL como registro histórico da tentativa anterior; a recuperação documental não reescreveu seu status.
-- SCP-TASK-000030 e SCP-TASK-000031 permanecem STAGED; nenhuma execução foi despachada nesta recuperação.
+- O entregável da etapa operacional (SCP-TASK-000030) foi recuperado e publicado em OR próprio; o registro da tarefa permanece STAGED, sem despacho Manus.
+- SCP-TASK-000031 permanece STAGED; a síntese ainda não foi executada.
 - Nenhum agente externo foi despachado e nenhum crédito pago foi consumido.
 - SCP-TASK-000027 (task id 28) consta PROGRESS no banco na consulta de 12/12, sem agente atribuído; documentos anteriores ainda registram PAUSED/STAGED. Nenhum status foi alterado nem houve despacho nesta recuperação.
 - O arquivo espelho missions/SCP-TASK-000027.md ainda não existe.
