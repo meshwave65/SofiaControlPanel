@@ -800,7 +800,7 @@ export async function updateTaskStatus(id: number, statusId: number) {
       if (status.name === "PROGRESS") {
         await tx.update(agents).set({ dispatchBusy: true, updatedAt: new Date() })
           .where(eq(agents.id, task.agentId));
-      } else if (["DISPATCHED", "STAGED", "PAUSED", "DONE", "FAIL"].includes(status.name)) {
+      } else if (["STAGED", "PAUSED", "DONE", "FAIL"].includes(status.name)) {
         await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
           .where(eq(agents.id, task.agentId));
       }
