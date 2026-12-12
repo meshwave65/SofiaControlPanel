@@ -108,6 +108,14 @@ try {
     sql.unsafe(dispatchPoolMigration),
   );
 
+  const agentEligibilityPoolMigration = await readFile(
+    new URL("../drizzle/0027_agent_eligibility_pool.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Install persisted credit-ordered agent eligibility queue", () =>
+    sql.unsafe(agentEligibilityPoolMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",
