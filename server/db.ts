@@ -1622,7 +1622,7 @@ export async function getAgentPoolTaskReservations(statusIds: number[]) {
 }
 
 /** Confirmed interrupted leaf executions whose former agent is unavailable. */
-export async function getInterruptedTasksForUnavailableAgents() {
+export async function getInterruptedTasksForRecovery() {
   const db = await getDb();
   if (!db) return [];
 
