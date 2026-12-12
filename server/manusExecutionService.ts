@@ -644,7 +644,7 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
 
   const ownerId = task.ownerUserId ?? task.createdBy;
   const agent = await db.getAgentById(task.agentId);
-  if (!agent || agent.id !== task.agentId) {
+  if (!agent) {
     return { complete: false, persisted: 0, skipped: 0, errors: ["O agente atribuído à tarefa não foi encontrado."] };
   }
 
