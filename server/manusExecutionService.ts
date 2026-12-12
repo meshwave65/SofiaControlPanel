@@ -494,11 +494,11 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
 
 async function listManusMessages(
   task: NonNullable<LocalTask>,
-  options: { limit?: number; allPages?: boolean; verbose?: boolean } = {},
+  options: { limit?: number; allPages?: boolean; verbose?: boolean; token?: string } = {},
 ) {
   if (!task.agentId || !task.manusTaskId) return [];
-  const credentials = await db.getManusCredentialsForAgent(task.agentId);
-  if (!credentials?.manusToken) return [];
+  const token = options.token ?? (await db.getManusCredentialsForAgent(task.agentId))?.manusToken;
+  if (!token) return [];
 
   const limit = Math.min(200, Math.max(1, options.limit ?? 20));
   const messages: ManusMessageEvent[] = [];
@@ -510,7 +510,7 @@ async function listManusMessages(
     if (cursor) params.set("cursor", cursor);
     if (options.verbose) params.set("verbose", "true");
     const response = await manusRequest<ManusMessagesResponse>(
-      credentials.manusToken,
+      token,
       `/task.listMessages?${params.toString()}`,
       { method: "GET" },
     );
@@ -676,7 +676,10 @@ function assistantText(message: ManusMessageEvent) {
  */
 const conversationSyncLocks = new Map<number, Promise<{ persisted: number; skipped: number; received: number }>>();
 const conversationSyncLastAttemptAt = new Map<number, number>();
+const accountConversationSyncLastAt = new Map<string, number>();
 const CONVERSATION_SYNC_MIN_INTERVAL_MS = 15_000;
+const TERMINAL_CONVERSATION_SYNC_INTERVAL_MS = 60_000;
+const ACCOUNT_CONVERSATION_SYNC_MIN_INTERVAL_MS = 1_000;
 
 async function syncOneManusConversation(
   executionTask: NonNullable<LocalTask>,
@@ -689,14 +692,31 @@ async function syncOneManusConversation(
   const existing = conversationSyncLocks.get(executionTask.id);
   if (existing) return existing;
 
+  const credentials = await db.getManusCredentialsForAgent(executionTask.agentId);
+  if (!credentials?.manusToken) return { persisted: 0, skipped: 0, received: 0 };
+  const now = Date.now();
+  const taskInterval = (executionTask.manusStatus ?? "").toLowerCase() === "stopped"
+    ? TERMINAL_CONVERSATION_SYNC_INTERVAL_MS
+    : CONVERSATION_SYNC_MIN_INTERVAL_MS;
   const lastAttempt = conversationSyncLastAttemptAt.get(executionTask.id) ?? 0;
-  if (Date.now() - lastAttempt < CONVERSATION_SYNC_MIN_INTERVAL_MS) {
+  if (now - lastAttempt < taskInterval) {
     return { persisted: 0, skipped: 0, received: 0 };
   }
-  conversationSyncLastAttemptAt.set(executionTask.id, Date.now());
+  const accountKey = createHash("sha256").update(credentials.manusToken).digest("hex");
+  const lastAccountAttempt = accountConversationSyncLastAt.get(accountKey) ?? 0;
+  if (now - lastAccountAttempt < ACCOUNT_CONVERSATION_SYNC_MIN_INTERVAL_MS) {
+    return { persisted: 0, skipped: 0, received: 0 };
+  }
+  conversationSyncLastAttemptAt.set(executionTask.id, now);
+  accountConversationSyncLastAt.set(accountKey, now);
 
   const pending = (async () => {
-    const events = await listManusMessages(executionTask, { limit: 200, allPages, verbose: true });
+    const events = await listManusMessages(executionTask, {
+      limit: 200,
+      allPages,
+      verbose: true,
+      token: credentials.manusToken,
+    });
     const result = await persistManusConversationMessages(executionTask, events, conversationTaskId);
     await db.updateTaskExecution(executionTask.id, {});
     if (result.persisted > 0) {
