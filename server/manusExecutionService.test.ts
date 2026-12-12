@@ -17,6 +17,7 @@ const dbMock = vi.hoisted(() => ({
   getMissionDocumentVersionForTask: vi.fn(),
   getAllMessageTypes: vi.fn(),
   createManusConversationMessage: vi.fn(),
+  reconcileManusOutboundMessage: vi.fn(),
   createMissionDocumentWithVersion: vi.fn(),
   createMissionDocumentRevision: vi.fn(),
   createSystemChildTask: vi.fn(),
@@ -151,6 +152,7 @@ describe("reconciliação da conclusão da missão raiz", () => {
     dbMock.getTaskStatusIdByName.mockResolvedValue(3);
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
   });
 
   it("fecha a missão raiz somente quando todas as tarefas-filhas estão DONE", async () => {
@@ -186,6 +188,7 @@ describe("syncDispatchedManusTasks", () => {
       { id: 13, agentId: 9, manusTaskId: null, manusStatus: "dispatched" },
     ]);
     dbMock.getManusCredentialsForAgent.mockResolvedValue(null);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
   });
 
   it("polls only submitted tasks that have an external Manus task ID", async () => {
@@ -908,13 +911,16 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   it("persiste mensagens de entrada e respostas Manus no Message Manager, sem duplicar eventos", async () => {
     const task = { id: 64, createdBy: 7360, agentId: 26, manusTaskId: "manus-conversation-64" } as any;
     const events = [
+      { id: "evt-tool-1", type: "tool_used", timestamp: 1764374402500, tool_used: { tool: "browser.search", brief: "Pesquisou fontes oficiais." } },
+      { id: "evt-status-1", type: "status_update", timestamp: 1764374402200, status_update: { agent_status: "running", brief: "Executando a etapa de validação." } },
       { id: "evt-assistant-2", type: "assistant_message", timestamp: 1764374402000, assistant_message: { content: "Segunda resposta." } },
       { id: "evt-assistant-1", type: "assistant_message", timestamp: 1764374401500, assistant_message: { content: "Primeira resposta." } },
       { id: "evt-user-1", type: "user_message", timestamp: 1764374401000, user_message: { content: "Solicitação enviada à Manus." } },
+      { id: "evt-explanation-1", type: "explanation", timestamp: 1764374402600, explanation: { content: "Raciocínio interno não deve ser exibido." } },
     ];
 
-    await expect(persistManusConversationMessages(task, events)).resolves.toEqual({
-      persisted: 3, skipped: 0, received: 3,
+    await expect(persistManusConversationMessages(task, events, 64)).resolves.toEqual({
+      persisted: 5, skipped: 0, received: 6,
     });
     expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
       taskId: 64, senderId: 7360, typeId: 4, isAssistant: false,
@@ -929,6 +935,17 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(3, expect.objectContaining({
       taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
       externalMessageId: "evt-assistant-2", content: "Segunda resposta.",
+    }));
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(4, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
+      externalMessageId: "evt-status-1", content: "Estado Manus: RUNNING\\nExecutando a etapa de validação.",
+    }));
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(5, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
+      externalMessageId: "evt-tool-1", content: "Ação Manus: browser.search — Pesquisou fontes oficiais.",
+    }));
+    expect(dbMock.createManusConversationMessage).not.toHaveBeenCalledWith(expect.objectContaining({
+      externalMessageId: "evt-explanation-1",
     }));
   });
 
