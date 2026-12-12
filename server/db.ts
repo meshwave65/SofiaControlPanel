@@ -1796,11 +1796,12 @@ async function validateMissionDocumentAuthor(
     return;
   }
   if (author.authorType === "SOFIA") return;
-  if (author.authorType === "AGENT" && !author.authorAgentId) {
-    throw new Error("AGENT document versions require authorAgentId");
-  }
   if (author.authorType !== "AGENT") {
     throw new Error("Unsupported mission document author type");
+  }
+  const authorAgentId = Number(author.authorAgentId);
+  if (!Number.isSafeInteger(authorAgentId) || authorAgentId <= 0) {
+    throw new Error("AGENT document versions require a valid authorAgentId");
   }
 
   // Agent authorship is proven by the exact agent assigned to the source execution.
@@ -1818,14 +1819,10 @@ async function validateMissionDocumentAuthor(
       or(eq(tasks.id, missionTaskId), eq(tasks.parentTaskId, missionTaskId)),
     ))
     .limit(1);
-  if (!execution || execution.createdBy !== mission.createdBy || execution.agentId !== author.authorAgentId) {
+  if (!execution || execution.createdBy !== mission.createdBy || execution.agentId !== authorAgentId) {
     throw new Error("Document author agent is not assigned to the source execution task for this mission");
   }
 
-  const authorAgentId = author.authorAgentId;
-  if (authorAgentId == null) {
-    throw new Error("AGENT document versions require authorAgentId");
-  }
   const [agent] = await transaction
     .select({ id: agents.id })
     .from(agents)
