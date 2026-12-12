@@ -905,9 +905,9 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
         { id: 106, taskId: 101, documentKey: "OR-S01", typeKey: "OR", latestVersion: { id: 206, version: 1, state: "PUBLISHED" } },
         { id: 111, taskId: 101, documentKey: "HANDOFF-S01", typeKey: "HANDOFF", latestVersion: { id: 211, version: 1, state: "PUBLISHED" } },
       ]);
-    githubMirrorMock.mirrorMissionToGitHub.mockResolvedValue({
-      status: "failed", error: "GET GitHub HTTP 401",
-    });
+    // A thrown error (not just an HTTP 401 result) from the optional mirror
+    // must not interrupt mission completion after canonical persistence.
+    githubMirrorMock.mirrorMissionToGitHub.mockRejectedValue(new Error("GitHub HTTP 401"));
     vi.mocked(fetch)
       .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, task: { status: "stopped", has_running_background_jobs: false },
