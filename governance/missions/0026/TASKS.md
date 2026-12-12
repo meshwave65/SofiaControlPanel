@@ -19,11 +19,14 @@
 
 ## Execução atual
 
-- Snapshot histórico de 16/11: 80 blocos/80 transações, 135 lançamentos no ledger de contas, 29 transações MW-Ex e 34 lançamentos; preservado no OR original.\n- Atualização live de 12/12: 87 blocos (0–86), 87 transações, 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex. Sequência/parent hashes sem divergências relacionais e nenhuma transação órfã; sem auditoria criptográfica independente.
+- Snapshot histórico de 16/11: 80 blocos/80 transações, 135 lançamentos no ledger de contas, 29 transações MW-Ex e 34 lançamentos; preservado no OR original.
+- Atualização live de 12/12: 87 blocos (0–86), 87 transações, 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex. Sequência/parent hashes sem divergências relacionais e nenhuma transação órfã; sem auditoria criptográfica independente.
 - MW-Ex possui funções de ordens, reservas, matching administrativo, fill e liquidação; matching MANUAL_REVIEW, confirmação fiduciária MANUAL_ADMIN, ordens a mercado desabilitadas e zero ordens/fills registrados.
 - Replicação MeshWalker não é bloqueador nem escopo desta missão; poderá ser reavaliada apenas se houver necessidade concreta de armazenamento/recuperação de dados off-chain.
 - WP26.2 e WP26.3 concluídos.
-- WP26.4 — etapa estrutural recuperada em 12/12 por inspeção read-only; relatório individual publicado em OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md.\n- SCP-TASK-000029 permanece FAIL como registro histórico da tentativa anterior; a recuperação documental não reescreveu seu status.\n- SCP-TASK-000030 e SCP-TASK-000031 permanecem STAGED; nenhuma execução foi despachada nesta recuperação.
+- WP26.4 — etapa estrutural recuperada em 12/12 por inspeção read-only; relatório individual publicado em OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md.
+- SCP-TASK-000029 permanece FAIL como registro histórico da tentativa anterior; a recuperação documental não reescreveu seu status.
+- SCP-TASK-000030 e SCP-TASK-000031 permanecem STAGED; nenhuma execução foi despachada nesta recuperação.
 - Nenhum agente externo foi despachado e nenhum crédito pago foi consumido.
 - SCP-TASK-000027 (task id 28) consta PROGRESS no banco na consulta de 12/12, sem agente atribuído; documentos anteriores ainda registram PAUSED/STAGED. Nenhum status foi alterado nem houve despacho nesta recuperação.
 - O arquivo espelho missions/SCP-TASK-000027.md ainda não existe.
