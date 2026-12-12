@@ -300,6 +300,38 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
   });
 
+  it("persiste anexos de agente atribuído mesmo quando o proprietário do agente difere do criador da missão", async () => {
+    dbMock.getAgentById.mockResolvedValueOnce({ id: 26, ownerId: 152 });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(Buffer.from("report-data"), {
+      status: 200,
+      headers: { "content-type": "application/pdf", "content-length": "11" },
+    }));
+
+    const result = await persistManusTaskAttachments({
+      id: 155, agentId: 26, createdBy: 9365, ownerUserId: null, title: "Auditoria Geral do Histórico Operacional",
+    } as any, [{
+      id: "message-155",
+      type: "assistant_message",
+      assistant_message: {
+        attachments: [{
+          filename: "relatorio.pdf",
+          content_type: "application/pdf",
+          url: "https://private.manuscdn.com/files/signed-fixture",
+          file_uid: "mission-155-report",
+          version_uid: "version-1",
+        }],
+      },
+    }]);
+
+    expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
+    expect(storageMock.uploadTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
+      ownerId: 9365,
+      taskId: 155,
+      filename: "relatorio.pdf",
+      data: expect.any(Buffer),
+    }));
+  });
+
   it("usa o GitHub somente como fallback quando o bucket privado falha", async () => {
     storageMock.buildTaskArtifactStorageReference.mockImplementation((input: any) => ({
       path: `users/${input.ownerId}/tasks/${input.taskId}/artifacts/manus_${input.sourceFileUid || "unknown"}_${input.sourceVersionUid || "unknown"}__${input.filename}`,
