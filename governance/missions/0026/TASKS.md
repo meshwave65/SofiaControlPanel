@@ -11,7 +11,7 @@
 | 26.1 | Inventariar blockchain, MWN, UMS, MW-Ex, ledger, carteiras e PoUW | PARTIAL — baseline live e reconciliações estruturais concluídos; inventário global complementar pendente | TR + Blueprint | [OR-WP26.1](./operational_reports/OR-WP26.1-2026-11-16.md) |
 | 26.2 | Mapear stack Ethereum/EVM, padrões, ferramentas, clientes e infraestrutura | DONE | TR + Blueprint | [OR-WP26.2](./operational_reports/OR-WP26.2-2026-11-16.md) |
 | 26.3 | Avaliar PoUW separadamente de consenso e execução EVM | DONE | TR + Blueprint | [OR-WP26.3](./operational_reports/OR-WP26.3-2026-11-16.md) |
-| 26.4 | Mapear equivalências e lacunas MeshWave × Ethereum | IN PROGRESS — matriz inicial publicada | 26.1 (baseline suficiente), 26.2, 26.3 | [OR-WP26.4](./operational_reports/OR-WP26.4-2026-11-16.md) |
+| 26.4 | Mapear equivalências e lacunas MeshWave × Ethereum | IN PROGRESS — etapa estrutural recuperada em 12/12; etapas operacional e síntese pendentes | 26.1 (baseline suficiente), 26.2, 26.3 | [OR estrutural recuperado](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md); [matriz inicial](./operational_reports/OR-WP26.4-2026-11-16.md) |
 | 26.5 | Comparar arquiteturas A–F | BLOCKED | 26.4 | Matriz ponderada e análise de sensibilidade |
 | 26.6 | Definir arquitetura recomendada e matriz de reaproveitamento | BLOCKED | 26.5 | Arquitetura-alvo e mapa ADOTAR/INTEGRAR/ADAPTAR/MANTER/SUBSTITUIR/NÃO USAR |
 | 26.7 | Avaliar impacto econômico, migração, segurança, operação e riscos | BLOCKED | 26.1, 26.5, 26.6 | Análise de impacto e controles |
@@ -19,13 +19,13 @@
 
 ## Execução atual
 
-- WP26.1: 80 blocos/80 transações live no Supabase MeshWave65; 135 lançamentos no ledger de contas; 29 transações MW-Ex e 34 lançamentos. Reconciliação estrutural por hashes/IDs sem órfãos.
+- Snapshot histórico de 16/11: 80 blocos/80 transações, 135 lançamentos no ledger de contas, 29 transações MW-Ex e 34 lançamentos; preservado no OR original.\n- Atualização live de 12/12: 87 blocos (0–86), 87 transações, 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex. Sequência/parent hashes sem divergências relacionais e nenhuma transação órfã; sem auditoria criptográfica independente.
 - MW-Ex possui funções de ordens, reservas, matching administrativo, fill e liquidação; matching MANUAL_REVIEW, confirmação fiduciária MANUAL_ADMIN, ordens a mercado desabilitadas e zero ordens/fills registrados.
 - Replicação MeshWalker não é bloqueador nem escopo desta missão; poderá ser reavaliada apenas se houver necessidade concreta de armazenamento/recuperação de dados off-chain.
 - WP26.2 e WP26.3 concluídos.
-- WP26.4 iniciado e OR inicial publicado.
+- WP26.4 — etapa estrutural recuperada em 12/12 por inspeção read-only; relatório individual publicado em OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md.\n- SCP-TASK-000029 permanece FAIL como registro histórico da tentativa anterior; a recuperação documental não reescreveu seu status.\n- SCP-TASK-000030 e SCP-TASK-000031 permanecem STAGED; nenhuma execução foi despachada nesta recuperação.
 - Nenhum agente externo foi despachado e nenhum crédito pago foi consumido.
-- SCP-TASK-000027 foi consultada anteriormente como PAUSED, sem agente e githubSyncStatus=pending, divergindo do estado STAGED em documentos. Não alterar status até confirmar que a mudança não dispara execução paga.
+- SCP-TASK-000027 (task id 28) consta PROGRESS no banco na consulta de 12/12, sem agente atribuído; documentos anteriores ainda registram PAUSED/STAGED. Nenhum status foi alterado nem houve despacho nesta recuperação.
 - O arquivo espelho missions/SCP-TASK-000027.md ainda não existe.
 
 ## Regras de execução
