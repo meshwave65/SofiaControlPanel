@@ -722,7 +722,7 @@ export async function syncManusConversationForTask(
   const rootTask = await db.getTaskById(rootId);
   if (!rootTask) return { persisted: 0, skipped: 0, received: 0 };
   const children = await db.getTasksByParentId(rootId);
-  const executions = [rootTask, ...children].filter((candidate) =>
+  const executions = [rootTask, ...children.filter((child) => child.createdBy === rootTask.createdBy)].filter((candidate) =>
     Boolean(candidate.agentId && candidate.manusTaskId)
     && !["error", "completed", "waiting_credit", "execution_interrupted"].includes((candidate.manusStatus ?? "").toLowerCase())
   );
@@ -751,7 +751,7 @@ export async function syncActiveManusConversations() {
     const roots = tasks.filter((task) => task.parentTaskId == null);
     const results = [];
     for (const root of roots) {
-      const linked = [root, ...tasks.filter((task) => task.parentTaskId === root.id)]
+      const linked = [root, ...tasks.filter((task) => task.parentTaskId === root.id && task.createdBy === root.createdBy)]
         .some((task) =>
           Boolean(task.agentId && task.manusTaskId)
           && !["error", "completed", "waiting_credit", "execution_interrupted"].includes((task.manusStatus ?? "").toLowerCase())
