@@ -916,14 +916,14 @@ export const appRouter = router({
               idempotencyKey: null,
             };
 
-          let eligibleAgentIds: number[] = [];
+          let firstEligibleAgentId: number | null = null;
           try {
-            eligibleAgentIds = await SofiaOrchestrator.getEligibleAgentIds(ctx.user.id, missionRootId);
+            firstEligibleAgentId = await SofiaOrchestrator.getFirstEligibleAgentId(ctx.user.id);
           } catch (error) {
-            console.warn("[ACTION_PLAN] Inventário de agentes indisponível durante a pré-avaliação:", error);
+            console.warn("[ACTION_PLAN] Fila de elegibilidade indisponível durante a pré-avaliação:", error);
           }
           const permissionGranted = dependencyEvidence.unitAuthorized && sourceVersionsCurrent;
-          const agentEligible = eligibleAgentIds.length > 0;
+          const agentEligible = firstEligibleAgentId != null;
           const gate = evaluateExecutionGate({
             planApproved: actionPlanDocument.latestVersion.state === "APPROVED",
             sourceVersionsCurrent,
@@ -1870,29 +1870,18 @@ export const appRouter = router({
             if (assistantContent.startsWith("Consultei os dados")) responseStatus = "failed";
           } else if (eligibilityCall) {
             const poolOwnerId = await SofiaOrchestrator.getAgentPoolOwnerId(task);
-            const [eligibilitySnapshot, eligibleAgentIdsInPoolOrder] = await Promise.all([
-              db.inspectTaskAgentEligibility(input.taskId, poolOwnerId),
-              SofiaOrchestrator.getEligibleAgentIds(poolOwnerId, input.taskId),
-            ]);
-            if (!eligibilitySnapshot) {
-              throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada para consulta de elegibilidade." });
-            }
-
-            const eligibleIdSet = new Set(eligibleAgentIdsInPoolOrder);
-            const candidates = eligibilitySnapshot.candidates.map((candidate: any) => ({
-              ...candidate,
-              eligible: eligibleIdSet.has(candidate.agentId),
-              reasons: eligibleIdSet.has(candidate.agentId)
-                ? candidate.reasons
-                : [...candidate.reasons, "not_in_current_in_memory_pool"],
-            }));
+            const firstEligibleAgentId = await SofiaOrchestrator.getFirstEligibleAgentId(
+              poolOwnerId,
+              task.agentPinned ? input.taskId : undefined,
+            );
             const snapshot = {
-              source: "in_memory_agent_eligibility_pool_with_read_only_diagnostics",
-              ...eligibilitySnapshot,
-              candidates,
-              eligibleAgentCount: eligibleAgentIdsInPoolOrder.length,
-              eligibleAgentIdsInPoolOrder,
-              warning: "A lista exibida é o snapshot operacional em memória. A consulta não reserva nem altera o agente; no despacho, somente o primeiro ID é selecionado.",
+              source: "persisted_agent_eligibility_pool",
+              selectionPolicy: "first_row_only; credits_descending",
+              poolOwnerId,
+              firstEligibleAgentId,
+              hasEligibleAgent: firstEligibleAgentId != null,
+              pinnedToTask: Boolean(task.agentPinned),
+              warning: "A consulta lê somente o primeiro registro da fila. Não percorre candidatos, não reserva o agente e não altera seu estado.",
             };
 
             const followUp = await invokeLLM({
