@@ -160,6 +160,40 @@ describe("messages.create — persistência e resposta Sofia", () => {
     });
   });
 
+  it("preserva o tipo e o vínculo de resposta ao encaminhar a mensagem à Manus", async () => {
+    const task = {
+      id: 19, createdBy: 152, title: "Missão",
+      agentId: 7, manusTaskId: "manus-task-19", manusStatus: "running", statusId: 3,
+    };
+    const parent = { id: 50, taskId: 19, senderId: 152, isAssistant: true };
+    dbMock.getTaskById.mockResolvedValue(task);
+    dbMock.getMissionRootTaskId.mockResolvedValue(19);
+    dbMock.getTasksByParentId.mockResolvedValue([]);
+    dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
+    dbMock.getMessageTypeById.mockResolvedValue({ id: 3, name: "Reply" });
+    dbMock.getMessageByIdForTask.mockResolvedValue(parent);
+    dbMock.getMessageByIdForOwner.mockResolvedValue(parent);
+    dbMock.createMessage.mockReset().mockResolvedValue({
+      id: 113, taskId: 19, parentMessageId: 50, typeId: 3, content: "Resposta.", origin: "outbound_pending",
+    });
+
+    await appRouter.createCaller(context).messages.sendToManus({
+      taskId: 19,
+      typeId: 3,
+      parentMessageId: 50,
+      content: "Resposta.",
+    });
+
+    expect(dbMock.createMessage).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 19,
+      parentMessageId: 50,
+      typeId: 3,
+      content: "Resposta.",
+      origin: "outbound_pending",
+    }));
+    expect(sendManusMessageMock).toHaveBeenCalledWith(task, "Resposta.");
+  });
+
   it("preserva mensagem como envio não confirmado quando a API Manus falha, sem repetir o envio", async () => {
     const task = {
       id: 19, createdBy: 152, title: "Missão",
