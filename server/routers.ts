@@ -2076,7 +2076,7 @@ export const appRouter = router({
         });
 
         try {
-          await syncManusConversationForTask(rootTask, { allPages: false });
+          await syncManusConversationForTask(rootTask);
         } catch (error) {
           console.warn(
             `[Messages] Mensagem aceita pela Manus, mas a sincronização imediata da missão #${rootTask.id} falhou:`,
@@ -2098,13 +2098,6 @@ export const appRouter = router({
         const task = await db.getTaskById(input.taskId);
         if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
-        }
-        try {
-          // Resolve a missão-raiz e suas execuções-filhas; o sincronizador aplica
-          // throttling por execução para não exceder os limites da API Manus.
-          await syncManusConversationForTask(task, { allPages: false });
-        } catch (error) {
-          console.warn(`[Messages] Falha ao atualizar conversa Manus da missão #${input.taskId}:`, error instanceof Error ? error.message : error);
         }
         return ctx.user.role === "admin" ? db.getMessagesByTaskId(input.taskId) : db.getMessagesByOwner(ctx.user.id, input.taskId);
       }),
