@@ -1375,7 +1375,7 @@ export async function syncAllAgentCredits() {
     if (agent.connectionStatus === "invalid_credential") {
       results.push({
         agentId: agent.id,
-        ok: false,
+        ok: true,
         skipped: true,
         reason: "invalid_credential",
       });
