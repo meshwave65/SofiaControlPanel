@@ -941,7 +941,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
     expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(4, expect.objectContaining({
       taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
-      externalMessageId: "evt-status-1", content: "Estado Manus: RUNNING\\nExecutando a etapa de validação.",
+      externalMessageId: "evt-status-1", content: "Estado Manus: RUNNING\nExecutando a etapa de validação.",
     }));
     expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(5, expect.objectContaining({
       taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
@@ -964,7 +964,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.getTaskById.mockResolvedValue(root);
     dbMock.getMissionRootTaskId.mockResolvedValue(990);
     dbMock.getTasksByParentId.mockResolvedValue([child]);
-    dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
+    dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-live-token" });
     dbMock.getAllMessageTypes.mockResolvedValue([
       { id: 4, name: "Message" },
       { id: 6, name: "Reply" },
