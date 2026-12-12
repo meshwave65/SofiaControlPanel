@@ -158,6 +158,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/agent-eligibility-pool-test.sql
+      - name: Apply migration 0028 agent busy only after acceptance
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0028_agent_busy_after_acceptance.sql
+      - name: Verify agent busy state follows confirmed acceptance
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/agent-busy-acceptance-test.sql
       - name: Verify root child orchestration without execution claim
         env:
           PGPASSWORD: postgres
