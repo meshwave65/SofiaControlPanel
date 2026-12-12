@@ -57,6 +57,7 @@ import {
   persistManusConversationMessages,
   persistManusTaskAttachments,
   resumeManusTask,
+  sendManusMessage,
   stopManusTask,
   syncAgentCredits,
   syncRunningManusTasks,
@@ -950,6 +951,38 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(dbMock.createManusConversationMessage).not.toHaveBeenCalledWith(expect.objectContaining({
       externalMessageId: "evt-explanation-1",
     }));
+  });
+
+  it("envia texto pela API task.sendMessage e exige confirmação de entrega", async () => {
+    const task = { id: 992, agentId: 26, manusTaskId: "manus-send-992" } as any;
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      request_id: "request-send-992",
+      status: "delivered",
+    }), { status: 200 }));
+
+    await expect(sendManusMessage(task, "Mensagem direta do SCP.")).resolves.toEqual({
+      requestId: "request-send-992",
+      status: "delivered",
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.manus.ai/v2/task.sendMessage",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          task_id: "manus-send-992",
+          message: {
+            content: [{
+              type: "text",
+              text: "Mensagem direta do SCP.",
+              visibility: "visible",
+            }],
+          },
+        }),
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-token" }),
+      }),
+    );
   });
 
   it("sincroniza continuamente mensagens e atividade da execução-filha na conversa da missão-raiz", async () => {
