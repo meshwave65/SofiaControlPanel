@@ -111,3 +111,11 @@
 - Nenhuma correção foi aplicada; a missão autoriza análise e recomendação, não implementação.
 - A função administrativa de aquisição UMS COMMON/BONUS não exige comprovante ou evento de provedor; 30 aquisições estão validated, mas apenas dez têm evento de comprovante e nenhuma tem data bancária/valor recebido preenchidos. O OR registra a necessidade de reconciliação FIAT.
 - O registro SCP-TASK-000030 permanece STAGED; o entregável documental foi publicado sem simular despacho ou transição de status. SCP-TASK-000031 permanece STAGED para a síntese.
+
+
+### WP26.4 — Síntese e encerramento documental
+
+- A matriz consolidada v2.0.0 foi publicada em [OR-WP26.4-v2-2026-12-12.md](./operational_reports/OR-WP26.4-v2-2026-12-12.md), com classificações ADOTAR, INTEGRAR, ADAPTAR, MANTER PRÓPRIA, SUBSTITUIR e NÃO USAR, justificativa, custo/risco e confiança.
+- A síntese consolida WP26.1–WP26.4 e mantém a escolha entre arquiteturas A–F para WP26.5.
+- WP26.4 está concluído como análise e documentação. MISSION_0026 permanece PROGRESS; WP26.5 é a próxima unidade e não foi iniciada.
+- Os estados originais no banco foram preservados: SCP-TASK-000029 permanece FAIL; SCP-TASK-000030 e SCP-TASK-000031 permanecem STAGED; a tarefa-raiz SCP-TASK-000027 permanece PROGRESS. Os artefatos de recuperação estão publicados como documentos SOFIA PUBLISHED e não simulam despacho Manus.
