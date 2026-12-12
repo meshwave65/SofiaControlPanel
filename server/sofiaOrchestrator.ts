@@ -17,6 +17,7 @@ const STATUS_DONE = "DONE";
 // A single durable queue is rebuilt by the heartbeat every 60 seconds.
 // Dispatch reads only its first row; no agent scan or sort occurs per mission.
 let agentPoolRefreshPromise: Promise<void> | null = null;
+let agentPoolReady = false;
 let systemPoolOwnerIdCache: number | null = null;
 
 /** The dispatcher never re-sorts or scans the pool: it takes the first ID. */
@@ -165,6 +166,7 @@ export class SofiaOrchestrator {
       }
 
       await db.replaceAgentEligibilityPool(entries);
+      agentPoolReady = true;
       const eligibleCount = entries.filter((entry) => entry.reservedTaskId === null).length;
       console.log(`[AgentPool] Fila persistida atualizada: ${agents.length} agentes; ${eligibleCount} elegíveis; ${entries.length - eligibleCount} reservas por tarefa.`);
     })().finally(() => { agentPoolRefreshPromise = null; });
@@ -173,6 +175,7 @@ export class SofiaOrchestrator {
 
   /** Reads exactly one row from the persisted queue; never materializes the list. */
   static async getFirstEligibleAgentId(ownerId: number, reservedTaskId?: number) {
+    if (!agentPoolReady) await this.refreshAgentEligibilityPool();
     return db.getFirstEligibleAgentFromPool(ownerId, reservedTaskId);
   }
 
