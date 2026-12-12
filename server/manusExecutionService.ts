@@ -1609,8 +1609,18 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       } else if (normalizedStatus === "error") {
         isFailed = true;
       } else {
-        // A Manus parou, mas o agente não confirmou que todas as etapas do BP terminaram.
-        // Preserva o estado e não classifica a missão como DONE.
+        // Manus stopped before mission completion despite positive credits:
+        // treat the executor as unavailable, remove it from the queue, and let
+        // the monitor hand the preserved checkpoint to the next eligible agent.
+        await db.updateAgentStatus(task.agentId, "offline");
+        await db.removeAgentFromEligibilityPool(task.agentId);
+        const eventType = await db.getOrCreateActivityEventType("agent_execution_interrupted");
+        await db.createActivityLog({
+          agentId: task.agentId,
+          taskId: task.id,
+          eventTypeId: eventType.id,
+          details: `Execução Manus ${task.manusTaskId} parou antes da conclusão com saldo positivo (${knownCredits} créditos). Agente indisponibilizado; a missão será retomada por outro agente com checkpoint preservado.`,
+        });
         await db.updateTaskExecution(task.id, {
           manusStatus: "execution_interrupted",
           creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
