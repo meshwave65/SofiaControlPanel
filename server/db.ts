@@ -1653,6 +1653,58 @@ export async function getInterruptedTasksForUnavailableAgents() {
 }
 
 /**
+ * Cross-instance recovery claim. Only one monitor can move a confirmed
+ * interrupted task from PAUSED to STAGED and release its unavailable agent.
+ */
+export async function claimInterruptedTaskForRecovery(taskId: number, previousAgentId: number, stagedStatusId: number) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
+    const [candidate] = await tx.select({
+      id: tasks.id,
+      agentId: tasks.agentId,
+      manusTaskId: tasks.manusTaskId,
+    }).from(tasks)
+      .innerJoin(taskStatuses, eq(tasks.statusId, taskStatuses.id))
+      .innerJoin(agents, eq(tasks.agentId, agents.id))
+      .where(and(
+        eq(tasks.id, taskId),
+        eq(tasks.agentId, previousAgentId),
+        eq(tasks.agentPinned, false),
+        eq(tasks.manusStatus, "execution_interrupted"),
+        isNotNull(tasks.manusTaskId),
+        eq(taskStatuses.name, "PAUSED"),
+        inArray(agents.status, ["offline", "paused"]),
+      ))
+      .for("update");
+    if (!candidate) return null;
+
+    const [requeued] = await tx.update(tasks).set({
+      statusId: stagedStatusId,
+      agentId: null,
+      agentPinned: false,
+      manusTaskId: null,
+      manusStatus: "dispatch_pending",
+      completedAt: null,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(tasks.id, taskId),
+      eq(tasks.agentId, previousAgentId),
+      eq(tasks.manusStatus, "execution_interrupted"),
+    )).returning();
+    if (!requeued) return null;
+
+    await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+      .where(eq(agents.id, previousAgentId));
+    await tx.delete(agentEligibilityPool)
+      .where(eq(agentEligibilityPool.agentId, previousAgentId));
+    return { task: requeued, previousManusTaskId: candidate.manusTaskId };
+  });
+}
+
+/**
  * Atomically replaces the durable ordered eligibility snapshot. The advisory
  * lock prevents concurrent Render instances from interleaving two refreshes.
  */
