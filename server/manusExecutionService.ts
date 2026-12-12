@@ -1359,9 +1359,29 @@ export async function syncAgentCredits(agentId: number) {
 
 export async function syncAllAgentCredits() {
   const agents = await db.getAllAgentsGlobal();
-  const results: Array<{ agentId: number; ok: boolean; creditsRemaining?: number; error?: string }> = [];
+  const results: Array<{
+    agentId: number;
+    ok: boolean;
+    creditsRemaining?: number;
+    error?: string;
+    skipped?: boolean;
+    reason?: string;
+  }> = [];
 
   for (const agent of agents) {
+    // Manus has explicitly rejected this credential. Do not retry it on every
+    // five-minute credit poll; updating the agent's credential resets the
+    // connection state to "configured" and makes it eligible for validation.
+    if (agent.connectionStatus === "invalid_credential") {
+      results.push({
+        agentId: agent.id,
+        ok: false,
+        skipped: true,
+        reason: "invalid_credential",
+      });
+      continue;
+    }
+
     try {
       const creditsRemaining = await syncAgentCredits(agent.id);
       results.push({ agentId: agent.id, ok: true, creditsRemaining });
