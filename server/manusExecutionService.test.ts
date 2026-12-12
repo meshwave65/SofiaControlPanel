@@ -301,6 +301,10 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   });
 
   it("usa o GitHub somente como fallback quando o bucket privado falha", async () => {
+    storageMock.buildTaskArtifactStorageReference.mockImplementation((input: any) => ({
+      path: `users/${input.ownerId}/tasks/${input.taskId}/artifacts/manus_${input.sourceFileUid || "unknown"}_${input.sourceVersionUid || "unknown"}__${input.filename}`,
+      contentHash: "fixture-hash",
+    }));
     storageMock.uploadTaskArtifact.mockRejectedValueOnce(new Error("bucket indisponível"));
     vi.mocked(fetch).mockResolvedValueOnce(new Response(Buffer.from("png-data"), {
       status: 200,
@@ -429,7 +433,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       "https://api.manus.ai/v2/task.create",
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({ "x-manus-api-key": "fixture-live-token" }),
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-token" }),
       }),
     );
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, {
@@ -1027,7 +1031,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       expect.stringContaining("/task.listMessages?task_id=manus-live-991"),
       expect.objectContaining({
         method: "GET",
-        headers: expect.objectContaining({ "x-manus-api-key": "fixture-token" }),
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-live-token" }),
       }),
     );
     expect(dbMock.createManusConversationMessage).toHaveBeenCalledWith(expect.objectContaining({
