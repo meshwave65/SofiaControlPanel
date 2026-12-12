@@ -1763,25 +1763,49 @@ async function validateMissionDocumentAuthor(
   author: Pick<MissionDocumentVersionInput, "authorType" | "authorUserId" | "authorAgentId" | "provenance">,
 ) {
   const [mission] = await transaction
-    .select({ id: tasks.id, createdBy: tasks.createdBy, creatorType: tasks.creatorType })
+    .select({
+      id: tasks.id,
+      createdBy: tasks.createdBy,
+      ownerUserId: tasks.ownerUserId,
+      creatorType: tasks.creatorType,
+    })
     .from(tasks)
     .where(eq(tasks.id, missionTaskId))
     .limit(1);
   if (!mission) throw new Error("Mission not found while validating document authorship");
 
-  if (author.authorType === "HUMAN" && !author.authorUserId) {
-    throw new Error("HUMAN document versions require authorUserId");
+  // HUMAN authors may be the mission owner, its creator (backward compatibility),
+  // or an administrator. SOFIA is the system author and is explicitly permitted.
+  if (author.authorType === "HUMAN") {
+    if (!author.authorUserId) {
+      throw new Error("HUMAN document versions require authorUserId");
+    }
+    const [humanAuthor] = await transaction
+      .select({ id: users.id, role: users.role })
+      .from(users)
+      .where(eq(users.id, author.authorUserId))
+      .limit(1);
+    const missionOwnerId = mission.ownerUserId ?? mission.createdBy;
+    if (!humanAuthor || (
+      humanAuthor.id !== missionOwnerId
+      && humanAuthor.id !== mission.createdBy
+      && humanAuthor.role !== "admin"
+    )) {
+      throw new Error("Human document author must be the mission owner, creator, or an administrator");
+    }
+    return;
   }
-  if (author.authorType === "HUMAN" && author.authorUserId !== mission.createdBy) {
-    throw new Error("Human document authorship must match the mission creator");
-  }
+  if (author.authorType === "SOFIA") return;
   if (author.authorType === "AGENT" && !author.authorAgentId) {
     throw new Error("AGENT document versions require authorAgentId");
   }
-  if (author.authorType !== "AGENT") return;
+  if (author.authorType !== "AGENT") {
+    throw new Error("Unsupported mission document author type");
+  }
 
-  // Agent authorship is proven by the actual execution task recorded in provenance,
-  // not by assuming the system mission creator owns the agent account.
+  // Agent authorship is proven by the exact agent assigned to the source execution.
+  // The agent owner is independent from the mission creator; dispatch authorization
+  // and the task-agent relationship are the relevant trust boundary.
   const sourceTaskId = Number((author.provenance as Record<string, unknown> | undefined)?.taskId);
   if (!Number.isSafeInteger(sourceTaskId) || sourceTaskId <= 0) {
     throw new Error("AGENT document versions require a valid source execution task in provenance");
@@ -1799,14 +1823,11 @@ async function validateMissionDocumentAuthor(
   }
 
   const [agent] = await transaction
-    .select({ id: agents.id, ownerId: agents.ownerId })
+    .select({ id: agents.id })
     .from(agents)
     .where(eq(agents.id, author.authorAgentId))
     .limit(1);
   if (!agent) throw new Error("Document author agent does not exist");
-  if (mission.creatorType !== "system" && agent.ownerId !== mission.createdBy) {
-    throw new Error("Document author agent does not belong to the mission owner");
-  }
 }
 
 async function validateMissionDocumentSource(
