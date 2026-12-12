@@ -1092,6 +1092,7 @@ export async function requeueTaskAfterDispatchFailure(
 export async function updateTaskExecution(id: number, data: {
   manusTaskId?: string | null;
   manusStatus?: string;
+  continuationContext?: string | null;
   creditsUsed?: number | null;
   completedAt?: Date | null;
 }) {
@@ -1664,7 +1665,7 @@ export async function getInterruptedTasksForRecovery() {
  * Cross-instance recovery claim. Only one monitor can move a confirmed
  * interrupted task from PAUSED to STAGED and release its unavailable agent.
  */
-export async function claimInterruptedTaskForRecovery(taskId: number, previousAgentId: number, stagedStatusId: number) {
+export async function claimInterruptedTaskForRecovery(taskId: number, previousAgentId: number, stagedStatusId: number, continuationContext: string) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
@@ -1701,6 +1702,7 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
       agentPinned: false,
       manusTaskId: null,
       manusStatus: "dispatch_pending",
+      continuationContext,
       completedAt: null,
       updatedAt: new Date(),
     }).where(and(
