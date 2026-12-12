@@ -75,7 +75,7 @@ export class SofiaOrchestrator {
         .filter((task: any) => [progressStatusId, dispatchedStatusId].includes(task.statusId))
         .map((task: any) => Number(task.agentId)));
       const reservedTasks = taskReservations.filter((task: any) =>
-        task.statusId === stagedStatusId && task.agentId != null
+        task.statusId === stagedStatusId && task.agentId != null && task.agentPinned
       );
 
       const platformOwnerOpenId = ENV.ownerOpenId || process.env.OWNER_OPEN_ID;
