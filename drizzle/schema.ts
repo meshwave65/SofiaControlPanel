@@ -69,6 +69,26 @@ export const agents = sofia.table(
 export type Agent = typeof agents.$inferSelect;
 export type InsertAgent = typeof agents.$inferInsert;
 
+/**
+ * Persisted, pre-sorted dispatch queue. The dispatcher reads only its first
+ * row; the heartbeat rebuilds the snapshot once per minute.
+ */
+export const agentEligibilityPool = sofia.table("agentEligibilityPool", {
+  id: integer("id").generatedAlwaysAsIdentity().primaryKey(),
+  ownerId: integer("ownerId").notNull(),
+  agentId: integer("agentId").notNull(),
+  rank: integer("rank").notNull(),
+  creditsRemaining: numeric("creditsRemaining", { precision: 12, scale: 2 }).notNull(),
+  reservedTaskId: integer("reservedTaskId"),
+  refreshedAt: timestamp("refreshedAt").defaultNow().notNull(),
+}, (table) => ({
+  ownerAgentUnique: uniqueIndex("agentEligibilityPool_owner_agent_unique").on(table.ownerId, table.agentId),
+  ownerRankIdx: index("agentEligibilityPool_owner_rank_idx").on(table.ownerId, table.rank),
+  agentFk: foreignKey({ columns: [table.agentId], foreignColumns: [agents.id] }).onDelete("cascade"),
+  ownerFk: foreignKey({ columns: [table.ownerId], foreignColumns: [users.id] }).onDelete("cascade"),
+  reservedTaskFk: foreignKey({ columns: [table.reservedTaskId], foreignColumns: [tasks.id] }).onDelete("cascade"),
+}));
+
 // ============================================
 // TASK MANAGEMENT TABLES
 // ============================================
