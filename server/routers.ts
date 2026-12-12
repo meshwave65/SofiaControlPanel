@@ -2031,10 +2031,12 @@ export const appRouter = router({
             message: "Não existe uma execução Manus ativa vinculada a esta missão. A mensagem não foi registrada nem enviada.",
           });
         }
-        if (executionCandidates.length > 1) {
+        const executionTask = executionCandidates.find((candidate) => candidate.id === requestedTask.id)
+          ?? (executionCandidates.length === 1 ? executionCandidates[0] : null);
+        if (!executionTask) {
           throw new TRPCError({
             code: "CONFLICT",
-            message: "Há mais de uma execução Manus ativa nesta missão. A mensagem não foi enviada para evitar encaminhá-la ao executor errado.",
+            message: "Há mais de uma execução Manus ativa nesta missão. Abra a tarefa-filha correspondente para direcionar a mensagem ao executor correto.",
           });
         }
 
@@ -2045,7 +2047,6 @@ export const appRouter = router({
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "O tipo Message não está cadastrado no SCP." });
         }
 
-        const executionTask = executionCandidates[0];
         const normalizedContent = normalizeOperatorMessage(input.content);
         const message = await db.createMessage({
           taskId: rootTask.id,
