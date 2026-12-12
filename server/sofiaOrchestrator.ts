@@ -209,6 +209,7 @@ export class SofiaOrchestrator {
    */
   static async recoverInterruptedTasksFromUnavailableAgents() {
     const candidates = await db.getInterruptedTasksForUnavailableAgents();
+    const stagedStatusId = await db.getTaskStatusIdByName(STATUS_STAGED);
     const results: Array<{
       taskId: number;
       previousAgentId: number;
@@ -254,8 +255,14 @@ export class SofiaOrchestrator {
         }
 
         const previousAgentId = Number(task.agentId);
-        const previousManusTaskId = task.manusTaskId;
-        await db.removeAgentFromEligibilityPool(previousAgentId);
+        const recoveryClaim = await db.claimInterruptedTaskForRecovery(
+          task.id,
+          previousAgentId,
+          stagedStatusId,
+        );
+        if (!recoveryClaim) continue;
+
+        const previousManusTaskId = recoveryClaim.previousManusTaskId;
         const eventType = await db.getOrCreateActivityEventType("agent_unavailable_task_reassigned");
         await db.createActivityLog({
           agentId: previousAgentId,
@@ -263,14 +270,6 @@ export class SofiaOrchestrator {
           eventTypeId: eventType.id,
           details: `Execução interrompida confirmada; agente indisponível. Manus anterior=${previousManusTaskId}. Checkpoint preservado (${checkpoint.length} caracteres); missão devolvida ao despachante para seleção do primeiro agente elegível.`,
         });
-
-        await db.updateTaskExecution(task.id, {
-          manusTaskId: null,
-          manusStatus: "dispatch_pending",
-          completedAt: null,
-        });
-        await db.reassignTaskAgent(task.id, null);
-        await db.updateTaskStatus(task.id, await db.getTaskStatusIdByName(STATUS_STAGED));
 
         const dispatchResult = await this.startTask(
           task.id,
