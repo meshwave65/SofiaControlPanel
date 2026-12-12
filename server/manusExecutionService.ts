@@ -669,7 +669,7 @@ function assistantText(message: ManusMessageEvent) {
  */
 const conversationSyncLocks = new Map<number, Promise<{ persisted: number; skipped: number; received: number }>>();
 const conversationSyncLastAttemptAt = new Map<number, number>();
-const CONVERSATION_SYNC_MIN_INTERVAL_MS = 10_000;
+const CONVERSATION_SYNC_MIN_INTERVAL_MS = 15_000;
 
 async function syncOneManusConversation(
   executionTask: NonNullable<LocalTask>,
@@ -751,7 +751,7 @@ export async function syncActiveManusConversations() {
         );
       if (!linked) continue;
       try {
-        const result = await syncManusConversationForTask(root, { allPages: !root.lastSyncedAt });
+        const result = await syncManusConversationForTask(root);
         if (result.persisted > 0) results.push({ taskId: root.id, ...result });
       } catch (error) {
         console.warn(`[Manus] Falha na sincronização contínua da conversa da missão #${root.id}:`, error instanceof Error ? error.message : error);
