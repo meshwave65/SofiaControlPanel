@@ -422,7 +422,7 @@ export async function createMissionWithInitialDocuments(input: {
         throw new Error("The original mission request must be published as a HUMAN or SOFIA source snapshot");
       }
 
-      await validateMissionDocumentAuthor(transaction, insertedTask.createdBy, versionInput);
+      await validateMissionDocumentAuthor(transaction, insertedTask.id, versionInput);
       await validateMissionDocumentSource(transaction, insertedTask.id, typeKey, versionInput.sourceDocumentVersionId);
 
       const [document] = await transaction
@@ -1747,11 +1747,11 @@ async function assertMissionDocumentAccess(
 ) {
   if (!database) throw new Error("Database not available");
   const [task] = await database
-    .select({ id: tasks.id, createdBy: tasks.createdBy })
+    .select({ id: tasks.id, createdBy: tasks.createdBy, ownerUserId: tasks.ownerUserId })
     .from(tasks)
     .where(canViewAll
       ? eq(tasks.id, taskId)
-      : and(eq(tasks.id, taskId), eq(tasks.createdBy, ownerId)))
+      : and(eq(tasks.id, taskId), or(eq(tasks.createdBy, ownerId), eq(tasks.ownerUserId, ownerId))))
     .limit(1);
   if (!task) throw new Error("Mission not found or access denied");
   return task;
@@ -1759,26 +1759,76 @@ async function assertMissionDocumentAccess(
 
 async function validateMissionDocumentAuthor(
   transaction: any,
-  taskOwnerId: number,
-  author: Pick<MissionDocumentVersionInput, "authorType" | "authorUserId" | "authorAgentId">,
+  missionTaskId: number,
+  author: Pick<MissionDocumentVersionInput, "authorType" | "authorUserId" | "authorAgentId" | "provenance">,
 ) {
-  if (author.authorType === "HUMAN" && !author.authorUserId) {
-    throw new Error("HUMAN document versions require authorUserId");
-  }
-  if (author.authorType === "HUMAN" && author.authorUserId !== taskOwnerId) {
-    throw new Error("Human document authorship must match the mission owner");
-  }
-  if (author.authorType === "AGENT" && !author.authorAgentId) {
-    throw new Error("AGENT document versions require authorAgentId");
-  }
-  if (author.authorAgentId) {
-    const [agent] = await transaction
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.id, author.authorAgentId), eq(agents.ownerId, taskOwnerId)))
+  const [mission] = await transaction
+    .select({
+      id: tasks.id,
+      createdBy: tasks.createdBy,
+      ownerUserId: tasks.ownerUserId,
+      creatorType: tasks.creatorType,
+    })
+    .from(tasks)
+    .where(eq(tasks.id, missionTaskId))
+    .limit(1);
+  if (!mission) throw new Error("Mission not found while validating document authorship");
+
+  // HUMAN authors may be the mission owner, its creator (backward compatibility),
+  // or an administrator. SOFIA is the system author and is explicitly permitted.
+  if (author.authorType === "HUMAN") {
+    if (!author.authorUserId) {
+      throw new Error("HUMAN document versions require authorUserId");
+    }
+    const [humanAuthor] = await transaction
+      .select({ id: users.id, role: users.role })
+      .from(users)
+      .where(eq(users.id, author.authorUserId))
       .limit(1);
-    if (!agent) throw new Error("Document author agent does not belong to the mission owner");
+    const missionOwnerId = mission.ownerUserId ?? mission.createdBy;
+    if (!humanAuthor || (
+      humanAuthor.id !== missionOwnerId
+      && humanAuthor.id !== mission.createdBy
+      && humanAuthor.role !== "admin"
+    )) {
+      throw new Error("Human document author must be the mission owner, creator, or an administrator");
+    }
+    return;
   }
+  if (author.authorType === "SOFIA") return;
+  if (author.authorType !== "AGENT") {
+    throw new Error("Unsupported mission document author type");
+  }
+  const authorAgentId = Number(author.authorAgentId);
+  if (!Number.isSafeInteger(authorAgentId) || authorAgentId <= 0) {
+    throw new Error("AGENT document versions require a valid authorAgentId");
+  }
+
+  // Agent authorship is proven by the exact agent assigned to the source execution.
+  // The agent owner is independent from the mission creator; dispatch authorization
+  // and the task-agent relationship are the relevant trust boundary.
+  const sourceTaskId = Number((author.provenance as Record<string, unknown> | undefined)?.taskId);
+  if (!Number.isSafeInteger(sourceTaskId) || sourceTaskId <= 0) {
+    throw new Error("AGENT document versions require a valid source execution task in provenance");
+  }
+  const [execution] = await transaction
+    .select({ id: tasks.id, parentTaskId: tasks.parentTaskId, createdBy: tasks.createdBy, agentId: tasks.agentId })
+    .from(tasks)
+    .where(and(
+      eq(tasks.id, sourceTaskId),
+      or(eq(tasks.id, missionTaskId), eq(tasks.parentTaskId, missionTaskId)),
+    ))
+    .limit(1);
+  if (!execution || execution.createdBy !== mission.createdBy || execution.agentId !== authorAgentId) {
+    throw new Error("Document author agent is not assigned to the source execution task for this mission");
+  }
+
+  const [agent] = await transaction
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.id, authorAgentId))
+    .limit(1);
+  if (!agent) throw new Error("Document author agent does not exist");
 }
 
 async function validateMissionDocumentSource(
@@ -1912,11 +1962,11 @@ export async function createMissionDocumentWithVersion(input: {
 
   return database.transaction(async (transaction) => {
     const [task] = await transaction
-      .select({ id: tasks.id, createdBy: tasks.createdBy })
+      .select({ id: tasks.id, createdBy: tasks.createdBy, ownerUserId: tasks.ownerUserId })
       .from(tasks)
       .where(input.canViewAll
         ? eq(tasks.id, input.taskId)
-        : and(eq(tasks.id, input.taskId), eq(tasks.createdBy, input.ownerId)))
+        : and(eq(tasks.id, input.taskId), or(eq(tasks.createdBy, input.ownerId), eq(tasks.ownerUserId, input.ownerId))))
       .limit(1);
     if (!task) throw new Error("Mission not found or access denied");
 
@@ -1932,7 +1982,7 @@ export async function createMissionDocumentWithVersion(input: {
       }
     }
 
-    await validateMissionDocumentAuthor(transaction, task.createdBy, input.version);
+    await validateMissionDocumentAuthor(transaction, task.id, input.version);
     await validateMissionDocumentSource(transaction, task.id, documentType.typeKey, input.version.sourceDocumentVersionId);
 
     const [document] = await transaction
@@ -1984,6 +2034,7 @@ export async function createMissionDocumentRevision(input: {
         taskId: missionDocuments.taskId,
         typeKey: missionDocumentTypes.typeKey,
         taskOwnerId: tasks.createdBy,
+        taskOwnerUserId: tasks.ownerUserId,
       })
       .from(missionDocuments)
       .innerJoin(tasks, eq(missionDocuments.taskId, tasks.id))
@@ -1993,7 +2044,7 @@ export async function createMissionDocumentRevision(input: {
         : and(
           eq(missionDocuments.id, input.documentId),
           eq(missionDocuments.taskId, input.taskId),
-          eq(tasks.createdBy, input.ownerId),
+          or(eq(tasks.createdBy, input.ownerId), eq(tasks.ownerUserId, input.ownerId)),
         ))
       .limit(1)
       .for("update");
@@ -2002,7 +2053,7 @@ export async function createMissionDocumentRevision(input: {
       throw new Error("The original mission request is immutable and cannot be revised");
     }
 
-    await validateMissionDocumentAuthor(transaction, document.taskOwnerId, input.version);
+    await validateMissionDocumentAuthor(transaction, document.taskId, input.version);
     await validateMissionDocumentSource(transaction, document.taskId, document.typeKey, input.version.sourceDocumentVersionId);
 
     const [latest] = await transaction
@@ -2123,7 +2174,7 @@ export async function reorientMissionTRBeforeExecution(input: {
         .where(eq(tasks.id, task.id));
     }
 
-    await validateMissionDocumentAuthor(transaction, document.taskOwnerId, {
+    await validateMissionDocumentAuthor(transaction, document.taskId, {
       authorType: "HUMAN",
       authorUserId: input.ownerId,
     });
@@ -3176,7 +3227,7 @@ export async function approveMissionActionPlanVersion(input: {
       throw new Error("The action plan is stale: its exact source Blueprint/TR is no longer current and execution-ready");
     }
 
-    await validateMissionDocumentAuthor(transaction, document.ownerId, {
+    await validateMissionDocumentAuthor(transaction, document.taskId, {
       authorType: "HUMAN",
       authorUserId: input.ownerId,
     });
