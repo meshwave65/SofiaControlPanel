@@ -1747,11 +1747,11 @@ async function assertMissionDocumentAccess(
 ) {
   if (!database) throw new Error("Database not available");
   const [task] = await database
-    .select({ id: tasks.id, createdBy: tasks.createdBy })
+    .select({ id: tasks.id, createdBy: tasks.createdBy, ownerUserId: tasks.ownerUserId })
     .from(tasks)
     .where(canViewAll
       ? eq(tasks.id, taskId)
-      : and(eq(tasks.id, taskId), eq(tasks.createdBy, ownerId)))
+      : and(eq(tasks.id, taskId), or(eq(tasks.createdBy, ownerId), eq(tasks.ownerUserId, ownerId))))
     .limit(1);
   if (!task) throw new Error("Mission not found or access denied");
   return task;
@@ -1965,11 +1965,11 @@ export async function createMissionDocumentWithVersion(input: {
 
   return database.transaction(async (transaction) => {
     const [task] = await transaction
-      .select({ id: tasks.id, createdBy: tasks.createdBy })
+      .select({ id: tasks.id, createdBy: tasks.createdBy, ownerUserId: tasks.ownerUserId })
       .from(tasks)
       .where(input.canViewAll
         ? eq(tasks.id, input.taskId)
-        : and(eq(tasks.id, input.taskId), eq(tasks.createdBy, input.ownerId)))
+        : and(eq(tasks.id, input.taskId), or(eq(tasks.createdBy, input.ownerId), eq(tasks.ownerUserId, input.ownerId))))
       .limit(1);
     if (!task) throw new Error("Mission not found or access denied");
 
@@ -2037,6 +2037,7 @@ export async function createMissionDocumentRevision(input: {
         taskId: missionDocuments.taskId,
         typeKey: missionDocumentTypes.typeKey,
         taskOwnerId: tasks.createdBy,
+        taskOwnerUserId: tasks.ownerUserId,
       })
       .from(missionDocuments)
       .innerJoin(tasks, eq(missionDocuments.taskId, tasks.id))
@@ -2046,7 +2047,7 @@ export async function createMissionDocumentRevision(input: {
         : and(
           eq(missionDocuments.id, input.documentId),
           eq(missionDocuments.taskId, input.taskId),
-          eq(tasks.createdBy, input.ownerId),
+          or(eq(tasks.createdBy, input.ownerId), eq(tasks.ownerUserId, input.ownerId)),
         ))
       .limit(1)
       .for("update");
