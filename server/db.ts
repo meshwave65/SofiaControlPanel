@@ -1647,7 +1647,6 @@ export async function getInterruptedTasksForUnavailableAgents() {
       eq(tasks.agentPinned, false),
       isNotNull(tasks.agentId),
       isNotNull(tasks.manusTaskId),
-      inArray(agents.status, ["offline", "paused"]),
     ))
     .orderBy(asc(tasks.updatedAt), asc(tasks.id));
 }
@@ -1696,7 +1695,7 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
     )).returning();
     if (!requeued) return null;
 
-    await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+    await tx.update(agents).set({ status: "offline", dispatchBusy: false, updatedAt: new Date() })
       .where(eq(agents.id, previousAgentId));
     await tx.delete(agentEligibilityPool)
       .where(eq(agentEligibilityPool.agentId, previousAgentId));
