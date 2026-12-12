@@ -115,9 +115,18 @@ export async function prepareManusTaskPayload(
   const missionDocs = missionRootId == null
     ? []
     : await db.getMissionDocumentsForTask(missionRootId, task.createdBy, false);
+  // A legacy SOFIA-authored draft FR was generated automatically during system
+  // mission creation. It is historical data, not an executor artifact, and must
+  // not turn a new mission into a continuation. Agent-authored FRs remain valid.
+  const operationalMissionDocs = missionDocs.filter((document: any) => !(
+    document.typeKey === "FR"
+    && document.documentKey === "FR"
+    && document.latestVersion?.authorType === "SOFIA"
+    && document.latestVersion?.state === "DRAFT"
+  ));
 
   const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR", "ACTION_PLAN"]);
-  const missionContext = await Promise.all(missionDocs.map(async (document: any) => {
+  const missionContext = await Promise.all(operationalMissionDocs.map(async (document: any) => {
     const latest = document.latestVersion;
     if (!latest) {
       return {
