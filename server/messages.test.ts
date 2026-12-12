@@ -100,7 +100,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
     });
   });
 
-  it("atualiza a conversa Manus quando o Message Manager consulta uma tarefa com sincronização antiga", async () => {
+  it("retorna a conversa já sincronizada pelo supervisor contínuo sem consultar a API no request da UI", async () => {
     const task = {
       id: 19,
       createdBy: 152,
@@ -115,7 +115,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
 
     const result = await appRouter.createCaller(context).messages.getByTask({ taskId: 19 });
 
-    expect(syncManusConversationMock).toHaveBeenCalledWith(task, { allPages: false });
+    expect(syncManusConversationMock).not.toHaveBeenCalled();
     expect(result).toEqual([
       { id: 901, taskId: 19, senderId: 152, content: "Mensagem Manus", isAssistant: true, origin: "manus" },
     ]);
@@ -152,7 +152,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
       origin: "outbound_pending",
     }));
     expect(dbMock.updateMessageOrigin).toHaveBeenCalledWith(111, "outbound");
-    expect(syncManusConversationMock).toHaveBeenCalledWith(root, { allPages: false });
+    expect(syncManusConversationMock).toHaveBeenCalledWith(root);
     expect(result).toMatchObject({
       deliveryStatus: "delivered",
       requestId: "req-manus-1",
