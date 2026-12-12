@@ -1,6 +1,6 @@
 # MISSION_0026 — Avaliação da Stack Ethereum para MeshWave
 
-**Estado:** PROGRESS — TR aprovado, Blueprint READY; etapas estrutural e operacional do WP26.4 recuperadas; síntese pendente  
+**Estado:** PROGRESS — TR aprovado, Blueprint READY; WP26.4 concluído documentalmente em 12/12 (matriz consolidada v2.0.0 publicada); WP26.5 pendente  
 **Prioridade:** CRÍTICA — nível máximo cadastrado no SCP  
 **TR aprovado:** [TR-v0.1.0-APPROVED.md](./TR-v0.1.0-APPROVED.md)  
 **Blueprint:** [BLUEPRINT.md](./BLUEPRINT.md)  
@@ -79,6 +79,7 @@ A política é intencionalmente fechada até que exista um desenho de acesso mí
 
 - A etapa estrutural do WP26.4 foi recuperada e publicada em [OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md).
 - A etapa operacional foi recuperada e publicada em [OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md).
+- A síntese final e a matriz consolidada v2.0.0 foram publicadas em [OR-WP26.4-v2-2026-12-12.md](./operational_reports/OR-WP26.4-v2-2026-12-12.md); WP26.4 está concluído documentalmente.
 - O banco live foi reconsultado: 87 blocos/87 transações, 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex.
 - A tarefa-raiz SCP-TASK-000027 consta PROGRESS no Supabase; a tentativa original da tarefa filha SCP-TASK-000029 permanece FAIL como histórico.
-- A síntese do WP26.4 continua pendente. Nenhum despacho foi iniciado nesta recuperação.
+- WP26.4 está concluído documentalmente; WP26.5 é a próxima unidade, ainda não iniciada. Nenhum despacho Manus foi iniciado nesta recuperação.
