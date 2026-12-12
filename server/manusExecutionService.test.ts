@@ -5,6 +5,7 @@ const dbMock = vi.hoisted(() => ({
   markAgentCredentialInvalid: vi.fn(),
   recordAgentCreditSyncError: vi.fn(),
   getAgentById: vi.fn(),
+  getTaskById: vi.fn(),
   updateTaskExecution: vi.fn(),
   getAllTasksGlobal: vi.fn(),
   updateAgentCredits: vi.fn(),
@@ -17,6 +18,7 @@ const dbMock = vi.hoisted(() => ({
   getMissionDocumentVersionForTask: vi.fn(),
   getAllMessageTypes: vi.fn(),
   createManusConversationMessage: vi.fn(),
+  reconcileManusOutboundMessage: vi.fn(),
   createMissionDocumentWithVersion: vi.fn(),
   createMissionDocumentRevision: vi.fn(),
   createSystemChildTask: vi.fn(),
@@ -55,11 +57,13 @@ import {
   persistManusConversationMessages,
   persistManusTaskAttachments,
   resumeManusTask,
+  sendManusMessage,
   stopManusTask,
   syncAgentCredits,
   syncRunningManusTasks,
   syncDispatchedManusTasks,
   syncAwaitingChildTaskMissions,
+  syncActiveManusConversations,
 } from "./manusExecutionService";
 
 async function runChildTaskMissionUpdate(childMissions: unknown) {
@@ -151,6 +155,7 @@ describe("reconciliação da conclusão da missão raiz", () => {
     dbMock.getTaskStatusIdByName.mockResolvedValue(3);
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
   });
 
   it("fecha a missão raiz somente quando todas as tarefas-filhas estão DONE", async () => {
@@ -186,6 +191,7 @@ describe("syncDispatchedManusTasks", () => {
       { id: 13, agentId: 9, manusTaskId: null, manusStatus: "dispatched" },
     ]);
     dbMock.getManusCredentialsForAgent.mockResolvedValue(null);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
   });
 
   it("polls only submitted tasks that have an external Manus task ID", async () => {
@@ -233,6 +239,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.createManusConversationMessage.mockImplementation(async (input: any) => ({ id: 900 + input.externalMessageId.length, ...input }));
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getMissionRootTaskId.mockResolvedValue(101);
     dbMock.getTasksByParentId.mockResolvedValue([]);
@@ -294,6 +301,10 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   });
 
   it("usa o GitHub somente como fallback quando o bucket privado falha", async () => {
+    storageMock.buildTaskArtifactStorageReference.mockImplementation((input: any) => ({
+      path: `users/${input.ownerId}/tasks/${input.taskId}/artifacts/manus_${input.sourceFileUid || "unknown"}_${input.sourceVersionUid || "unknown"}__${input.filename}`,
+      contentHash: "fixture-hash",
+    }));
     storageMock.uploadTaskArtifact.mockRejectedValueOnce(new Error("bucket indisponível"));
     vi.mocked(fetch).mockResolvedValueOnce(new Response(Buffer.from("png-data"), {
       status: 200,
@@ -908,13 +919,16 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   it("persiste mensagens de entrada e respostas Manus no Message Manager, sem duplicar eventos", async () => {
     const task = { id: 64, createdBy: 7360, agentId: 26, manusTaskId: "manus-conversation-64" } as any;
     const events = [
+      { id: "evt-tool-1", type: "tool_used", timestamp: 1764374402500, tool_used: { tool: "browser.search", brief: "Pesquisou fontes oficiais." } },
+      { id: "evt-status-1", type: "status_update", timestamp: 1764374402200, status_update: { agent_status: "running", brief: "Executando a etapa de validação." } },
       { id: "evt-assistant-2", type: "assistant_message", timestamp: 1764374402000, assistant_message: { content: "Segunda resposta." } },
       { id: "evt-assistant-1", type: "assistant_message", timestamp: 1764374401500, assistant_message: { content: "Primeira resposta." } },
       { id: "evt-user-1", type: "user_message", timestamp: 1764374401000, user_message: { content: "Solicitação enviada à Manus." } },
+      { id: "evt-explanation-1", type: "explanation", timestamp: 1764374402600, explanation: { content: "Raciocínio interno não deve ser exibido." } },
     ];
 
-    await expect(persistManusConversationMessages(task, events)).resolves.toEqual({
-      persisted: 3, skipped: 0, received: 3,
+    await expect(persistManusConversationMessages(task, events, 64)).resolves.toEqual({
+      persisted: 5, skipped: 0, received: 6,
     });
     expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
       taskId: 64, senderId: 7360, typeId: 4, isAssistant: false,
@@ -929,6 +943,103 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(3, expect.objectContaining({
       taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
       externalMessageId: "evt-assistant-2", content: "Segunda resposta.",
+    }));
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(4, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
+      externalMessageId: "evt-status-1", content: "Estado Manus: RUNNING\nExecutando a etapa de validação.",
+    }));
+    expect(dbMock.createManusConversationMessage).toHaveBeenNthCalledWith(5, expect.objectContaining({
+      taskId: 64, senderId: 7360, typeId: 6, isAssistant: true,
+      externalMessageId: "evt-tool-1", content: "Ação Manus: browser.search — Pesquisou fontes oficiais.",
+    }));
+    expect(dbMock.createManusConversationMessage).not.toHaveBeenCalledWith(expect.objectContaining({
+      externalMessageId: "evt-explanation-1",
+    }));
+  });
+
+  it("envia texto pela API task.sendMessage e exige confirmação de entrega", async () => {
+    const task = { id: 992, agentId: 26, manusTaskId: "manus-send-992" } as any;
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      request_id: "request-send-992",
+      status: "delivered",
+    }), { status: 200 }));
+
+    await expect(sendManusMessage(task, "Mensagem direta do SCP.")).resolves.toEqual({
+      requestId: "request-send-992",
+      status: "delivered",
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.manus.ai/v2/task.sendMessage",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          task_id: "manus-send-992",
+          message: {
+            content: [{
+              type: "text",
+              text: "Mensagem direta do SCP.",
+              visibility: "visible",
+            }],
+          },
+        }),
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-token" }),
+      }),
+    );
+  });
+
+  it("sincroniza continuamente mensagens e atividade da execução-filha na conversa da missão-raiz", async () => {
+    const root = {
+      id: 990, parentTaskId: null, createdBy: 7360, agentId: null, manusTaskId: null,
+    };
+    const child = {
+      id: 991, parentTaskId: 990, createdBy: 7360, agentId: 26,
+      manusTaskId: "manus-live-991", manusStatus: "running", lastSyncedAt: new Date(),
+    };
+    dbMock.getAllTasksGlobal.mockResolvedValue([root, child]);
+    dbMock.getTaskById.mockResolvedValue(root);
+    dbMock.getMissionRootTaskId.mockResolvedValue(990);
+    dbMock.getTasksByParentId.mockResolvedValue([child]);
+    dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-live-token" });
+    dbMock.getAllMessageTypes.mockResolvedValue([
+      { id: 4, name: "Message" },
+      { id: 6, name: "Reply" },
+    ]);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      messages: [
+        {
+          id: "evt-live-991",
+          type: "assistant_message",
+          timestamp: 1764374402000,
+          assistant_message: { content: "Resposta sincronizada." },
+        },
+      ],
+    }), { status: 200 }));
+
+    const result = await syncActiveManusConversations();
+
+    expect(result).toEqual([{
+      taskId: 990,
+      persisted: 1,
+      skipped: 0,
+      received: 1,
+    }]);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/task.listMessages?task_id=manus-live-991"),
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-live-token" }),
+      }),
+    );
+    expect(dbMock.createManusConversationMessage).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 990,
+      senderId: 7360,
+      externalMessageId: "evt-live-991",
+      content: "Resposta sincronizada.",
+      isAssistant: true,
     }));
   });
 

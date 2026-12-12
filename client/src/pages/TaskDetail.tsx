@@ -62,7 +62,7 @@ export default function TaskDetail() {
     },
   );
   const [messageContent, setMessageContent] = useState("");
-  const createMissionMessageMutation = trpc.messages.create.useMutation();
+  const sendManusMessageMutation = trpc.messages.sendToManus.useMutation();
   const pauseExecutionMutation = trpc.tasks.pauseExecution.useMutation({
     onSuccess: async (result) => {
       await taskQuery.refetch();
@@ -279,26 +279,23 @@ export default function TaskDetail() {
   });
   const task = taskQuery.data;
   const messages = messagesQuery.data || [];
-  const missionMessages = (missionMessagesQuery.data || []).filter((message) => message.typeId === 1);
+  const missionMessages = missionMessagesQuery.data || [];
 
   const handleSendMissionMessage = async () => {
     const content = messageContent.trim();
-    if (!content || !missionRootTaskId || createMissionMessageMutation.isPending) return;
+    if (!content || !missionRootTaskId || sendManusMessageMutation.isPending) return;
 
     try {
-      const result = await createMissionMessageMutation.mutateAsync({
-        taskId: missionRootTaskId,
-        typeId: 1,
+      const result = await sendManusMessageMutation.mutateAsync({
+        taskId,
         content,
       });
       setMessageContent("");
       await missionMessagesQuery.refetch();
-      if (result.responseStatus === "replied") {
-        toast.success("SOFIA respondeu no Messenger da missão.");
-      } else if (result.responseStatus === "pending") {
-        toast.info("Mensagem registrada. A resposta externa ainda está pendente.");
+      if (result.deliveryStatus === "delivered") {
+        toast.success("Mensagem entregue à Manus. A resposta será sincronizada nesta conversa.");
       } else {
-        toast.warning("Mensagem registrada, mas a SOFIA não conseguiu concluir a resposta.");
+        toast.warning("A Manus recebeu a solicitação para aprovação do proprietário. O SCP aguardará a confirmação; não reenviará automaticamente.");
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível enviar a mensagem.");
@@ -1292,7 +1289,7 @@ export default function TaskDetail() {
                     </div>
                   ) : missionMessages.length === 0 ? (
                     <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-                      Ainda não há mensagens nesta missão. Envie uma pergunta ou orientação para iniciar a conversa com a SOFIA.
+                      Ainda não há mensagens nesta missão. Envie uma mensagem para iniciar ou continuar a conversa com a Manus.
                     </div>
                   ) : (
                     <div className="max-h-[520px] space-y-4 overflow-y-auto rounded-md border bg-muted/10 p-4">
@@ -1304,7 +1301,7 @@ export default function TaskDetail() {
                               : "border-accent/30 bg-accent/10"
                           }`}>
                             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                              <strong className="text-foreground">{message.isAssistant ? "SOFIA" : "Você"}</strong>
+                              <strong className="text-foreground">{message.isAssistant ? (["external", "manus"].includes(message.origin) ? "Manus" : "SOFIA") : message.origin === "delivery_unknown" ? "Você · envio não confirmado" : message.origin === "pending_review" ? "Você · aguardando aprovação" : "Você"}</strong>
                               <span>{new Date(message.createdAt).toLocaleString()}</span>
                             </div>
                             <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
@@ -1318,21 +1315,21 @@ export default function TaskDetail() {
                     <Textarea
                       value={messageContent}
                       onChange={(event) => setMessageContent(event.target.value)}
-                      placeholder="Pergunte à SOFIA sobre a missão ou registre uma orientação..."
+                      placeholder="Digite uma mensagem para a Manus..."
                       rows={4}
                       maxLength={12000}
-                      disabled={createMissionMessageMutation.isPending}
+                      disabled={sendManusMessageMutation.isPending}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-muted-foreground">
-                        Até 12.000 caracteres. Perguntas não são encaminhadas ao agente; o encaminhamento exige pedido explícito.
+                        Até 12.000 caracteres. A mensagem será enviada diretamente à execução Manus vinculada a esta missão.
                       </p>
                       <Button
                         type="button"
                         onClick={() => void handleSendMissionMessage()}
-                        disabled={!messageContent.trim() || createMissionMessageMutation.isPending}
+                        disabled={!messageContent.trim() || sendManusMessageMutation.isPending}
                       >
-                        {createMissionMessageMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {sendManusMessageMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         Enviar mensagem
                       </Button>
                     </div>

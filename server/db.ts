@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { eq, and, asc, desc, isNull, inArray, sql } from "drizzle-orm";
+import { eq, and, asc, desc, isNull, inArray, sql, gte, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { InsertUser, InsertAgent, users, agents, tasks, messages, activityLogs, contextReports, taskStatuses, taskPriorities, messageTypes, activityEventTypes, arcPolicies, arcAssessments, arcEvidence, arcAccessEvents, arcDeviceProfiles, arcConfidenceSnapshots, missionDocumentTypes, missionDocuments, missionDocumentVersions, missionActionUnits, missionActionUnitGateEvidence } from "../drizzle/schema";
@@ -1318,6 +1318,51 @@ export async function createManusConversationMessage(data: {
     target: [messages.taskId, messages.externalMessageId],
   }).returning();
   return message ?? null;
+}
+
+/** Vincula uma mensagem digitada no SCP ao evento correspondente confirmado pela Manus. */
+export async function reconcileManusOutboundMessage(data: {
+  taskId: number;
+  senderId: number;
+  content: string;
+  externalMessageId: string;
+  createdAt: Date;
+}) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const earliest = new Date(data.createdAt.getTime() - 5 * 1000);
+  const latest = new Date(data.createdAt.getTime() + 10 * 60 * 1000);
+  const [candidate] = await database.select({ id: messages.id })
+    .from(messages)
+    .where(and(
+      eq(messages.taskId, data.taskId),
+      eq(messages.senderId, data.senderId),
+      eq(messages.content, data.content),
+      inArray(messages.origin, ["outbound", "outbound_pending", "delivery_unknown", "pending_review"]),
+      isNull(messages.externalMessageId),
+      gte(messages.createdAt, earliest),
+      lte(messages.createdAt, latest),
+    ))
+    .orderBy(asc(messages.createdAt), asc(messages.id))
+    .limit(1);
+
+  if (!candidate) return false;
+  const updated = await database.update(messages)
+    .set({ origin: "outbound", externalMessageId: data.externalMessageId })
+    .where(and(eq(messages.id, candidate.id), isNull(messages.externalMessageId)))
+    .returning({ id: messages.id });
+  return updated.length > 0;
+}
+
+export async function updateMessageOrigin(messageId: number, origin: string) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  const [updated] = await database.update(messages)
+    .set({ origin })
+    .where(eq(messages.id, messageId))
+    .returning();
+  return updated ?? null;
 }
 
 export async function getAllMessageTypes() {

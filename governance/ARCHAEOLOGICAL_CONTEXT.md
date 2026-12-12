@@ -202,3 +202,15 @@ Registrar cada nova entrada com data, OR/FOR, missão/etapa, orientação anteri
 - **Classificação:** esclarecimento de intenção do responsável e implementação local revisável, não evidência de ativação em produção ou avaliação funcional do modelo.
 - **Evidência:** OR-20261117-0005; commits `399893f` e `bbc32cd`; PR #17; testes mockados e CI concluídos.
 - **Limites:** sem chamada Groq/LLM, mudança Render, merge, deploy, restart, escrita de dados, dispatch ou mensagem real. Ativação futura requer configuração explícita e autorização de release.
+
+### AC-019 — 2026-12-11 — Conversa de missão SCP ↔ Manus como fluxo bidirecional
+
+- **Diretiva explícita do responsável:** a conversa de uma missão no SCP deve ser a mesma conversa da execução Manus vinculada. Mensagens digitadas no SCP devem chegar diretamente à Manus pela API, sem depender de a SOFIA decidir encaminhar; mensagens digitadas na UI Manus, respostas e atividades relevantes da execução devem aparecer no SCP.
+- **Contrato de integração:** usar task.sendMessage para mensagens de saída e task.listMessages para reconciliar mensagens/eventos de entrada. A sincronização deve ocorrer em segundo plano, independentemente da tela estar aberta, com idempotência e proteção contra duplicidade.
+- **Eventos visíveis:** mensagens do usuário, respostas, erros, mudanças de estado, uso de ferramentas e atualizações de plano podem ser refletidos no SCP. Eventos de raciocínio interno não devem ser exibidos.
+- **Missões com tarefas-filhas:** a conversa é apresentada no contexto da missão-raiz; cada execução-filha continua identificável como destino explícito quando houver mais de uma execução ativa.
+- **Falhas ambíguas:** não reenviar automaticamente uma mensagem quando a API não confirmar se a recebeu. Preservar o estado não confirmado e reconciliar com o histórico remoto antes de qualquer nova tentativa.
+- **Estado de implementação:** PR #72 em feat/manus-live-conversation-sync; CI 48909763278 passou em TypeScript, 18 arquivos/144 testes, validação de migrations e build. A integração real com Manus e o deploy Render ainda não foram verificados.
+- **Limite:** esta decisão não substitui a exigência separada de supervisão permanente de agentes/missões, diagnóstico e autorrecuperação. Esse ciclo permanece pendente de implementação e validação.
+- **Evidência:** OR-20261211-0001; PR #72; CI 48909763278.
+- **Classificação:** requisito operacional explícito do responsável; implementação parcial em branch revisável.

@@ -8,7 +8,7 @@ import * as db from "./db";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { TRPCError } from "@trpc/server";
 import { getConsolidatedTaskReport, listTaskArtifacts, uploadConsolidatedTaskReport } from "./controlPanelStorage";
-import { resumeManusTask, sendManusMessageAndWait, stopManusTask, syncAgentCredits, syncManusConversationForTask } from "./manusExecutionService";
+import { resumeManusTask, sendManusMessage, sendManusMessageAndWait, stopManusTask, syncAgentCredits, syncManusConversationForTask } from "./manusExecutionService";
 import { mirrorMissionToGitHub, mirrorTaskToGitHub } from "./githubMissionMirror";
 import { invokeLLM } from "./_core/llm";
 import { buildSofiaConversation, buildSofiaGeneralConversation, extractTextContent, normalizeOperatorMessage, OPERATOR_MESSAGE_MAX_LENGTH, SOFIA_MESSAGE_TOOLS, SOFIA_GENERAL_MESSAGE_TOOLS } from "./messageService";
@@ -1631,7 +1631,7 @@ export const appRouter = router({
                 const systemMission = await createSystemMission({
                   title: toolInput.title,
                   description: toolInput.description,
-                  operatorId: ctx.user.id,
+                  systemUserId: ctx.user.id,
                 });
                 assistantContent = [
                   "Missão de origem sistêmica criada e registrada.",
@@ -1994,6 +1994,124 @@ export const appRouter = router({
         return { message: operatorMessage, reply: assistantMessage, responseStatus };
       }),
 
+    sendToManus: protectedProcedure
+      .input(z.object({
+        taskId: z.number().int().positive(),
+        typeId: z.number().int().positive().optional(),
+        parentMessageId: z.number().int().positive().optional(),
+        content: z.string().trim().min(1).max(OPERATOR_MESSAGE_MAX_LENGTH),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        const requestedTask = await db.getTaskById(input.taskId);
+        if (!requestedTask) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada." });
+        }
+        const rootId = await db.getMissionRootTaskId(input.taskId);
+        const rootTask = rootId ? await db.getTaskById(rootId) : null;
+        if (!rootTask || (rootTask.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
+        }
+
+        const childTasks = await db.getTasksByParentId(rootTask.id);
+        const relatedTasks = [rootTask, ...childTasks.filter((child) => child.createdBy === rootTask.createdBy)];
+        const executionCandidates = [];
+        for (const candidate of relatedTasks) {
+          if (!candidate.agentId || !candidate.manusTaskId) continue;
+          const status = (await db.getTaskStatusNameById(candidate.statusId))?.toUpperCase() ?? null;
+          const manusStatus = (candidate.manusStatus ?? "").toLowerCase();
+          if (
+            ["PROGRESS", "DISPATCHED"].includes(status ?? "")
+            && !["stopped", "error", "completed", "waiting_credit", "execution_interrupted"].includes(manusStatus)
+          ) {
+            executionCandidates.push(candidate);
+          }
+        }
+
+        if (executionCandidates.length === 0) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Não existe uma execução Manus ativa vinculada a esta missão. A mensagem não foi registrada nem enviada.",
+          });
+        }
+        const executionTask = executionCandidates.find((candidate) => candidate.id === requestedTask.id)
+          ?? (executionCandidates.length === 1 ? executionCandidates[0] : null);
+        if (!executionTask) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Há mais de uma execução Manus ativa nesta missão. Abra a tarefa-filha correspondente para direcionar a mensagem ao executor correto.",
+          });
+        }
+
+        const messageType = input.typeId
+          ? await db.getMessageTypeById(input.typeId)
+          : (await db.getAllMessageTypes()).find(
+            (type) => type.name.toLowerCase().replace(/[\s_-]/g, "") === "message",
+          );
+        if (!messageType) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "O tipo de mensagem selecionado não está cadastrado no SCP." });
+        }
+        const normalizedMessageType = messageType.name.toLowerCase().replace(/[\s_-]/g, "");
+        if (normalizedMessageType === "createtask") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Solicitações de criação de missão devem usar a conversa geral com a SOFIA." });
+        }
+        if (normalizedMessageType === "reply" && input.parentMessageId === undefined) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Uma resposta precisa estar vinculada à mensagem original." });
+        }
+        if (input.parentMessageId !== undefined) {
+          const parentMessage = await db.getMessageByIdForTask(input.parentMessageId, rootTask.id);
+          const ownedParent = await db.getMessageByIdForOwner(input.parentMessageId, rootTask.createdBy);
+          if (!parentMessage || !ownedParent) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "A mensagem original não pertence à conversa desta missão." });
+          }
+        }
+
+        const normalizedContent = normalizeOperatorMessage(input.content);
+        const message = await db.createMessage({
+          taskId: rootTask.id,
+          senderId: rootTask.createdBy,
+          parentMessageId: input.parentMessageId,
+          typeId: messageType.id,
+          content: normalizedContent,
+          isAssistant: false,
+          origin: "outbound_pending",
+        });
+
+        let delivery: Awaited<ReturnType<typeof sendManusMessage>>;
+        try {
+          delivery = await sendManusMessage(executionTask, normalizedContent);
+        } catch (error) {
+          await db.updateMessageOrigin(message.id, "delivery_unknown").catch((updateError) => {
+            console.error("[Messages] Não foi possível atualizar o estado local da mensagem após falha de envio:", updateError);
+          });
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: `A Manus não confirmou o recebimento. O SCP preservou a mensagem como envio não confirmado; confira a conversa na Manus antes de reenviar. Detalhe: ${reason}`,
+          });
+        }
+
+        await db.updateMessageOrigin(message.id, delivery.status === "pending_owner_review" ? "pending_review" : "outbound").catch((error) => {
+          // A reconciliação posterior também reconhece outbound_pending.
+          console.error("[Messages] Manus confirmou o recebimento, mas não foi possível atualizar o estado local da mensagem:", error);
+        });
+
+        try {
+          await syncManusConversationForTask(rootTask);
+        } catch (error) {
+          console.warn(
+            `[Messages] Mensagem aceita pela Manus, mas a sincronização imediata da missão #${rootTask.id} falhou:`,
+            error instanceof Error ? error.message : error,
+          );
+        }
+
+        return {
+          message,
+          deliveryStatus: delivery.status,
+          requestId: delivery.requestId,
+          executionTaskId: executionTask.id,
+        };
+      }),
+
     getByTask: protectedProcedure
       .input(z.object({ taskId: z.number() }))
       .query(async ({ input, ctx }) => {
@@ -2001,22 +2119,10 @@ export const appRouter = router({
         if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
-        if (task.agentId && task.manusTaskId) {
-          const lastSyncedAt = task.lastSyncedAt
-            ? (task.lastSyncedAt instanceof Date ? task.lastSyncedAt.getTime() : Date.parse(String(task.lastSyncedAt)))
-            : 0;
-          const conversationIsStale = !Number.isFinite(lastSyncedAt) || Date.now() - lastSyncedAt >= 30_000;
-          if (conversationIsStale) {
-            try {
-              await syncManusConversationForTask(task);
-            } catch (error) {
-              console.warn(`[Messages] Falha ao atualizar conversa Manus da tarefa #${task.id}:`, error instanceof Error ? error.message : error);
-              // The Message Manager polls every 5s; record the attempt to avoid retrying a failed API call on every poll.
-              await db.updateTaskExecution(task.id, {});
-            }
-          }
-        }
-        return ctx.user.role === "admin" ? db.getMessagesByTaskId(input.taskId) : db.getMessagesByOwner(ctx.user.id, input.taskId);
+        const conversationTaskId = await db.getMissionRootTaskId(input.taskId) ?? input.taskId;
+        return ctx.user.role === "admin"
+          ? db.getMessagesByTaskId(conversationTaskId)
+          : db.getMessagesByOwner(ctx.user.id, conversationTaskId);
       }),
 
     getByParentId: protectedProcedure
