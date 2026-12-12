@@ -2046,15 +2046,33 @@ export const appRouter = router({
         }
 
         const executionTask = executionCandidates[0];
-        const delivery = await sendManusMessage(executionTask, normalizeOperatorMessage(input.content));
-
+        const normalizedContent = normalizeOperatorMessage(input.content);
         const message = await db.createMessage({
           taskId: rootTask.id,
           senderId: rootTask.createdBy,
           typeId: messageType.id,
-          content: normalizeOperatorMessage(input.content),
+          content: normalizedContent,
           isAssistant: false,
-          origin: "outbound",
+          origin: "outbound_pending",
+        });
+
+        let delivery: Awaited<ReturnType<typeof sendManusMessage>>;
+        try {
+          delivery = await sendManusMessage(executionTask, normalizedContent);
+        } catch (error) {
+          await db.updateMessageOrigin(message.id, "delivery_unknown").catch((updateError) => {
+            console.error("[Messages] Não foi possível atualizar o estado local da mensagem após falha de envio:", updateError);
+          });
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: `A Manus não confirmou o recebimento. O SCP preservou a mensagem como envio não confirmado; confira a conversa na Manus antes de reenviar. Detalhe: ${reason}`,
+          });
+        }
+
+        await db.updateMessageOrigin(message.id, "outbound").catch((error) => {
+          // A reconciliação posterior também reconhece outbound_pending.
+          console.error("[Messages] Manus confirmou o recebimento, mas não foi possível atualizar o estado local da mensagem:", error);
         });
 
         try {
