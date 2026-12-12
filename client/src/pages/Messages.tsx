@@ -450,7 +450,7 @@ export default function Messages() {
                   </span>
                 </div>
                 <Button type="button" onClick={handlePrepare} disabled={createGeneralMessage.isPending || sendMissionMessage.isPending}>
-                  <Send className="mr-2 h-4 w-4" /> {createGeneralMessage.isPending || createMissionMessage.isPending
+                  <Send className="mr-2 h-4 w-4" /> {createGeneralMessage.isPending || sendMissionMessage.isPending
                     ? (interactionType === "create-task" ? "Criando missão..." : "Enviando...")
                     : interactionType === "create-task" ? "Criar missão" : "Enviar mensagem"}
                 </Button>
