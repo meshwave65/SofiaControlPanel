@@ -637,7 +637,7 @@ export const appRouter = router({
     documents: router({
       list: protectedProcedure.input(z.object({ taskId: z.number().int().positive() })).query(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         const missionRootId = await db.getMissionRootTaskId(input.taskId);
         if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
         return db.getMissionDocumentsForTask(missionRootId, ctx.user.id, ctx.user.role === "admin");
@@ -735,7 +735,7 @@ export const appRouter = router({
       getVersion: protectedProcedure.input(z.object({ taskId: z.number().int().positive(), documentId: z.number().int().positive(), version: z.number().int().positive() }))
         .query(async ({ input, ctx }) => {
           const task = await db.getTaskById(input.taskId);
-          if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
+          if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
           const missionRootId = await db.getMissionRootTaskId(input.taskId);
           if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
           const result = await db.getMissionDocumentVersionForTask(missionRootId, input.documentId, input.version, ctx.user.id, ctx.user.role === "admin");
@@ -745,7 +745,7 @@ export const appRouter = router({
       history: protectedProcedure.input(z.object({ taskId: z.number().int().positive(), documentId: z.number().int().positive() }))
         .query(async ({ input, ctx }) => {
           const task = await db.getTaskById(input.taskId);
-          if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
+          if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
           const missionRootId = await db.getMissionRootTaskId(input.taskId);
           if (missionRootId == null) throw new TRPCError({ code: "NOT_FOUND", message: "Missão principal não encontrada." });
           return db.listMissionDocumentVersionsForTask(missionRootId, input.documentId, ctx.user.id, ctx.user.role === "admin");
@@ -1254,7 +1254,7 @@ export const appRouter = router({
       .input(z.object({ id: z.number().int().positive() }))
       .query(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.id);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
         return task;
@@ -1283,7 +1283,7 @@ export const appRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.id);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
         const requestedStatus = (await db.getTaskStatusNameById(input.statusId))?.toUpperCase();
@@ -1335,7 +1335,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
         const currentStatus = (await db.getTaskStatusNameById(task.statusId))?.toUpperCase();
@@ -1404,7 +1404,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
         const currentStatus = (await db.getTaskStatusNameById(task.statusId))?.toUpperCase();
@@ -1471,7 +1471,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada." });
         }
         return SofiaOrchestrator.factorizeTask(task);
@@ -1481,7 +1481,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada." });
         }
 
@@ -1501,7 +1501,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada." });
         }
 
@@ -1513,7 +1513,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .query(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada." });
         }
         return getConsolidatedTaskReport(input.taskId);
@@ -1724,7 +1724,7 @@ export const appRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
 
@@ -2116,7 +2116,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number() }))
       .query(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
         const conversationTaskId = await db.getMissionRootTaskId(input.taskId) ?? input.taskId;
@@ -2219,7 +2219,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada." });
         }
         const assessment = await db.ensureArcAssessment(input.taskId);
@@ -2231,7 +2231,7 @@ export const appRouter = router({
       .input(z.object({ taskId: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
         const task = await db.getTaskById(input.taskId);
-        if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
+        if (!task || (task.createdBy !== ctx.user.id && task.ownerUserId !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada." });
         }
         const assessment = await db.evaluateTaskInShadow(input.taskId);
