@@ -27,6 +27,7 @@
 - WP26.4 — etapa estrutural recuperada em 12/12 por inspeção read-only; relatório individual publicado em OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md.
 - SCP-TASK-000029 permanece FAIL como registro histórico da tentativa anterior; a recuperação documental não reescreveu seu status.
 - O entregável da etapa operacional (SCP-TASK-000030) foi recuperado e publicado em OR próprio; o registro da tarefa permanece STAGED, sem despacho Manus.
+- A função administrativa de aquisição UMS COMMON/BONUS não exige comprovante ou evento de provedor; 30 aquisições estão validated, mas apenas dez têm evento de comprovante e nenhuma tem data bancária/valor recebido preenchidos. O OR registra a necessidade de reconciliação FIAT.
 - SCP-TASK-000031 permanece STAGED; a síntese ainda não foi executada.
 - Nenhum agente externo foi despachado e nenhum crédito pago foi consumido.
 - SCP-TASK-000027 (task id 28) consta PROGRESS no banco na consulta de 12/12, sem agente atribuído; documentos anteriores ainda registram PAUSED/STAGED. Nenhum status foi alterado nem houve despacho nesta recuperação.
