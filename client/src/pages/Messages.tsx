@@ -152,6 +152,10 @@ export default function Messages() {
       toast.error("Solicitações de criação de missão devem ser enviadas pela Conversa geral.");
       return;
     }
+    if (selectedTaskId !== null && attachments.length > 0) {
+      toast.error("O Message Manager ainda não encaminha anexos à Manus. Remova os arquivos para enviar a mensagem de texto.");
+      return;
+    }
     if (interactionType === "reply" && selectedParentMessageId === null) {
       toast.error("Selecione a mensagem original que receberá esta resposta.");
       return;
