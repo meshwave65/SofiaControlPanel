@@ -430,7 +430,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
   it("não repete chamadas Manus para credenciais marcadas como inválidas e continua sincronizando agentes válidos", async () => {
     dbMock.getAllAgentsGlobal.mockResolvedValue([
       { id: 19, connectionStatus: "invalid_credential" },
-      { id: 23, connectionStatus: "connected" },
+      { id: 23, connectionStatus: "configured" },
     ]);
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
       ok: true,
