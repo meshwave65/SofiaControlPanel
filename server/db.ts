@@ -1603,6 +1603,7 @@ export async function getAgentPoolTaskReservations(statusIds: number[]) {
   return db.select({
     id: tasks.id,
     agentId: tasks.agentId,
+    agentPinned: tasks.agentPinned,
     statusId: tasks.statusId,
     creatorType: tasks.creatorType,
     ownerUserId: tasks.ownerUserId,
