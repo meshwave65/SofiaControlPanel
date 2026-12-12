@@ -3,7 +3,7 @@
 **Estado:** PROGRESS  
 **Prioridade:** CRÍTICA — nível máximo  
 **Criada em:** 2026-11-16  
-**Última atualização:** 2026-11-17  
+**Última atualização:** 2026-12-12  
 **Índice operacional:** [OPERATIONAL_INDEX.md](./OPERATIONAL_INDEX.md)
 
 ## Aprovação e governança
@@ -84,3 +84,17 @@
 2. Refinar WP26.4 com as regras invariáveis UMS/MWN/MW-Ex e critérios de migração.
 3. Concluir WP26.4 antes de iniciar a comparação A–F do WP26.5.
 4. Reconciliar PAUSED/STAGED de SCP-TASK-000027 sem alterar status ou acionar agente pago.
+
+
+## Recuperação documental — 2026-12-12
+
+### WP26.4 — Etapa estrutural
+
+- A tentativa original SCP-TASK-000029 permanece registrada como FAIL; seu histórico e identificador Manus não foram alterados.
+- O entregável estrutural foi recuperado em [OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md), publicado como artefato Markdown individual.
+- A consulta live atualizou o baseline: 87 blocos e 87 transações (0–86), 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex. A sequência e os parent hashes não apresentaram divergências relacionais; não houve transações órfãs. Não foi feita recomputação criptográfica independente.
+- A cadeia continua identificada como piloto, canonical=false e single-operator. O scaffold Python/SQLite de meshwave-blockchain não é o runtime conectado à cadeia Supabase.
+- A MW-Ex tem conversões e transferências internas MWN concluídas, mas zero ordens/fills; matching permanece MANUAL_REVIEW e ordens a mercado desabilitadas.
+- Foi registrada a divergência histórica MWC/MWN, sem renomear nem reescrever lançamentos.
+- Nenhum código, contrato, saldo, ledger, ordem, schema, policy, grant ou configuração foi alterado.
+- SCP-TASK-000030 e SCP-TASK-000031 continuam STAGED. A etapa operacional e a síntese ainda precisam ocorrer antes de WP26.5.
