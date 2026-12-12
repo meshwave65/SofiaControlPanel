@@ -19,6 +19,8 @@ const dbMock = vi.hoisted(() => ({
   getTaskStatusNameById: vi.fn(),
   getAgentsByOwnerId: vi.fn(),
   getAllAgentsGlobal: vi.fn(),
+  getAllTasksGlobal: vi.fn(),
+  getManusCredentialsForAgent: vi.fn(),
   inspectTaskAgentEligibility: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
   updateTaskExecution: vi.fn(),
@@ -65,6 +67,8 @@ describe("messages.create — persistência e resposta Sofia", () => {
     dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
     dbMock.getAgentsByOwnerId.mockResolvedValue([]);
     dbMock.getAllAgentsGlobal.mockResolvedValue([]);
+    dbMock.getAllTasksGlobal.mockResolvedValue([]);
+    dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-manus-token" });
     dbMock.inspectTaskAgentEligibility.mockResolvedValue({
       observedAt: "2026-11-14T12:00:00.000Z",
       task: { taskId: 19, ownerId: 152, status: "STAGED", assignedAgentId: null, agentPinned: false, assignmentMode: "AUTOMATIC" },
@@ -689,7 +693,15 @@ describe("messages.create — persistência e resposta Sofia", () => {
     expect(result.reply).toMatchObject({ id: 101, isAssistant: true });
   });
 
-  it("consulta elegibilidade com os critérios do claim sem reservar agentes nem expor credenciais", async () => {
+  it("consulta elegibilidade com os critérios do pool sem reservar agentes nem expor credenciais", async () => {
+    dbMock.getAllAgentsGlobal.mockResolvedValue([
+      { id: 7, ownerId: 152, status: "online", connectionStatus: "connected", manusToken: "encrypted-7", creditsRemaining: 100, dispatchBusy: false },
+      { id: 8, ownerId: 152, status: "online", connectionStatus: "connected", manusToken: "encrypted-8", creditsRemaining: 50, dispatchBusy: false },
+    ]);
+    dbMock.getAllTasksGlobal.mockResolvedValue([
+      { id: 88, createdBy: 152, ownerUserId: 152, statusId: 2, agentId: 8 },
+    ]);
+    dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => ({ STAGED: 1, PROGRESS: 2, DISPATCHED: 3 }[name] ?? 4));
     dbMock.getTaskById.mockResolvedValue({
       id: 19,
       createdBy: 152,
@@ -765,7 +777,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
     expect(invokeLLMMock).toHaveBeenCalledTimes(2);
     const followUpMessages = invokeLLMMock.mock.calls[1][0].messages;
     const toolContext = followUpMessages[followUpMessages.length - 1].content;
-    expect(toolContext).toContain('"eligibleAgentIdsInClaimOrder":[7]');
+    expect(toolContext).toContain('"eligibleAgentIdsInPoolOrder":[7]');
     expect(toolContext).toContain("agent_has_progress_task");
     expect(toolContext).not.toContain("manusToken");
     expect(toolContext).not.toContain("MUST_NOT_LEAK");
