@@ -57,6 +57,7 @@ export class SofiaOrchestrator {
         return agent.status === "online"
           && agent.connectionStatus === "connected"
           && Boolean(agent.manusToken)
+          && agent.dispatchBusy !== true
           && credits !== null && Number.isFinite(credits) && credits > 0;
       });
       const credentialReadyAgentIds = new Set<number>();
@@ -71,8 +72,20 @@ export class SofiaOrchestrator {
         }
       }));
 
-      const busyAgentIds = new Set<number>(taskReservations
-        .filter((task: any) => [progressStatusId, dispatchedStatusId].includes(task.statusId))
+      // The agent-owned busy signal is authoritative after acceptance.
+      // A task merely marked PROGRESS while waiting for an executor is not busy.
+      const busyAgentIds = new Set<number>([
+        ...(agents as any[])
+          .filter((agent) => agent.dispatchBusy === true)
+          .map((agent) => Number(agent.id)),
+        ...taskReservations
+          .filter((task: any) => task.statusId === progressStatusId && task.manusStatus === "running")
+          .map((task: any) => Number(task.agentId)),
+      ]);
+      // A submitted DISPATCHED task reserves its executor until task.detail
+      // confirms running or the monitor recovers the unaccepted dispatch.
+      const pendingDispatchAgentIds = new Set<number>(taskReservations
+        .filter((task: any) => task.statusId === dispatchedStatusId)
         .map((task: any) => Number(task.agentId)));
       const reservedTasks = taskReservations.filter((task: any) =>
         task.statusId === stagedStatusId && task.agentId != null && task.agentPinned
@@ -121,6 +134,7 @@ export class SofiaOrchestrator {
             && credentialReadyAgentIds.has(id)
             && credits !== null && Number.isFinite(credits) && credits > 0
             && !busyAgentIds.has(id)
+            && !pendingDispatchAgentIds.has(id)
             && !reservedAgentIds.has(id);
           if (!canHonor) continue;
           entries.push({
@@ -143,6 +157,7 @@ export class SofiaOrchestrator {
             && credentialReadyAgentIds.has(id)
             && credits !== null && Number.isFinite(credits) && credits > 0
             && !busyAgentIds.has(id)
+            && !pendingDispatchAgentIds.has(id)
             && !reservedAgentIds.has(id);
         });
         eligible.sort((left: any, right: any) => {

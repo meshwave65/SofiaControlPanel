@@ -11,6 +11,7 @@ const migrationPaths = [
   "../drizzle/0027_agent_eligibility_pool.sql",
   "../drizzle/0028_agent_busy_after_acceptance.sql",
   "../drizzle/0029_task_continuation_context.sql",
+  "../drizzle/0030_agent_busy_requires_external_acceptance.sql",
 ];
 
 const positions = migrationPaths.map((path) => startup.indexOf(path));

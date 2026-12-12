@@ -1613,6 +1613,7 @@ export async function getAgentPoolTaskReservations(statusIds: number[]) {
     agentId: tasks.agentId,
     agentPinned: tasks.agentPinned,
     statusId: tasks.statusId,
+    manusStatus: tasks.manusStatus,
     creatorType: tasks.creatorType,
     ownerUserId: tasks.ownerUserId,
     createdBy: tasks.createdBy,
@@ -1749,13 +1750,19 @@ export async function replaceAgentEligibilityPool(
       agentId: tasks.agentId,
       statusId: tasks.statusId,
       agentPinned: tasks.agentPinned,
+      manusStatus: tasks.manusStatus,
     }).from(tasks).where(and(
       inArray(tasks.statusId, [statusIds.progress, statusIds.dispatched, statusIds.staged]),
       isNotNull(tasks.agentId),
     )).orderBy(asc(tasks.id));
 
+    // PROGRESS is an occupied executor only after external acceptance is
+    // confirmed. DISPATCHED is a temporary task reservation, not agent busy.
     const busyAgentIds = new Set(reservations
-      .filter((task) => task.statusId === statusIds.progress || task.statusId === statusIds.dispatched)
+      .filter((task) => task.statusId === statusIds.progress && task.manusStatus === "running")
+      .map((task) => Number(task.agentId)));
+    const pendingDispatchAgentIds = new Set(reservations
+      .filter((task) => task.statusId === statusIds.dispatched)
       .map((task) => Number(task.agentId)));
     const candidateAgentIds = Array.from(new Set(entries.map((entry) => entry.agentId)));
     const currentAgents = candidateAgentIds.length > 0
@@ -1765,12 +1772,14 @@ export async function replaceAgentEligibilityPool(
           connectionStatus: agents.connectionStatus,
           creditsRemaining: agents.creditsRemaining,
           manusToken: agents.manusToken,
+          dispatchBusy: agents.dispatchBusy,
         }).from(agents).where(inArray(agents.id, candidateAgentIds))
       : [];
     const currentlyEligibleAgentIds = new Set(currentAgents.filter((agent) =>
       agent.status === "online"
       && agent.connectionStatus === "connected"
       && Boolean(agent.manusToken)
+      && agent.dispatchBusy !== true
       && agent.creditsRemaining != null
       && Number(agent.creditsRemaining) > 0
     ).map((agent) => agent.id));
@@ -1784,7 +1793,7 @@ export async function replaceAgentEligibilityPool(
 
     const safeEntries = entries.filter((entry) => {
       if (!currentlyEligibleAgentIds.has(entry.agentId)) return false;
-      if (busyAgentIds.has(entry.agentId)) return false;
+      if (busyAgentIds.has(entry.agentId) || pendingDispatchAgentIds.has(entry.agentId)) return false;
       if (entry.reservedTaskId != null) {
         return pinnedTaskByAgent.get(entry.agentId) === entry.reservedTaskId;
       }

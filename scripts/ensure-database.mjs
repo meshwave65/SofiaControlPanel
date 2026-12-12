@@ -132,6 +132,14 @@ try {
     sql.unsafe(taskContinuationContextMigration),
   );
 
+  const agentBusySourceMigration = await readFile(
+    new URL("../drizzle/0030_agent_busy_requires_external_acceptance.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Reconcile executor occupancy from confirmed external acceptance", () =>
+    sql.unsafe(agentBusySourceMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",

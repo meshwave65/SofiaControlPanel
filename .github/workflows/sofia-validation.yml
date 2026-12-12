@@ -45,7 +45,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0029 and dispatch boundary
+    name: PostgreSQL migrations 0010–0030 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -162,10 +162,6 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0028_agent_busy_after_acceptance.sql
-      - name: Verify agent busy state follows confirmed acceptance
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/agent-busy-acceptance-test.sql
       - name: Apply migration 0029 task continuation context
         env:
           PGPASSWORD: postgres
@@ -174,6 +170,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/task-continuation-context-test.sql
+      - name: Apply migration 0030 agent busy only after external acceptance
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0030_agent_busy_requires_external_acceptance.sql
+      - name: Verify agent busy state follows confirmed external acceptance
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/agent-busy-acceptance-test.sql
       - name: Verify root child orchestration without execution claim
         env:
           PGPASSWORD: postgres
