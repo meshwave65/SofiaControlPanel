@@ -428,7 +428,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       "https://api.manus.ai/v2/task.create",
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({ "x-manus-api-key": "fixture-token" }),
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-live-token" }),
       }),
     );
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, {
