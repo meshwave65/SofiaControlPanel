@@ -202,8 +202,8 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
     expect(dbMock.reassignTaskAgent).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
-    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(5, undefined);
-    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(44, 1, 6, 6, 5);
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(44, 1, 6, 6);
     expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(
       stagedRecoveryTask,
       "Checkpoint confirmado da execução anterior.",
@@ -316,7 +316,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6);
     expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
   });
 
@@ -330,11 +330,11 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.getManusCredentialsForAgent.mockClear();
     const result = await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(5, undefined);
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
     expect(dbMock.getAllAgentsGlobal).not.toHaveBeenCalled();
     expect(dbMock.getAgentPoolTaskReservations).not.toHaveBeenCalled();
     expect(dbMock.getManusCredentialsForAgent).not.toHaveBeenCalled();
-    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       started: true,
@@ -379,18 +379,17 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
   });
 
-  it("resolves the platform owner pool for a system-created mission", async () => {
+  it("dispatches a system-created mission through the same global agent queue", async () => {
     const systemTask = { ...stagedTask, createdBy: 9365, creatorType: "system", ownerUserId: null };
-    vi.stubEnv("OWNER_OPEN_ID", "owner-open-id");
-    dbMock.getUserByOpenId.mockResolvedValueOnce({ id: 5 });
     dbMock.getTaskById.mockResolvedValueOnce(systemTask);
     dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-system", status: "dispatched" });
 
     const result = await SofiaOrchestrator.startTask(30);
 
-    expect(dbMock.getUserByOpenId).toHaveBeenCalled();
-    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
+    expect(dbMock.getUserByOpenId).not.toHaveBeenCalled();
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6);
     expect(result).toMatchObject({ executionSubmitted: true, executionStarted: false });
   });
 
