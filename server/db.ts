@@ -1331,15 +1331,15 @@ export async function reconcileManusOutboundMessage(data: {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
-  const earliest = new Date(data.createdAt.getTime() - 3 * 60 * 1000);
-  const latest = new Date(data.createdAt.getTime() + 30 * 1000);
+  const earliest = new Date(data.createdAt.getTime() - 5 * 1000);
+  const latest = new Date(data.createdAt.getTime() + 10 * 60 * 1000);
   const [candidate] = await database.select({ id: messages.id })
     .from(messages)
     .where(and(
       eq(messages.taskId, data.taskId),
       eq(messages.senderId, data.senderId),
       eq(messages.content, data.content),
-      eq(messages.origin, "outbound"),
+      inArray(messages.origin, ["outbound", "outbound_pending", "delivery_unknown"]),
       isNull(messages.externalMessageId),
       gte(messages.createdAt, earliest),
       lte(messages.createdAt, latest),
@@ -1353,6 +1353,16 @@ export async function reconcileManusOutboundMessage(data: {
     .where(and(eq(messages.id, candidate.id), isNull(messages.externalMessageId)))
     .returning({ id: messages.id });
   return updated.length > 0;
+}
+
+export async function updateMessageOrigin(messageId: number, origin: string) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  const [updated] = await database.update(messages)
+    .set({ origin })
+    .where(eq(messages.id, messageId))
+    .returning();
+  return updated ?? null;
 }
 
 export async function getAllMessageTypes() {
