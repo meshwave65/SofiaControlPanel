@@ -492,6 +492,32 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
   };
 }
 
+const listMessagesAccountQueues = new Map<string, Promise<void>>();
+const listMessagesLastRequestAt = new Map<string, number>();
+const LIST_MESSAGES_MIN_INTERVAL_MS = 1_200;
+
+async function waitForListMessagesRateLimit(token: string) {
+  const accountKey = createHash("sha256").update(token).digest("hex");
+  const previous = listMessagesAccountQueues.get(accountKey) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  listMessagesAccountQueues.set(accountKey, previous.then(() => current));
+
+  await previous;
+  try {
+    const lastRequestAt = listMessagesLastRequestAt.get(accountKey) ?? 0;
+    const waitMs = Math.max(0, LIST_MESSAGES_MIN_INTERVAL_MS - (Date.now() - lastRequestAt));
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    listMessagesLastRequestAt.set(accountKey, Date.now());
+  } finally {
+    release();
+  }
+}
+
 async function listManusMessages(
   task: NonNullable<LocalTask>,
   options: { limit?: number; allPages?: boolean; verbose?: boolean; token?: string } = {},
@@ -509,6 +535,7 @@ async function listManusMessages(
     const params = new URLSearchParams({ task_id: task.manusTaskId, order: "desc", limit: String(limit) });
     if (cursor) params.set("cursor", cursor);
     if (options.verbose) params.set("verbose", "true");
+    await waitForListMessagesRateLimit(token);
     const response = await manusRequest<ManusMessagesResponse>(
       token,
       `/task.listMessages?${params.toString()}`,
@@ -676,10 +703,8 @@ function assistantText(message: ManusMessageEvent) {
  */
 const conversationSyncLocks = new Map<number, Promise<{ persisted: number; skipped: number; received: number }>>();
 const conversationSyncLastAttemptAt = new Map<number, number>();
-const accountConversationSyncLastAt = new Map<string, number>();
 const CONVERSATION_SYNC_MIN_INTERVAL_MS = 15_000;
 const TERMINAL_CONVERSATION_SYNC_INTERVAL_MS = 60_000;
-const ACCOUNT_CONVERSATION_SYNC_MIN_INTERVAL_MS = 1_000;
 
 async function syncOneManusConversation(
   executionTask: NonNullable<LocalTask>,
@@ -702,13 +727,7 @@ async function syncOneManusConversation(
   if (now - lastAttempt < taskInterval) {
     return { persisted: 0, skipped: 0, received: 0 };
   }
-  const accountKey = createHash("sha256").update(credentials.manusToken).digest("hex");
-  const lastAccountAttempt = accountConversationSyncLastAt.get(accountKey) ?? 0;
-  if (now - lastAccountAttempt < ACCOUNT_CONVERSATION_SYNC_MIN_INTERVAL_MS) {
-    return { persisted: 0, skipped: 0, received: 0 };
-  }
   conversationSyncLastAttemptAt.set(executionTask.id, now);
-  accountConversationSyncLastAt.set(accountKey, now);
 
   const pending = (async () => {
     const events = await listManusMessages(executionTask, {
