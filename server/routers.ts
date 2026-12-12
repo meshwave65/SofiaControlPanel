@@ -2038,14 +2038,15 @@ export const appRouter = router({
           });
         }
 
-        const executionTask = executionCandidates[0];
-        const delivery = await sendManusMessage(executionTask, normalizeOperatorMessage(input.content));
         const messageType = (await db.getAllMessageTypes()).find(
-          (type) => type.name.toLowerCase().replace(/[\\s_-]/g, "") === "message",
+          (type) => type.name.toLowerCase().replace(/[\s_-]/g, "") === "message",
         );
         if (!messageType) {
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "O tipo Message não está cadastrado no SCP." });
         }
+
+        const executionTask = executionCandidates[0];
+        const delivery = await sendManusMessage(executionTask, normalizeOperatorMessage(input.content));
 
         const message = await db.createMessage({
           taskId: rootTask.id,
