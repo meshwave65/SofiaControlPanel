@@ -1212,11 +1212,21 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     }
   }
 
-  const mirror = await mirrorMissionToGitHub(task.id);
-  if (mirror.status !== "synced") {
+  // GitHub is an optional mirror only. Neither an HTTP failure nor an
+  // unexpected exception in the mirror (including its sync-status bookkeeping)
+  // may interrupt the canonical Supabase mission flow.
+  try {
+    const mirror = await mirrorMissionToGitHub(task.id);
+    if (mirror.status !== "synced") {
+      console.warn(
+        `[Manus] Espelhamento GitHub pendente para a missão ${task.id}; os documentos permanecem no Supabase e o espelho não bloqueia a execução:`,
+        mirror.error ?? mirror.status,
+      );
+    }
+  } catch (error) {
     console.warn(
-      `[Manus] Espelhamento GitHub pendente para a missão ${task.id}; os documentos já estão persistidos no Supabase e o espelho não bloqueia a execução:`,
-      mirror.error ?? mirror.status,
+      `[Manus] Falha no espelhamento GitHub da missão ${task.id}; operação ignorada porque o GitHub é apenas fallback:`,
+      error instanceof Error ? error.message : error,
     );
   }
 
