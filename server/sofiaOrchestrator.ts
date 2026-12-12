@@ -208,7 +208,7 @@ export class SofiaOrchestrator {
    * task ID, then the normal dispatcher selects the first row of the pool.
    */
   static async recoverInterruptedTasksFromUnavailableAgents() {
-    const candidates = await db.getInterruptedTasksForUnavailableAgents();
+    const candidates = await db.getInterruptedTasksForRecovery();
     const stagedStatusId = await db.getTaskStatusIdByName(STATUS_STAGED);
     const results: Array<{
       taskId: number;
