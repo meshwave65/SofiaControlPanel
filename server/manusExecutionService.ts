@@ -749,14 +749,21 @@ export async function syncManusConversationForTask(
 
   const totals = { persisted: 0, skipped: 0, received: 0 };
   for (const execution of executions) {
-    const result = await syncOneManusConversation(
-      execution,
-      rootId,
-      options.allPages ?? !execution.lastSyncedAt,
-    );
-    totals.persisted += result.persisted;
-    totals.skipped += result.skipped;
-    totals.received += result.received;
+    try {
+      const result = await syncOneManusConversation(
+        execution,
+        rootId,
+        options.allPages ?? !execution.lastSyncedAt,
+      );
+      totals.persisted += result.persisted;
+      totals.skipped += result.skipped;
+      totals.received += result.received;
+    } catch (error) {
+      console.warn(
+        `[Manus] Falha ao sincronizar execução #${execution.id} na conversa da missão #${rootId}:`,
+        error instanceof Error ? error.message : error,
+      );
+    }
   }
   return totals;
 }
