@@ -8,6 +8,7 @@ const dbMock = vi.hoisted(() => ({
   getTaskById: vi.fn(),
   updateTaskExecution: vi.fn(),
   getAllTasksGlobal: vi.fn(),
+  getAllAgentsGlobal: vi.fn(),
   updateAgentCredits: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
   getTaskStatusNameById: vi.fn(),
@@ -60,6 +61,7 @@ import {
   sendManusMessage,
   stopManusTask,
   syncAgentCredits,
+  syncAllAgentCredits,
   syncRunningManusTasks,
   syncDispatchedManusTasks,
   syncAwaitingChildTaskMissions,
@@ -423,6 +425,29 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
 
     await expect(syncAgentCredits(7)).resolves.toBe(137);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 137);
+  });
+
+  it("não repete chamadas Manus para credenciais marcadas como inválidas e continua sincronizando agentes válidos", async () => {
+    dbMock.getAllAgentsGlobal.mockResolvedValue([
+      { id: 19, connectionStatus: "invalid_credential" },
+      { id: 23, connectionStatus: "configured" },
+    ]);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      total_credits: 300,
+      request_id: "fixture-valid-agent-credit-sync",
+    }), { status: 200 }));
+
+    await expect(syncAllAgentCredits()).resolves.toEqual([
+      { agentId: 19, ok: true, skipped: true, reason: "invalid_credential" },
+      { agentId: 23, ok: true, creditsRemaining: 300 },
+    ]);
+
+    expect(dbMock.getManusCredentialsForAgent).toHaveBeenCalledTimes(1);
+    expect(dbMock.getManusCredentialsForAgent).toHaveBeenCalledWith(23);
+    expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(23, 300);
+    expect(dbMock.markAgentCredentialInvalid).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("cria execução Manus mockada e persiste o ID/status local", async () => {
