@@ -11,6 +11,7 @@ const dbMock = vi.hoisted(() => ({
   getAllGeneralMessages: vi.fn(),
   getAllTasks: vi.fn(),
   createMessage: vi.fn(),
+  updateMessageOrigin: vi.fn(),
   getMessagesByTaskId: vi.fn(),
   hasExecutionReadyMissionDocuments: vi.fn(),
   getMissionRootTaskId: vi.fn(),
@@ -27,6 +28,7 @@ const dbMock = vi.hoisted(() => ({
 }));
 const invokeLLMMock = vi.hoisted(() => vi.fn());
 const sendManusMessageAndWaitMock = vi.hoisted(() => vi.fn());
+const sendManusMessageMock = vi.hoisted(() => vi.fn());
 const stopManusTaskMock = vi.hoisted(() => vi.fn());
 const resumeManusTaskMock = vi.hoisted(() => vi.fn());
 const syncManusConversationMock = vi.hoisted(() => vi.fn());
@@ -35,6 +37,7 @@ vi.mock("./db", () => dbMock);
 vi.mock("./_core/llm", () => ({ invokeLLM: invokeLLMMock }));
 vi.mock("./manusExecutionService", () => ({
   sendManusMessageAndWait: sendManusMessageAndWaitMock,
+  sendManusMessage: sendManusMessageMock,
   stopManusTask: stopManusTaskMock,
   resumeManusTask: resumeManusTaskMock,
   syncManusConversationForTask: syncManusConversationMock,
@@ -53,6 +56,8 @@ describe("messages.create — persistência e resposta Sofia", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     syncManusConversationMock.mockResolvedValue({ persisted: 2, skipped: 0, received: 2 });
+    sendManusMessageMock.mockResolvedValue({ requestId: "req-manus-1", status: "delivered" });
+    dbMock.updateMessageOrigin.mockResolvedValue({ id: 100, origin: "outbound" });
     dbMock.hasExecutionReadyMissionDocuments.mockResolvedValue(true);
     dbMock.getMissionRootTaskId.mockResolvedValue(19);
     dbMock.getTasksByParentId.mockResolvedValue([]);
@@ -76,7 +81,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
       manusTaskId: null,
     });
     dbMock.getMessageTypeById.mockResolvedValue({ id: 1, name: "Instruction" });
-    dbMock.getAllMessageTypes.mockResolvedValue([{ id: 2, name: "Reply" }]);
+    dbMock.getAllMessageTypes.mockResolvedValue([{ id: 1, name: "Message" }, { id: 2, name: "Reply" }]);
     dbMock.getMessageByIdForOwner.mockResolvedValue({ id: 50, taskId: 19, senderId: 152, isAssistant: true });
     dbMock.getMessagesByOwner.mockResolvedValue([
       { id: 100, taskId: 19, senderId: 152, content: "confirmar canal", isAssistant: false },
@@ -110,7 +115,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
 
     const result = await appRouter.createCaller(context).messages.getByTask({ taskId: 19 });
 
-    expect(syncManusConversationMock).toHaveBeenCalledWith(task);
+    expect(syncManusConversationMock).toHaveBeenCalledWith(task, { allPages: false });
     expect(result).toEqual([
       { id: 901, taskId: 19, senderId: 152, content: "Mensagem Manus", isAssistant: true, origin: "manus" },
     ]);
