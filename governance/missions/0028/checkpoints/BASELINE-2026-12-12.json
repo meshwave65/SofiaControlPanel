@@ -283,7 +283,10 @@
     "log_window_start": "2026-12-12T14:03:00Z",
     "invalid_api_key": {
       "count": 10,
-      "agents": [],
+      "agents": [
+        19,
+        22
+      ],
       "timestamps": [
         "2026-12-12T14:08:44.471723863Z",
         "2026-12-12T14:08:50.32925062Z",
@@ -300,7 +303,7 @@
     "action_plan_release": {
       "observations": 58,
       "latest_message": "[Heartbeat] ACTION_PLAN release: 0 liberada(s), 7 aguardando dependências/gates.",
-      "latest_timestamp": "2026-12-12T14:03:29.917180504Z",
+      "latest_timestamp": "2026-12-12T14:32:22.767663353Z",
       "released": 0,
       "waiting_for_dependencies_or_gates": 7
     },
