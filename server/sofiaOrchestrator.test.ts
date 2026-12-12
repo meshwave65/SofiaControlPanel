@@ -5,6 +5,11 @@ const dbMock = vi.hoisted(() => ({
   getUserByOpenId: vi.fn(),
   getAllTasksGlobal: vi.fn(),
   getAllAgentsGlobal: vi.fn(),
+  getAgentPoolTaskReservations: vi.fn(),
+  replaceAgentEligibilityPool: vi.fn(),
+  getFirstEligibleAgentFromPool: vi.fn(),
+  removeAgentFromEligibilityPool: vi.fn(),
+  getAgentById: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
   getTaskStatusNameById: vi.fn(),
   hasExecutionReadyMissionDocuments: vi.fn(),
@@ -119,6 +124,11 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getAgentsByOwnerId.mockResolvedValue([{ id: 6, hasCredential: true, status: "online", creditsUpdatedAt: new Date() }]);
+    dbMock.getAgentPoolTaskReservations.mockResolvedValue([]);
+    dbMock.replaceAgentEligibilityPool.mockResolvedValue(1);
+    dbMock.getFirstEligibleAgentFromPool.mockResolvedValue(6);
+    dbMock.removeAgentFromEligibilityPool.mockResolvedValue(undefined);
+    dbMock.getAgentById.mockResolvedValue({ id: 6, creditsRemaining: 300 });
     dbMock.getAllAgentsGlobal.mockResolvedValue([{
       id: 6, ownerId: 5, status: "online", connectionStatus: "connected",
       manusToken: "encrypted-token", dispatchBusy: false, creditsRemaining: 300,
@@ -235,8 +245,15 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.reserveStagedTaskForAgent.mockResolvedValueOnce(claimedTask);
     manusMock.createManusTask.mockResolvedValueOnce({ manusTaskId: "manus-123", status: "dispatched" });
 
+    dbMock.getAllAgentsGlobal.mockClear();
+    dbMock.getAgentPoolTaskReservations.mockClear();
+    dbMock.getManusCredentialsForAgent.mockClear();
     const result = await SofiaOrchestrator.startTask(30);
 
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(5, undefined);
+    expect(dbMock.getAllAgentsGlobal).not.toHaveBeenCalled();
+    expect(dbMock.getAgentPoolTaskReservations).not.toHaveBeenCalled();
+    expect(dbMock.getManusCredentialsForAgent).not.toHaveBeenCalled();
     expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6, 5);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
@@ -263,6 +280,7 @@ describe("SofiaOrchestrator.startTask", () => {
   it("keeps the mission staged and records an explicit wait when no agent is eligible", async () => {
     dbMock.getAllAgentsGlobal.mockResolvedValue([]);
     await SofiaOrchestrator.refreshAgentEligibilityPool();
+    dbMock.getFirstEligibleAgentFromPool.mockResolvedValueOnce(null);
     dbMock.getTaskById
       .mockResolvedValueOnce(stagedTask)
       .mockResolvedValueOnce({ ...stagedTask, manusStatus: "waiting_for_available_agent" });
