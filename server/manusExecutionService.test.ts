@@ -408,6 +408,10 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     const missionPrompt = requestBody.message.content[0].text as string;
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
+    expect(missionPrompt).toContain('"existingOperationalArtifactTypes":[]');
+    expect(missionPrompt).toContain('"frPresent":false');
+    expect(missionPrompt).toContain('DOCS:\\n[{"type":"TR","key":"TR"');
+    expect(missionPrompt).not.toContain('"type":"FR"');
     expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR","ACTION_PLAN"]');
     const initialOrder = ["CHECKPOINT, HANDOFF-INITIAL", "BP READY vinculado ao TR, ACTION_PLAN", "FR DRAFT vinculado ao TR", "FOR DRAFT"];
     const positions = initialOrder.map((marker) => missionPrompt.indexOf(marker));
@@ -520,6 +524,31 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(missionPrompt).toContain('"missionKind":"CONTINUIDADE"');
     expect(missionPrompt).toContain('"checkpointPresent":true');
     expect(missionPrompt).toContain('"bpPresent":false');
+  });
+
+  it("trata FR já existente como sinal de continuidade, sem confundi-lo com missão nova", async () => {
+    dbMock.getMissionDocumentsForTask.mockResolvedValueOnce([
+      {
+        id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
+        latestVersion: { id: 11, version: 1, state: "VALIDATED", sourceDocumentVersionId: null },
+      },
+      {
+        id: 2, taskId: 101, documentKey: "FR", typeKey: "FR",
+        latestVersion: { id: 12, version: 1, state: "DRAFT", sourceDocumentVersionId: 11 },
+      },
+    ]);
+    mockCreateManusTaskResponse({ ok: true, task_id: "fixture-manus-fr-continuation" });
+
+    await createManusTask({
+      id: 101, agentId: 7, title: "Missão com FR existente", description: "Retomar conforme protocolo.",
+      createdBy: 5,
+    } as any);
+
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
+    const missionPrompt = requestBody.message.content[0].text as string;
+    expect(missionPrompt).toContain('"missionKind":"CONTINUIDADE"');
+    expect(missionPrompt).toContain('"frPresent":true');
+    expect(missionPrompt).toContain('"existingOperationalArtifactTypes":["FR"]');
   });
 
   it("só confirma pausa após task.stop e task.detail reportarem stopped sem jobs em background", async () => {
