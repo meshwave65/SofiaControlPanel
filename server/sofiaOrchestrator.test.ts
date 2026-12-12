@@ -6,7 +6,7 @@ const dbMock = vi.hoisted(() => ({
   getAllTasksGlobal: vi.fn(),
   getAllAgentsGlobal: vi.fn(),
   getAgentPoolTaskReservations: vi.fn(),
-  getInterruptedTasksForUnavailableAgents: vi.fn(),
+  getInterruptedTasksForRecovery: vi.fn(),
   claimInterruptedTaskForRecovery: vi.fn(),
   getMessagesByTaskId: vi.fn(),
   replaceAgentEligibilityPool: vi.fn(),
@@ -130,7 +130,7 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getAgentsByOwnerId.mockResolvedValue([{ id: 6, hasCredential: true, status: "online", creditsUpdatedAt: new Date() }]);
     dbMock.getAgentPoolTaskReservations.mockResolvedValue([]);
-    dbMock.getInterruptedTasksForUnavailableAgents.mockResolvedValue([]);
+    dbMock.getInterruptedTasksForRecovery.mockResolvedValue([]);
     dbMock.claimInterruptedTaskForRecovery.mockResolvedValue(null);
     dbMock.getMessagesByTaskId.mockResolvedValue([]);
     dbMock.replaceAgentEligibilityPool.mockResolvedValue(1);
@@ -171,7 +171,7 @@ describe("SofiaOrchestrator.startTask", () => {
       statusId: 6,
       manusStatus: "dispatching",
     };
-    dbMock.getInterruptedTasksForUnavailableAgents.mockResolvedValue([interruptedTask]);
+    dbMock.getInterruptedTasksForRecovery.mockResolvedValue([interruptedTask]);
     dbMock.claimInterruptedTaskForRecovery.mockResolvedValue({
       task: stagedRecoveryTask,
       previousManusTaskId: "old-manus-task-44",
