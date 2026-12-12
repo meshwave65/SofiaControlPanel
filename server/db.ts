@@ -356,8 +356,8 @@ export async function createTask(data: {
 
 /**
  * Creates a mission and its immutable source request + initial TR in one
- * database transaction. System-origin missions also receive automatic TR approval
- * and an initial FR; a failure cannot leave a mission without its mandatory documents.
+ * database transaction. System-origin missions receive automatic TR approval
+ * and are promoted to STAGED; operational artifacts remain the executor's responsibility.
  */
 export async function createMissionWithInitialDocuments(input: {
   task: Parameters<typeof createTask>[0];
@@ -453,45 +453,11 @@ export async function createMissionWithInitialDocuments(input: {
       "Solicitação original",
       input.originalRequest,
     );
-    const trResult = await persistInitialDocument("TR", "TR", "TR — " + insertedTask.title, input.tr);
+    await persistInitialDocument("TR", "TR", "TR — " + insertedTask.title, input.tr);
 
     if (isSystemMission) {
-      const [frType] = await transaction.select().from(missionDocumentTypes)
-        .where(and(eq(missionDocumentTypes.typeKey, "FR"), eq(missionDocumentTypes.isActive, true)))
-        .limit(1);
-      if (!frType) throw new Error("Required mission document type is inactive or missing: FR");
-      const frContent = [
-        "# FR — Final Report",
-        "",
-        "## Objetivo da missão",
-        `Missão: ${insertedTask.title}`,
-        "Objetivo e critérios de resultado conforme o TR aprovado, versão 1.",
-        "",
-        "## Desenvolvimento e evolução",
-        "Relatório iniciado automaticamente para missão criada pelo sistema. O agente executor atualizará esta seção durante a execução.",
-        "",
-        "## Resultados alcançados",
-        "A apurar durante a execução.",
-        "",
-        "## Conclusão",
-        "Pendente de encerramento.",
-      ].join("\n");
-      const [frDocument] = await transaction.insert(missionDocuments).values({
-        taskId: insertedTask.id,
-        documentTypeId: frType.id,
-        documentKey: "FR",
-        title: "FR — " + insertedTask.title,
-      }).returning();
-      await transaction.insert(missionDocumentVersions).values({
-        documentId: frDocument.id,
-        version: 1,
-        state: "DRAFT",
-        content: frContent,
-        authorType: "SOFIA",
-        sourceDocumentVersionId: trResult.version.id,
-        provenance: { origin: "SOFIA", action: "automatic_system_fr_creation", sourceTRVersion: 1 },
-        changeSummary: "FR inicial criado após aprovação automática do TR",
-      });
+      // The system owns only the initial TR. The receiving agent creates the
+      // operational documents (including FR) after dispatch.
       const [stagedStatus] = await transaction.select({ id: taskStatuses.id })
         .from(taskStatuses).where(eq(taskStatuses.name, "STAGED")).limit(1);
       if (!stagedStatus) throw new Error("STAGED task status is missing");
