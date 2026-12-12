@@ -109,4 +109,5 @@
 - Foi identificada incompatibilidade potencial nos modos de liquidação UMS/HYBRID_UMS: a função de settlement não cria evento de cadeia, enquanto o trigger UMS exige evento registrado e bloqueia transferência P2P fora das exceções.
 - Foram documentadas lacunas de ancoragem de transferências MWN, reversão de conversões, permissões legadas/anon, precisão MWC/MWN e privacidade pública.
 - Nenhuma correção foi aplicada; a missão autoriza análise e recomendação, não implementação.
+- A função administrativa de aquisição UMS COMMON/BONUS não exige comprovante ou evento de provedor; 30 aquisições estão validated, mas apenas dez têm evento de comprovante e nenhuma tem data bancária/valor recebido preenchidos. O OR registra a necessidade de reconciliação FIAT.
 - O registro SCP-TASK-000030 permanece STAGED; o entregável documental foi publicado sem simular despacho ou transição de status. SCP-TASK-000031 permanece STAGED para a síntese.
