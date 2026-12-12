@@ -38,6 +38,10 @@ describe("structured action plan validation", () => {
     expect(() => validateActionPlan(basePlan, [8])).toThrow("não consta como elegível");
   });
 
+  it("rejects executor assignment when mission planning requires agent-neutral tasks", () => {
+    expect(() => validateActionPlan(basePlan, [])).toThrow("não consta como elegível");
+  });
+
   it("rejects invented credit estimates when no pricing model exists", () => {
     const invalid = { ...basePlan, tasks: [{ ...basePlan.tasks[0], estimatedCredits: 3 }] };
     expect(() => validateActionPlan(invalid, [7])).toThrow("modelo de custo/crédito");
