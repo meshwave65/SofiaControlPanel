@@ -2070,7 +2070,7 @@ export const appRouter = router({
           });
         }
 
-        await db.updateMessageOrigin(message.id, "outbound").catch((error) => {
+        await db.updateMessageOrigin(message.id, delivery.status === "pending_owner_review" ? "pending_review" : "outbound").catch((error) => {
           // A reconciliação posterior também reconhece outbound_pending.
           console.error("[Messages] Manus confirmou o recebimento, mas não foi possível atualizar o estado local da mensagem:", error);
         });
