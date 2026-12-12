@@ -442,10 +442,11 @@ export async function sendManusMessage(task: NonNullable<LocalTask>, text: strin
       message: { content: [{ type: "text", text, visibility: "visible" }] },
     }),
   });
-  if (!response.request_id || !["delivered", "pending_owner_review"].includes(response.status ?? "")) {
+  const status = response.status;
+  if (!response.request_id || (status !== "delivered" && status !== "pending_owner_review")) {
     throw new Error("A Manus não confirmou o recebimento da mensagem com um status reconhecido.");
   }
-  return { requestId: response.request_id, status: response.status };
+  return { requestId: response.request_id, status };
 }
 
 /**
