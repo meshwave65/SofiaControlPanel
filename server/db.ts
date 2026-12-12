@@ -1090,7 +1090,7 @@ export async function requeueTaskAfterDispatchFailure(
 }
 
 export async function updateTaskExecution(id: number, data: {
-  manusTaskId?: string;
+  manusTaskId?: string | null;
   manusStatus?: string;
   creditsUsed?: number | null;
   completedAt?: Date | null;
@@ -1619,6 +1619,37 @@ export async function getAgentPoolTaskReservations(statusIds: number[]) {
     inArray(tasks.statusId, statusIds),
     isNotNull(tasks.agentId),
   )).orderBy(asc(tasks.id));
+}
+
+/** Confirmed interrupted leaf executions whose former agent is unavailable. */
+export async function getInterruptedTasksForUnavailableAgents() {
+  const db = await getDb();
+  if (!db) return [];
+
+  return db.select({
+    id: tasks.id,
+    agentId: tasks.agentId,
+    agentPinned: tasks.agentPinned,
+    createdBy: tasks.createdBy,
+    ownerUserId: tasks.ownerUserId,
+    creatorType: tasks.creatorType,
+    manusTaskId: tasks.manusTaskId,
+    manusStatus: tasks.manusStatus,
+    title: tasks.title,
+    description: tasks.description,
+    parentTaskId: tasks.parentTaskId,
+  }).from(tasks)
+    .innerJoin(taskStatuses, eq(tasks.statusId, taskStatuses.id))
+    .innerJoin(agents, eq(tasks.agentId, agents.id))
+    .where(and(
+      eq(taskStatuses.name, "PAUSED"),
+      eq(tasks.manusStatus, "execution_interrupted"),
+      eq(tasks.agentPinned, false),
+      isNotNull(tasks.agentId),
+      isNotNull(tasks.manusTaskId),
+      inArray(agents.status, ["offline", "paused"]),
+    ))
+    .orderBy(asc(tasks.updatedAt), asc(tasks.id));
 }
 
 /**
