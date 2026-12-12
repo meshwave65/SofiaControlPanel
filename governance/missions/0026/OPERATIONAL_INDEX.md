@@ -16,7 +16,15 @@
 | WP26.7 — Impactos e riscos | BLOCKED | — | Depende de WP26.1, WP26.5 e WP26.6 |
 | WP26.8 — Síntese executiva | BLOCKED | — | Depende do WP26.7 |
 
-## Recuperação estrutural — 2026-12-12\n\n- A tentativa original SCP-TASK-000029 permanece FAIL no histórico; não foi sobrescrita.\n- O entregável estrutural foi recuperado em relatório Markdown individual, vinculado à MISSION_0026.\n- Baseline live: 87 blocos/87 transações; 147 lançamentos no ledger de contas; 31 transações e 36 lançamentos MW-Ex; zero ordens e fills; consenso single-operator e canonical=false.\n- O relatório separa o MVP custodial MW-Ex de um motor de ordens automatizado e registra a divergência histórica MWC/MWN.\n- WP26.4 continua IN PROGRESS até a etapa operacional e a síntese.\n\n## Integração de skills — 2026-11-17
+## Recuperação estrutural — 2026-12-12
+
+- A tentativa original SCP-TASK-000029 permanece FAIL no histórico; não foi sobrescrita.
+- O entregável estrutural foi recuperado em relatório Markdown individual, vinculado à MISSION_0026.
+- Baseline live: 87 blocos/87 transações; 147 lançamentos no ledger de contas; 31 transações e 36 lançamentos MW-Ex; zero ordens e fills; consenso single-operator e canonical=false.
+- O relatório separa o MVP custodial MW-Ex de um motor de ordens automatizado e registra a divergência histórica MWC/MWN.
+- WP26.4 continua IN PROGRESS até a etapa operacional e a síntese.
+
+## Integração de skills — 2026-11-17
 
 - Skill composta `ethereum-meshwave-convergence-audit` 0.1.0-DRAFT criada e registrada no catálogo SCP.
 - Composição: `mission-skill-composer`, `project-blueprint-reconciliation`, `operational-task-lifecycle` e `skill-governance-oracle`.
