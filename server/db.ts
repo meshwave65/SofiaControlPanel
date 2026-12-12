@@ -1339,7 +1339,7 @@ export async function reconcileManusOutboundMessage(data: {
       eq(messages.taskId, data.taskId),
       eq(messages.senderId, data.senderId),
       eq(messages.content, data.content),
-      inArray(messages.origin, ["outbound", "outbound_pending", "delivery_unknown"]),
+      inArray(messages.origin, ["outbound", "outbound_pending", "delivery_unknown", "pending_review"]),
       isNull(messages.externalMessageId),
       gte(messages.createdAt, earliest),
       lte(messages.createdAt, latest),
