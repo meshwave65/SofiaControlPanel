@@ -259,6 +259,7 @@ export class SofiaOrchestrator {
           task.id,
           previousAgentId,
           stagedStatusId,
+          checkpoint,
         );
         if (!recoveryClaim) continue;
 
@@ -274,7 +275,6 @@ export class SofiaOrchestrator {
         const dispatchResult = await this.startTask(
           task.id,
           authorization.idempotencyKey ?? undefined,
-          checkpoint,
         );
         results.push({
           taskId: task.id,
@@ -327,6 +327,7 @@ export class SofiaOrchestrator {
       if (!replacementConsumed) continue;
 
       const checkpoint = await getManusCheckpoint(task).catch(() => "");
+      await db.updateTaskExecution(task.id, { continuationContext: checkpoint });
       await db.reassignTaskAgent(task.id, replacementAgentId);
       await createManusTask({ ...task, agentId: replacementAgentId }, checkpoint);
       await db.updateTaskStatus(task.id, dispatchedStatusId);
@@ -534,7 +535,8 @@ export class SofiaOrchestrator {
 
     // Prepare the complete mission payload before reserving an agent.
     // The TR is kept intact as a file attachment, outside the API text-token budget.
-    const preparedPrompt = await prepareManusTaskPayload(task, continuationContext);
+    const effectiveContinuationContext = continuationContext ?? task.continuationContext ?? undefined;
+    const preparedPrompt = await prepareManusTaskPayload(task, effectiveContinuationContext);
     const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
     const poolOwnerId = await this.getAgentPoolOwnerId(task);
     // A pinned task reads only its reserved row; every other task reads
@@ -606,7 +608,7 @@ export class SofiaOrchestrator {
 
     try {
       // The agent creates the Blueprint after receiving the validated TR.
-      const execution = await createManusTask(claimedTask, continuationContext, preparedPrompt);
+      const execution = await createManusTask(claimedTask, effectiveContinuationContext, preparedPrompt);
       return {
         task: await db.getTaskById(taskId),
         started: true,
