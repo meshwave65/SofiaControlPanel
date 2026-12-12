@@ -251,6 +251,10 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
+    dbMock.updateAgentStatus.mockResolvedValue(undefined);
+    dbMock.removeAgentFromEligibilityPool.mockResolvedValue(undefined);
+    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 88, name: "agent_execution_interrupted" });
+    dbMock.createActivityLog.mockResolvedValue(undefined);
     dbMock.getMissionRootTaskId.mockResolvedValue(101);
     dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getMissionDocumentsForTask.mockResolvedValue([{
