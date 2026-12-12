@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { eq, and, asc, desc, isNull, inArray, sql, gte, lte, or } from "drizzle-orm";
+import { eq, and, asc, desc, isNull, isNotNull, inArray, sql, gte, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { InsertUser, InsertAgent, users, agents, tasks, messages, activityLogs, contextReports, taskStatuses, taskPriorities, messageTypes, activityEventTypes, arcPolicies, arcAssessments, arcEvidence, arcAccessEvents, arcDeviceProfiles, arcConfidenceSnapshots, missionDocumentTypes, missionDocuments, missionDocumentVersions, missionActionUnits, missionActionUnitGateEvidence } from "../drizzle/schema";
+import { InsertUser, InsertAgent, users, agents, tasks, messages, activityLogs, contextReports, taskStatuses, taskPriorities, messageTypes, activityEventTypes, arcPolicies, arcAssessments, arcEvidence, arcAccessEvents, arcDeviceProfiles, arcConfidenceSnapshots, missionDocumentTypes, missionDocuments, missionDocumentVersions, missionActionUnits, missionActionUnitGateEvidence, agentEligibilityPool } from "../drizzle/schema";
 import { ENV } from './_core/env';
 import { decryptCredential, encryptCredential } from './credentials';
 import { evaluateArcShadow } from './arcEvaluator';
@@ -969,23 +969,25 @@ export async function reserveStagedTaskForAgent(
         .returning();
       if (!reservedTask) return null;
 
-      // Persist unavailability on the one selected agent. The conditional
-      // UPDATE is the cross-request concurrency guard; failure rolls back the
-      // mission update above instead of selecting a different agent.
-      const [reservedAgent] = await tx.update(agents)
-        .set({ dispatchBusy: true, updatedAt: new Date() })
+      // Consume exactly the selected row from the precomputed queue. This is
+      // the concurrency guard; the dispatcher does not change the agent's
+      // own availability/busy status. The agent/provider reports acceptance.
+      const poolCondition = reservedTask.agentPinned
+        ? eq(agentEligibilityPool.reservedTaskId, taskId)
+        : isNull(agentEligibilityPool.reservedTaskId);
+      const [consumedEntry] = await tx.delete(agentEligibilityPool)
         .where(and(
-          eq(agents.id, agentId),
-          eq(agents.ownerId, poolOwnerId),
-          eq(agents.dispatchBusy, false),
+          eq(agentEligibilityPool.ownerId, poolOwnerId),
+          eq(agentEligibilityPool.agentId, agentId),
+          poolCondition,
         ))
-        .returning({ id: agents.id });
-      if (!reservedAgent) throw new Error("AGENT_ALREADY_RESERVED");
+        .returning({ id: agentEligibilityPool.id });
+      if (!consumedEntry) throw new Error("AGENT_NOT_ELIGIBLE");
 
       return reservedTask;
     });
   } catch (error) {
-    if (error instanceof Error && error.message === "AGENT_ALREADY_RESERVED") return null;
+    if (error instanceof Error && ["AGENT_ALREADY_RESERVED", "AGENT_NOT_ELIGIBLE"].includes(error.message)) return null;
     throw error;
   }
 }
@@ -1590,6 +1592,77 @@ export async function getAllAgentsGlobal() {
   if (!db) return [];
 
   return db.select().from(agents);
+}
+
+/** Active/reserved task rows only; used by the 60-second eligibility refresh. */
+export async function getAgentPoolTaskReservations(statusIds: number[]) {
+  const db = await getDb();
+  if (!db) return [];
+
+  if (statusIds.length === 0) return [];
+  return db.select({
+    id: tasks.id,
+    agentId: tasks.agentId,
+    statusId: tasks.statusId,
+    creatorType: tasks.creatorType,
+    ownerUserId: tasks.ownerUserId,
+    createdBy: tasks.createdBy,
+  }).from(tasks).where(and(
+    inArray(tasks.statusId, statusIds),
+    isNotNull(tasks.agentId),
+  ));
+}
+
+/**
+ * Atomically replaces the durable ordered eligibility snapshot. The advisory
+ * lock prevents concurrent Render instances from interleaving two refreshes.
+ */
+export async function replaceAgentEligibilityPool(entries: Array<{
+  ownerId: number;
+  agentId: number;
+  rank: number;
+  creditsRemaining: string;
+  reservedTaskId: number | null;
+  refreshedAt: Date;
+}>) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
+    await tx.delete(agentEligibilityPool);
+    if (entries.length > 0) {
+      await tx.insert(agentEligibilityPool).values(entries);
+    }
+    return entries.length;
+  });
+}
+
+/** Reads exactly one row: the highest-credit eligible agent (or task pin). */
+export async function getFirstEligibleAgentFromPool(ownerId: number, reservedTaskId?: number) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const conditions = [
+    eq(agentEligibilityPool.ownerId, ownerId),
+    reservedTaskId == null
+      ? isNull(agentEligibilityPool.reservedTaskId)
+      : eq(agentEligibilityPool.reservedTaskId, reservedTaskId),
+  ];
+  const [entry] = await database.select({
+    agentId: agentEligibilityPool.agentId,
+  }).from(agentEligibilityPool)
+    .where(and(...conditions))
+    .orderBy(asc(agentEligibilityPool.rank), desc(agentEligibilityPool.creditsRemaining), asc(agentEligibilityPool.agentId))
+    .limit(1);
+  return entry?.agentId ?? null;
+}
+
+/** Removes one agent from every owner's operational queue immediately. */
+export async function removeAgentFromEligibilityPool(agentId: number) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  return database.delete(agentEligibilityPool).where(eq(agentEligibilityPool.agentId, agentId));
 }
 
 export async function getAllTasksAdmin() {
