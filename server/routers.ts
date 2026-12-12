@@ -2050,7 +2050,11 @@ export const appRouter = router({
         if (!messageType) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "O tipo de mensagem selecionado não está cadastrado no SCP." });
         }
-        if (messageType.name.toLowerCase().replace(/[\s_-]/g, "") === "reply" && input.parentMessageId === undefined) {
+        const normalizedMessageType = messageType.name.toLowerCase().replace(/[\s_-]/g, "");
+        if (normalizedMessageType === "createtask") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Solicitações de criação de missão devem usar a conversa geral com a SOFIA." });
+        }
+        if (normalizedMessageType === "reply" && input.parentMessageId === undefined) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Uma resposta precisa estar vinculada à mensagem original." });
         }
         if (input.parentMessageId !== undefined) {
