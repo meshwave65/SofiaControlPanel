@@ -825,7 +825,7 @@ export async function persistManusConversationMessages(
     } else if (event.type === "status_update") {
       const status = String(event.status_update?.agent_status || "unknown").toUpperCase();
       const detail = event.status_update?.brief || event.status_update?.description;
-      content = `Estado Manus: ${status}${detail ? `\\n${detail}` : ""}`;
+      content = `Estado Manus: ${status}${detail ? `\n${detail}` : ""}`;
       isAssistant = true;
       typeId = assistantTypeId;
     } else if (event.type === "tool_used") {
@@ -837,7 +837,7 @@ export async function persistManusConversationMessages(
     } else if (event.type === "plan_update") {
       const steps = (event.plan_update?.steps || []).slice(0, 30);
       content = steps.length
-        ? "Plano de execução atualizado:\\n" + steps.map((step) => `- [${step.status || "sem estado"}] ${step.title || "Etapa sem título"}`).join("\\n")
+        ? "Plano de execução atualizado:\n" + steps.map((step) => `- [${step.status || "sem estado"}] ${step.title || "Etapa sem título"}`).join("\n")
         : "Plano de execução atualizado.";
       isAssistant = true;
       typeId = assistantTypeId;
@@ -848,7 +848,7 @@ export async function persistManusConversationMessages(
     } else if (event.type === "structured_output_result") {
       content = event.structured_output_result?.success
         ? "Resultado estruturado da Manus concluído."
-        : `Falha no resultado estruturado da Manus.${event.structured_output_result?.error ? `\\n${event.structured_output_result.error}` : ""}`;
+        : `Falha no resultado estruturado da Manus.${event.structured_output_result?.error ? `\n${event.structured_output_result.error}` : ""}`;
       isAssistant = true;
       typeId = assistantTypeId;
     } else if (event.type === "addon_interaction" && !event.addon_interaction?.sensitive) {
