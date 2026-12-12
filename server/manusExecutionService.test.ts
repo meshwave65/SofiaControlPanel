@@ -559,7 +559,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       },
       {
         id: 2, taskId: 101, documentKey: "FR", typeKey: "FR",
-        latestVersion: { id: 12, version: 1, state: "DRAFT", authorType: "SOFIA", sourceDocumentVersionId: 11 },
+        latestVersion: { id: 12, version: 1, state: "draft", authorType: "SOFIA", sourceDocumentVersionId: 11 },
       },
     ]);
     mockCreateManusTaskResponse({ ok: true, task_id: "fixture-manus-system-fr-ignored" });

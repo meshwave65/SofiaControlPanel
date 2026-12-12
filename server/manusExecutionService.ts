@@ -122,7 +122,7 @@ export async function prepareManusTaskPayload(
     document.typeKey === "FR"
     && document.documentKey === "FR"
     && document.latestVersion?.authorType === "SOFIA"
-    && document.latestVersion?.state === "DRAFT"
+    && String(document.latestVersion?.state ?? "").toUpperCase() === "DRAFT"
   ));
 
   const operationalDocumentTypes = new Set(["BLUEPRINT", "FR", "FOR", "CHECKPOINT", "HANDOFF", "OR", "ACTION_PLAN"]);
