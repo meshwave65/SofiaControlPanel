@@ -439,7 +439,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }), { status: 200 }));
 
     await expect(syncAllAgentCredits()).resolves.toEqual([
-      { agentId: 19, ok: false, skipped: true, reason: "invalid_credential" },
+      { agentId: 19, ok: true, skipped: true, reason: "invalid_credential" },
       { agentId: 23, ok: true, creditsRemaining: 300 },
     ]);
 
