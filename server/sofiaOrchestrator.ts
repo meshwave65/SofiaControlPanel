@@ -202,6 +202,94 @@ export class SofiaOrchestrator {
     if (agentId == null) return;
     await db.removeAgentFromEligibilityPool(Number(agentId));
   }
+  /**
+   * Reassigns only confirmed interrupted executions whose previous agent is
+   * offline/paused. The old Manus conversation is captured before clearing its
+   * task ID, then the normal dispatcher selects the first row of the pool.
+   */
+  static async recoverInterruptedTasksFromUnavailableAgents() {
+    const candidates = await db.getInterruptedTasksForUnavailableAgents();
+    const results: Array<{
+      taskId: number;
+      previousAgentId: number;
+      waitingForAgent: boolean;
+      executionSubmitted: boolean;
+    }> = [];
+
+    for (const candidate of candidates) {
+      try {
+        if (candidate.agentPinned || candidate.agentId == null || !candidate.manusTaskId) continue;
+        if ((await db.getTasksByParentId(candidate.id)).length > 0) continue;
+
+        const authorization = await db.inspectTaskDispatchAuthorization(candidate.id);
+        if (!authorization.authorized) {
+          console.warn(`[Orchestrator] Recuperação da tarefa ${candidate.id} bloqueada pela governança: ${authorization.reason ?? "sem autorização vigente"}.`);
+          continue;
+        }
+        if (!(await db.hasValidatedMissionTR(candidate.id))) {
+          console.warn(`[Orchestrator] Recuperação da tarefa ${candidate.id} bloqueada: TR validado não encontrado.`);
+          continue;
+        }
+
+        const task = await db.getTaskById(candidate.id);
+        if (!task || task.agentPinned || task.agentId == null || !task.manusTaskId) continue;
+
+        let checkpoint = "";
+        try {
+          checkpoint = await getManusCheckpoint(task);
+        } catch (error) {
+          console.warn(`[Orchestrator] Não foi possível recuperar checkpoint Manus da tarefa ${task.id}; tentando mensagens persistidas.`, error);
+        }
+        if (!checkpoint.trim()) {
+          const persistedMessages = await db.getMessagesByTaskId(task.id);
+          checkpoint = persistedMessages
+            .filter((message: any) => message.isAssistant && typeof message.content === "string" && message.content.trim())
+            .map((message: any) => message.content)
+            .join("\n\n")
+            .slice(0, 18000);
+        }
+        if (!checkpoint.trim()) {
+          console.warn(`[Orchestrator] Tarefa ${task.id} mantida PAUSED: não há checkpoint recuperável para evitar repetição de trabalho.`);
+          continue;
+        }
+
+        const previousAgentId = Number(task.agentId);
+        const previousManusTaskId = task.manusTaskId;
+        await db.removeAgentFromEligibilityPool(previousAgentId);
+        const eventType = await db.getOrCreateActivityEventType("agent_unavailable_task_reassigned");
+        await db.createActivityLog({
+          agentId: previousAgentId,
+          taskId: task.id,
+          eventTypeId: eventType.id,
+          details: `Execução interrompida confirmada; agente indisponível. Manus anterior=${previousManusTaskId}. Checkpoint preservado (${checkpoint.length} caracteres); missão devolvida ao despachante para seleção do primeiro agente elegível.`,
+        });
+
+        await db.updateTaskExecution(task.id, {
+          manusTaskId: null,
+          manusStatus: "dispatch_pending",
+          completedAt: null,
+        });
+        await db.reassignTaskAgent(task.id, null);
+        await db.updateTaskStatus(task.id, await db.getTaskStatusIdByName(STATUS_STAGED));
+
+        const dispatchResult = await this.startTask(
+          task.id,
+          authorization.idempotencyKey ?? undefined,
+          checkpoint,
+        );
+        results.push({
+          taskId: task.id,
+          previousAgentId,
+          waitingForAgent: Boolean(dispatchResult?.waitingForAgent),
+          executionSubmitted: Boolean(dispatchResult?.executionSubmitted),
+        });
+      } catch (error) {
+        console.error(`[Orchestrator] Falha ao recuperar execução interrompida da tarefa ${candidate.id}:`, error);
+      }
+    }
+    return results;
+  }
+
   static async resumeCreditBlockedTasks() {
     const waiting = (await db.getAllTasksGlobal()).filter((task) => task.manusStatus === "waiting_credit" && task.agentId);
     const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
@@ -392,7 +480,7 @@ export class SofiaOrchestrator {
   /**
    * Inicia a missão local e cria a execução correspondente na API Manus.
    */
-  static async startTask(taskId: number, dispatchKey?: string): Promise<any> {
+  static async startTask(taskId: number, dispatchKey?: string, continuationContext?: string): Promise<any> {
     const task = await db.getTaskById(taskId);
     if (!task) return null;
 
@@ -447,7 +535,7 @@ export class SofiaOrchestrator {
 
     // Prepare the complete mission payload before reserving an agent.
     // The TR is kept intact as a file attachment, outside the API text-token budget.
-    const preparedPrompt = await prepareManusTaskPayload(task);
+    const preparedPrompt = await prepareManusTaskPayload(task, continuationContext);
     const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
     const poolOwnerId = await this.getAgentPoolOwnerId(task);
     // A pinned task reads only its reserved row; every other task reads
@@ -519,7 +607,7 @@ export class SofiaOrchestrator {
 
     try {
       // The agent creates the Blueprint after receiving the validated TR.
-      const execution = await createManusTask(claimedTask, undefined, preparedPrompt);
+      const execution = await createManusTask(claimedTask, continuationContext, preparedPrompt);
       return {
         task: await db.getTaskById(taskId),
         started: true,
