@@ -1,6 +1,6 @@
 # MISSION_0026 — Avaliação da Stack Ethereum para MeshWave
 
-**Estado:** PROGRESS — TR aprovado, Blueprint READY; execução documental manual em andamento  
+**Estado:** PROGRESS — TR aprovado, Blueprint READY; etapa estrutural WP26.4 recuperada; etapa operacional e síntese pendentes  
 **Prioridade:** CRÍTICA — nível máximo cadastrado no SCP  
 **TR aprovado:** [TR-v0.1.0-APPROVED.md](./TR-v0.1.0-APPROVED.md)  
 **Blueprint:** [BLUEPRINT.md](./BLUEPRINT.md)  
@@ -9,7 +9,7 @@
 **Tarefas:** [TASKS.md](./TASKS.md)  
 **Índice e ORs:** [OPERATIONAL_INDEX.md](./OPERATIONAL_INDEX.md)
 
-**Tarefa operacional:** SCP-TASK-000027 — o registro atual no Supabase está PAUSED e o espelho GitHub ainda está pendente.
+**Tarefa operacional:** SCP-TASK-000027 — o registro consultado no Supabase está PROGRESS em 12/12/2026, sem agente atribuído. Documentos anteriores ainda registram PAUSED/STAGED; divergência documental preservada para reconciliação.
 
 ## Objetivo
 
@@ -73,3 +73,11 @@ A política é intencionalmente fechada até que exista um desenho de acesso mí
 - RLS de governanceMissions corrigido.
 - WP26.1 parcial; WP26.2 e WP26.3 concluídos; ver índice operacional.
 - Nenhuma implementação Ethereum, contrato, token, carteira, transação ou POC foi iniciada.
+
+
+## Atualização — 2026-12-12
+
+- A etapa estrutural do WP26.4 foi recuperada e publicada em [OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md).
+- O banco live foi reconsultado: 87 blocos/87 transações, 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex.
+- A tarefa-raiz SCP-TASK-000027 consta PROGRESS no Supabase; a tentativa original da tarefa filha SCP-TASK-000029 permanece FAIL como histórico.
+- As etapas operacional e de síntese do WP26.4 continuam pendentes. Nenhum despacho foi iniciado nesta recuperação.
