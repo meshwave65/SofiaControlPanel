@@ -1819,7 +1819,7 @@ export async function getFirstEligibleAgentFromPool(_ownerId?: number, reservedT
     agentId: agentEligibilityPool.agentId,
   }).from(agentEligibilityPool)
     .where(poolCondition)
-    .orderBy(desc(agentEligibilityPool.creditsRemaining), asc(agentEligibilityPool.agentId))
+    .orderBy(asc(agentEligibilityPool.rank), desc(agentEligibilityPool.creditsRemaining), asc(agentEligibilityPool.agentId))
     .limit(1);
   return entry?.agentId ?? null;
 }
