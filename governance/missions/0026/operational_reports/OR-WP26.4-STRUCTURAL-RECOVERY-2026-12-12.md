@@ -37,7 +37,7 @@ Foram verificados: metadados da cadeia, blocos, transações, ledger de contas, 
 
 ## 3. Estado estrutural live da cadeia MeshWave
 
-<badge>Fato verificado</badge>
+**Fato verificado.**
 
 - Chain ID: `meshwave-genesis-v1`.
 - Nome: MeshWave Genesis Ledger.
