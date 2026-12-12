@@ -6,6 +6,8 @@ const dbMock = vi.hoisted(() => ({
   getAllTasksGlobal: vi.fn(),
   getAllAgentsGlobal: vi.fn(),
   getAgentPoolTaskReservations: vi.fn(),
+  getInterruptedTasksForUnavailableAgents: vi.fn(),
+  getMessagesByTaskId: vi.fn(),
   replaceAgentEligibilityPool: vi.fn(),
   getFirstEligibleAgentFromPool: vi.fn(),
   removeAgentFromEligibilityPool: vi.fn(),
@@ -36,6 +38,7 @@ const dbMock = vi.hoisted(() => ({
 const manusMock = vi.hoisted(() => ({
   createManusTask: vi.fn(),
   prepareManusTaskPayload: vi.fn(),
+  getManusCheckpoint: vi.fn(),
   sendManusMessage: vi.fn(),
   syncAgentCredits: vi.fn(),
 }));
@@ -126,6 +129,8 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getAgentsByOwnerId.mockResolvedValue([{ id: 6, hasCredential: true, status: "online", creditsUpdatedAt: new Date() }]);
     dbMock.getAgentPoolTaskReservations.mockResolvedValue([]);
+    dbMock.getInterruptedTasksForUnavailableAgents.mockResolvedValue([]);
+    dbMock.getMessagesByTaskId.mockResolvedValue([]);
     dbMock.replaceAgentEligibilityPool.mockResolvedValue(1);
     dbMock.getFirstEligibleAgentFromPool.mockResolvedValue(6);
     dbMock.removeAgentFromEligibilityPool.mockResolvedValue(undefined);
@@ -140,6 +145,71 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.getAllTasksGlobal.mockResolvedValue([{ ...stagedTask, agentId: null, agentPinned: false }]);
     manusMock.syncAgentCredits.mockResolvedValue(100);
     await SofiaOrchestrator.refreshAgentEligibilityPool();
+  });
+
+  it("requeues an interrupted task from an offline agent with its checkpoint and the first eligible executor", async () => {
+    const interruptedTask = {
+      ...stagedTask,
+      id: 44,
+      statusId: 4,
+      agentId: 7,
+      manusTaskId: "old-manus-task-44",
+      manusStatus: "execution_interrupted",
+    };
+    const stagedRecoveryTask = {
+      ...interruptedTask,
+      statusId: 1,
+      agentId: null,
+      manusTaskId: null,
+      manusStatus: "dispatch_pending",
+    };
+    const claimedRecoveryTask = {
+      ...stagedRecoveryTask,
+      agentId: 6,
+      statusId: 6,
+      manusStatus: "dispatching",
+    };
+    dbMock.getInterruptedTasksForUnavailableAgents.mockResolvedValue([interruptedTask]);
+    dbMock.getTaskById
+      .mockResolvedValueOnce(interruptedTask)
+      .mockResolvedValueOnce(stagedRecoveryTask)
+      .mockResolvedValueOnce(claimedRecoveryTask);
+    manusMock.getManusCheckpoint.mockResolvedValue("Checkpoint confirmado da execução anterior.");
+    dbMock.reserveStagedTaskForAgent.mockResolvedValue(claimedRecoveryTask);
+    manusMock.createManusTask.mockResolvedValue({ manusTaskId: "new-manus-task-44" });
+
+    const result = await SofiaOrchestrator.recoverInterruptedTasksFromUnavailableAgents();
+
+    expect(result).toEqual([{
+      taskId: 44,
+      previousAgentId: 7,
+      waitingForAgent: false,
+      executionSubmitted: true,
+    }]);
+    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
+    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(44, {
+      manusTaskId: null,
+      manusStatus: "dispatch_pending",
+      completedAt: null,
+    });
+    expect(dbMock.reassignTaskAgent).toHaveBeenCalledWith(44, null);
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(44, 1);
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(5, undefined);
+    expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(44, 1, 6, 6, 5);
+    expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(
+      stagedRecoveryTask,
+      "Checkpoint confirmado da execução anterior.",
+    );
+    expect(manusMock.createManusTask).toHaveBeenCalledWith(
+      claimedRecoveryTask,
+      "Checkpoint confirmado da execução anterior.",
+      { text: "prompt dentro do orçamento", attachments: [] },
+    );
+    expect(dbMock.createActivityLog).toHaveBeenCalledWith(expect.objectContaining({
+      agentId: 7,
+      taskId: 44,
+      details: expect.stringContaining("old-manus-task-44"),
+    }));
   });
 
   it("blocks an approved ACTION_PLAN task when no persisted unit authorization exists", async () => {
