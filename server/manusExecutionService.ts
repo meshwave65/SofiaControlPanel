@@ -644,8 +644,8 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
 
   const ownerId = task.ownerUserId ?? task.createdBy;
   const agent = await db.getAgentById(task.agentId);
-  if (!agent || agent.ownerId !== ownerId) {
-    return { complete: false, persisted: 0, skipped: 0, errors: ["O agente responsável não pertence ao proprietário registrado da tarefa."] };
+  if (!agent || agent.id !== task.agentId) {
+    return { complete: false, persisted: 0, skipped: 0, errors: ["O agente atribuído à tarefa não foi encontrado."] };
   }
 
   let persisted = 0;
@@ -1446,7 +1446,9 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         messageSyncComplete = false;
         console.warn(`[Manus] Falha ao persistir a conversa da tarefa #${task.id}:`, conversationError instanceof Error ? conversationError.message : conversationError);
       }
-      const artifactSyncEnabled = ["running", "manual_pause_pending", "manual_resume_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
+      // A tarefa pode terminar enquanto o SCP ainda registra DISPATCHED.
+      // A reconciliação terminal também precisa recuperar e validar seus anexos.
+      const artifactSyncEnabled = ["dispatched", "running", "manual_pause_pending", "manual_resume_pending", "artifact_sync_pending"].includes(task.manusStatus ?? "");
       if (artifactSyncEnabled) {
         const artifactResult = await persistManusTaskAttachments(task, messages);
         artifactSyncComplete = artifactResult.complete;
