@@ -1301,7 +1301,7 @@ export default function TaskDetail() {
                               : "border-accent/30 bg-accent/10"
                           }`}>
                             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                              <strong className="text-foreground">{message.isAssistant ? (message.origin === "external" ? "Manus" : "SOFIA") : message.origin === "delivery_unknown" ? "Você · envio não confirmado" : "Você"}</strong>
+                              <strong className="text-foreground">{message.isAssistant ? (message.origin === "external" ? "Manus" : "SOFIA") : message.origin === "delivery_unknown" ? "Você · envio não confirmado" : message.origin === "pending_review" ? "Você · aguardando aprovação" : "Você"}</strong>
                               <span>{new Date(message.createdAt).toLocaleString()}</span>
                             </div>
                             <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
