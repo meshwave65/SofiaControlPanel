@@ -745,7 +745,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
       content: "Quais agentes estão elegíveis para esta tarefa?",
     });
 
-    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(152, undefined);
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
     expect(dbMock.inspectTaskAgentEligibility).not.toHaveBeenCalled();
     expect(invokeLLMMock).toHaveBeenCalledTimes(2);
     const followUpMessages = invokeLLMMock.mock.calls[1][0].messages;
