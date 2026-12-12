@@ -121,6 +121,67 @@ describe("messages.create — persistência e resposta Sofia", () => {
     ]);
   });
 
+  it("envia a mensagem da missão diretamente à única execução Manus ativa, sem passar pela SOFIA", async () => {
+    const root = {
+      id: 19, createdBy: 152, title: "Missão raiz",
+      agentId: null, manusTaskId: null,
+    };
+    const child = {
+      id: 20, createdBy: 152, parentTaskId: 19, title: "Execução Manus",
+      agentId: 7, manusTaskId: "manus-child-20", manusStatus: "running", statusId: 3,
+    };
+    dbMock.getMissionRootTaskId.mockResolvedValue(19);
+    dbMock.getTaskById.mockImplementation(async (id: number) => id === 20 ? child : root);
+    dbMock.getTasksByParentId.mockResolvedValue([child]);
+    dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
+    dbMock.createMessage.mockResolvedValue({ id: 111, taskId: 19, senderId: 152, content: "Continue.", origin: "outbound_pending" });
+
+    const result = await appRouter.createCaller(context).messages.sendToManus({
+      taskId: 19,
+      content: "  Continue.  ",
+    });
+
+    expect(sendManusMessageMock).toHaveBeenCalledWith(child, "Continue.");
+    expect(invokeLLMMock).not.toHaveBeenCalled();
+    expect(dbMock.createMessage).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 19,
+      senderId: 152,
+      typeId: 1,
+      content: "Continue.",
+      isAssistant: false,
+      origin: "outbound_pending",
+    }));
+    expect(dbMock.updateMessageOrigin).toHaveBeenCalledWith(111, "outbound");
+    expect(syncManusConversationMock).toHaveBeenCalledWith(root, { allPages: false });
+    expect(result).toMatchObject({
+      deliveryStatus: "delivered",
+      requestId: "req-manus-1",
+      executionTaskId: 20,
+    });
+  });
+
+  it("preserva mensagem como envio não confirmado quando a API Manus falha, sem repetir o envio", async () => {
+    const task = {
+      id: 19, createdBy: 152, title: "Missão",
+      agentId: 7, manusTaskId: "manus-task-19", manusStatus: "running", statusId: 3,
+    };
+    dbMock.getTaskById.mockResolvedValue(task);
+    dbMock.getMissionRootTaskId.mockResolvedValue(19);
+    dbMock.getTasksByParentId.mockResolvedValue([]);
+    dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
+    dbMock.createMessage.mockResolvedValue({ id: 112, taskId: 19, content: "Verificar.", origin: "outbound_pending" });
+    sendManusMessageMock.mockRejectedValue(new Error("network timeout"));
+
+    await expect(appRouter.createCaller(context).messages.sendToManus({
+      taskId: 19,
+      content: "Verificar.",
+    })).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+
+    expect(dbMock.updateMessageOrigin).toHaveBeenCalledWith(112, "delivery_unknown");
+    expect(sendManusMessageMock).toHaveBeenCalledTimes(1);
+    expect(invokeLLMMock).not.toHaveBeenCalled();
+  });
+
   it("pausa a tarefa local somente após confirmação externa sem jobs em background", async () => {
     dbMock.getTaskById.mockResolvedValue({
       id: 91,
