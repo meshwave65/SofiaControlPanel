@@ -118,19 +118,18 @@ export async function validateAndPersistMissionActionPlan(input: {
     throw new Error("ACTION_PLAN recebido antes de existir Blueprint READY vinculado ao TR validado.");
   }
 
-  const [trRecord, blueprintRecord, eligibility] = await Promise.all([
+  const [trRecord, blueprintRecord] = await Promise.all([
     db.getMissionDocumentVersionForTask(input.missionTaskId, tr.id, tr.latestVersion.version, input.ownerId, false),
     db.getMissionDocumentVersionForTask(input.missionTaskId, blueprint.id, blueprint.latestVersion.version, input.ownerId, false),
-    db.inspectTaskAgentEligibility(input.missionTaskId, input.ownerId),
   ]);
   if (!trRecord || !blueprintRecord) {
     throw new Error("Não foi possível recuperar as versões-fonte do TR e Blueprint.");
   }
 
-  const eligibleAgentIds = (eligibility?.candidates ?? [])
-    .filter((candidate: any) => candidate.eligible)
-    .map((candidate: any) => candidate.agentId);
-  const plan = await validateOrRepairActionPlan(input.rawContent, eligibleAgentIds);
+  // Mission planning must not bind future work to a specific executor.
+  // The protocol requires proposedAgentId=null; passing an empty eligibility
+  // set makes the validator reject any accidental agent assignment.
+  const plan = await validateOrRepairActionPlan(input.rawContent, []);
   const content = JSON.stringify(plan, null, 2);
   const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
   const existing = documents.find((item) => item.typeKey === "ACTION_PLAN" && item.documentKey === "ACTION_PLAN");
