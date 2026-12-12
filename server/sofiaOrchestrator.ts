@@ -14,14 +14,8 @@ const STATUS_STAGED = "STAGED";
 const STATUS_PROGRESS = "PROGRESS";
 const STATUS_DONE = "DONE";
 
-// A periodic inventory snapshot avoids querying every external agent for each mission.
-type AgentEligibilityPool = {
-  refreshedAt: number;
-  totalAgents: number;
-  eligibleAgentIds: number[];
-  reservedAgentIdsByTask: Map<number, number>;
-};
-const agentEligibilityPools = new Map<number, AgentEligibilityPool>();
+// A single durable queue is rebuilt by the heartbeat every 60 seconds.
+// Dispatch reads only its first row; no agent scan or sort occurs per mission.
 let agentPoolRefreshPromise: Promise<void> | null = null;
 let systemPoolOwnerIdCache: number | null = null;
 
@@ -42,36 +36,51 @@ export class SofiaOrchestrator {
   static async refreshAgentEligibilityPool() {
     if (agentPoolRefreshPromise) return agentPoolRefreshPromise;
     agentPoolRefreshPromise = (async () => {
-      const [agents, tasks] = await Promise.all([db.getAllAgentsGlobal(), db.getAllTasksGlobal()]);
-      const [progressStatusId, dispatchedStatusId, stagedStatusId] = await Promise.all([
+      const [agents, progressStatusId, dispatchedStatusId, stagedStatusId] = await Promise.all([
+        db.getAllAgentsGlobal(),
         db.getTaskStatusIdByName(STATUS_PROGRESS),
         db.getTaskStatusIdByName("DISPATCHED"),
         db.getTaskStatusIdByName(STATUS_STAGED),
       ]);
-      // A ciphertext being present is not proof that the API credential can be
-      // decrypted with the currently configured encryption key. Validate locally
-      // before putting an agent in the dispatch pool; never send a task to an
-      // agent whose credential cannot be recovered.
+      const taskReservations = await db.getAgentPoolTaskReservations([
+        progressStatusId,
+        dispatchedStatusId,
+        stagedStatusId,
+      ]);
+
+      // Check credential decryption only for agents that pass the inexpensive
+      // status/connection/credit checks. This work happens in the 60s refresh,
+      // never in the mission dispatch path.
+      const preliminarilyEligible = (agents as any[]).filter((agent) => {
+        const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+        return agent.status === "online"
+          && agent.connectionStatus === "connected"
+          && Boolean(agent.manusToken)
+          && credits !== null && Number.isFinite(credits) && credits > 0;
+      });
       const credentialReadyAgentIds = new Set<number>();
-      await Promise.all((agents as any[]).map(async (agent) => {
+      await Promise.all(preliminarilyEligible.map(async (agent) => {
         try {
           const credentials = await db.getManusCredentialsForAgent(Number(agent.id));
           if (credentials?.manusToken) credentialReadyAgentIds.add(Number(agent.id));
-        } catch (error) {
+        } catch {
           console.warn(
             `[AgentPool] Agente ${agent.id} excluído: credencial Manus não pôde ser descriptografada.`,
           );
         }
       }));
-      const busyAgentIds = new Set<number>(tasks
-        .filter((task: any) => [progressStatusId, dispatchedStatusId].includes(task.statusId) && task.agentId != null)
+
+      const busyAgentIds = new Set<number>(taskReservations
+        .filter((task: any) => [progressStatusId, dispatchedStatusId].includes(task.statusId))
         .map((task: any) => Number(task.agentId)));
-      const reservedTasks = tasks.filter((task: any) => task.statusId === stagedStatusId && task.agentId != null);
-      const reservedAgentIds = new Set<number>(reservedTasks.map((task: any) => Number(task.agentId)));
+      const reservedTasks = taskReservations.filter((task: any) =>
+        task.statusId === stagedStatusId && task.agentId != null
+      );
+
       const platformOwnerOpenId = ENV.ownerOpenId || process.env.OWNER_OPEN_ID;
       const platformOwner = platformOwnerOpenId ? await db.getUserByOpenId(platformOwnerOpenId) : null;
-      const systemPoolOwnerId = platformOwner?.id ?? null;
-      systemPoolOwnerIdCache = systemPoolOwnerId;
+      systemPoolOwnerIdCache = platformOwner?.id ?? null;
+
       const byOwner = new Map<number, any[]>();
       for (const agent of agents as any[]) {
         const ownerId = Number(agent.ownerId);
@@ -79,16 +88,61 @@ export class SofiaOrchestrator {
         ownerAgents.push(agent);
         byOwner.set(ownerId, ownerAgents);
       }
-      const refreshedAt = Date.now();
-      agentEligibilityPools.clear();
+
+      const refreshedAt = new Date();
+      const entries: Array<{
+        ownerId: number;
+        agentId: number;
+        rank: number;
+        creditsRemaining: string;
+        reservedTaskId: number | null;
+        refreshedAt: Date;
+      }> = [];
+
       for (const [ownerId, ownerAgents] of Array.from(byOwner.entries())) {
-        const eligible = ownerAgents.filter((agent: any) => {
-          const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
-          return agent.status === "online" && agent.connectionStatus === "connected"
-            && Boolean(agent.manusToken) && credentialReadyAgentIds.has(Number(agent.id))
+        const byId = new Map<number, any>(ownerAgents.map((agent: any) => [Number(agent.id), agent]));
+        const reservedAgentIds = new Set<number>();
+
+        // Preserve explicit task reservations as task-scoped queue rows. A
+        // pinned agent is never exposed to another mission's general queue.
+        for (const task of reservedTasks) {
+          const taskPoolOwnerId = task.creatorType === "system"
+            ? (task.ownerUserId ?? systemPoolOwnerIdCache)
+            : (task.ownerUserId ?? task.createdBy);
+          if (taskPoolOwnerId == null || Number(taskPoolOwnerId) !== ownerId) continue;
+          const id = Number(task.agentId);
+          const agent = byId.get(id);
+          const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+          const canHonor = Boolean(agent)
+            && agent.status === "online"
+            && agent.connectionStatus === "connected"
+            && Boolean(agent.manusToken)
+            && credentialReadyAgentIds.has(id)
             && credits !== null && Number.isFinite(credits) && credits > 0
-            && !agent.dispatchBusy && !busyAgentIds.has(Number(agent.id))
-            && !reservedAgentIds.has(Number(agent.id));
+            && !busyAgentIds.has(id)
+            && !reservedAgentIds.has(id);
+          if (!canHonor) continue;
+          entries.push({
+            ownerId,
+            agentId: id,
+            rank: 0,
+            creditsRemaining: String(credits),
+            reservedTaskId: Number(task.id),
+            refreshedAt,
+          });
+          reservedAgentIds.add(id);
+        }
+
+        const eligible = ownerAgents.filter((agent: any) => {
+          const id = Number(agent.id);
+          const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+          return agent.status === "online"
+            && agent.connectionStatus === "connected"
+            && Boolean(agent.manusToken)
+            && credentialReadyAgentIds.has(id)
+            && credits !== null && Number.isFinite(credits) && credits > 0
+            && !busyAgentIds.has(id)
+            && !reservedAgentIds.has(id);
         });
         eligible.sort((left: any, right: any) => {
           const delta = Number(right.creditsRemaining) - Number(left.creditsRemaining);
@@ -97,43 +151,29 @@ export class SofiaOrchestrator {
           const rightUpdated = right.creditsUpdatedAt ? new Date(right.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
           return leftUpdated - rightUpdated || Number(left.id) - Number(right.id);
         });
-        const byId = new Map<number, any>(ownerAgents.map((agent: any) => [Number(agent.id), agent]));
-        const reservedAgentIdsByTask = new Map<number, number>();
-        for (const task of reservedTasks) {
-          const taskPoolOwnerId = task.creatorType === "system"
-            ? (task.ownerUserId ?? systemPoolOwnerId)
-            : (task.ownerUserId ?? task.createdBy);
-          if (taskPoolOwnerId == null || Number(taskPoolOwnerId) !== ownerId) continue;
-          const id = Number(task.agentId), agent = byId.get(id);
-          const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
-          const canHonor = Boolean(agent) && agent.status === "online"
-            && agent.connectionStatus === "connected" && Boolean(agent.manusToken)
-            && credentialReadyAgentIds.has(id)
-            && credits !== null && Number.isFinite(credits) && credits > 0
-            && !agent.dispatchBusy && !busyAgentIds.has(id);
-          if (canHonor) reservedAgentIdsByTask.set(Number(task.id), id);
-        }
-        agentEligibilityPools.set(ownerId, { refreshedAt, totalAgents: ownerAgents.length,
-          eligibleAgentIds: eligible.map((agent: any) => Number(agent.id)), reservedAgentIdsByTask });
+
+        eligible.forEach((agent: any, index: number) => {
+          entries.push({
+            ownerId,
+            agentId: Number(agent.id),
+            rank: index + 1,
+            creditsRemaining: String(agent.creditsRemaining),
+            reservedTaskId: null,
+            refreshedAt,
+          });
+        });
       }
-      const count = Array.from(agentEligibilityPools.values()).reduce((sum, pool) => sum + pool.eligibleAgentIds.length, 0);
-      console.log(`[AgentPool] Inventário atualizado: ${agents.length} agentes; ${count} elegíveis.`);
+
+      await db.replaceAgentEligibilityPool(entries);
+      const eligibleCount = entries.filter((entry) => entry.reservedTaskId === null).length;
+      console.log(`[AgentPool] Fila persistida atualizada: ${agents.length} agentes; ${eligibleCount} elegíveis; ${entries.length - eligibleCount} reservas por tarefa.`);
     })().finally(() => { agentPoolRefreshPromise = null; });
     return agentPoolRefreshPromise;
   }
 
-  static async getEligibleAgentIds(ownerId: number, taskId?: number) {
-    // The pool refresh timer is the only periodic database inventory read.
-    // Dispatch consumes this in-memory order, selects only index 0, and never
-    // queries, scans, filters, or reorders the agent table to find a replacement.
-    // The selected row is persisted only by reserveStagedTaskForAgent().
-    if (!agentEligibilityPools.has(ownerId)) await this.refreshAgentEligibilityPool();
-    const current = agentEligibilityPools.get(ownerId);
-    if (!current) return [];
-    const ids = [...current.eligibleAgentIds];
-    const reservedId = taskId == null ? undefined : current.reservedAgentIdsByTask.get(taskId);
-    if (reservedId != null && !ids.includes(reservedId)) ids.push(reservedId);
-    return ids;
+  /** Reads exactly one row from the persisted queue; never materializes the list. */
+  static async getFirstEligibleAgentId(ownerId: number, reservedTaskId?: number) {
+    return db.getFirstEligibleAgentFromPool(ownerId, reservedTaskId);
   }
 
   static async getAgentPoolOwnerId(task: Pick<Task, "creatorType" | "createdBy" | "ownerUserId">) {
@@ -151,14 +191,9 @@ export class SofiaOrchestrator {
     throw new Error("A conta definida em OWNER_OPEN_ID não foi encontrada; o despacho sistêmico foi bloqueado.");
   }
 
-  static markAgentUnavailable(agentId: number | null | undefined) {
+  static async markAgentUnavailable(agentId: number | null | undefined) {
     if (agentId == null) return;
-    agentEligibilityPools.forEach((pool) => {
-      pool.eligibleAgentIds = pool.eligibleAgentIds.filter((id: number) => id !== Number(agentId));
-      pool.reservedAgentIdsByTask.forEach((reservedId, taskId) => {
-        if (reservedId === Number(agentId)) pool.reservedAgentIdsByTask.delete(taskId);
-      });
-    });
+    await db.removeAgentFromEligibilityPool(Number(agentId));
   }
   static async resumeCreditBlockedTasks() {
     const waiting = (await db.getAllTasksGlobal()).filter((task) => task.manusStatus === "waiting_credit" && task.agentId);
@@ -174,8 +209,7 @@ export class SofiaOrchestrator {
         console.warn(`[Orchestrator] Retomada bloqueada para missão ${task.id}: TR validado não está elegível.`);
         continue;
       }
-      const agents = await db.getAllAgentsGlobal();
-      const current = agents.find((agent) => agent.id === task.agentId);
+      const current = await db.getAgentById(task.agentId);
       if (!current) continue;
       let currentCredits = 0;
       try { currentCredits = await syncAgentCredits(current.id); } catch { continue; }
@@ -188,18 +222,20 @@ export class SofiaOrchestrator {
         continue;
       }
       if (task.agentPinned || currentCredits > 0) continue;
-      const activeAgentIds = new Set((await db.getAllTasksGlobal()).filter((item) => item.statusId === progressStatusId && item.agentId).map((item) => item.agentId));
-      const replacement = agents.find((agent) => agent.id !== current.id && agent.ownerId === task.createdBy && agent.status === "online" && !activeAgentIds.has(agent.id));
-      if (!replacement) continue;
-      let replacementCredits = 0;
-      try { replacementCredits = await syncAgentCredits(replacement.id); } catch { continue; }
-      if (replacementCredits <= 0) continue;
+
+      // Replacement follows the same precomputed queue as every other dispatch:
+      // remove the exhausted executor, then consume only rank 1.
+      const poolOwnerId = await this.getAgentPoolOwnerId(task);
+      await this.markAgentUnavailable(current.id);
+      const replacementAgentId = await this.getFirstEligibleAgentId(poolOwnerId);
+      if (!replacementAgentId || replacementAgentId === current.id) continue;
+
       const checkpoint = await getManusCheckpoint(task).catch(() => "");
-      await db.reassignTaskAgent(task.id, replacement.id);
-      await createManusTask({ ...task, agentId: replacement.id }, checkpoint);
+      await db.reassignTaskAgent(task.id, replacementAgentId);
+      await createManusTask({ ...task, agentId: replacementAgentId }, checkpoint);
       await db.updateTaskStatus(task.id, progressStatusId);
-        await syncTaskMirror(task.id);
-      results.push({ taskId: task.id, action: "transferred_after_credit_exhaustion", agentId: replacement.id });
+      await syncTaskMirror(task.id);
+      results.push({ taskId: task.id, action: "transferred_after_credit_exhaustion", agentId: replacementAgentId });
     }
     return results;
   }
@@ -405,20 +441,17 @@ export class SofiaOrchestrator {
     const preparedPrompt = await prepareManusTaskPayload(task);
     const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
     const poolOwnerId = await this.getAgentPoolOwnerId(task);
-    const eligibleAgentIds = await this.getEligibleAgentIds(poolOwnerId, task.id);
+    // A pinned task reads only its reserved row; every other task reads
+    // only the first row (rank 1) from the durable credit-ordered queue.
+    const selectedAgentId = await this.getFirstEligibleAgentId(
+      poolOwnerId,
+      task.agentPinned ? task.id : undefined,
+    );
 
-    // A human pin is authoritative. Otherwise the dispatcher takes only the
-    // first entry in the already sorted in-memory pool.
-    const selectedAgentId = task.agentPinned
-      ? (task.agentId != null && eligibleAgentIds.includes(task.agentId) ? task.agentId : null)
-      : selectFirstEligibleAgentId(eligibleAgentIds);
-
-    console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, poolOwnerId=${poolOwnerId}, poolSize=${eligibleAgentIds.length}, selectedAgentId=${selectedAgentId ?? "none"}.`);
+    console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, poolOwnerId=${poolOwnerId}, selectedAgentId=${selectedAgentId ?? "none"}.`);
 
     let claimedTask: Task | null = null;
     if (selectedAgentId != null) {
-      // Remove locally first, then persist that exact agent as unavailable.
-      this.markAgentUnavailable(selectedAgentId);
       try {
         claimedTask = await db.reserveStagedTaskForAgent(
           taskId,
@@ -494,7 +527,7 @@ export class SofiaOrchestrator {
       if (rejectedCredential && claimedTask.agentId != null) {
         try {
           await db.markAgentCredentialInvalid(claimedTask.agentId, message);
-          this.markAgentUnavailable(claimedTask.agentId);
+          await this.markAgentUnavailable(claimedTask.agentId);
           const requeued = await db.requeueTaskAfterDispatchFailure(
             taskId,
             claimedTask.agentId,
