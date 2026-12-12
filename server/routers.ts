@@ -2115,7 +2115,10 @@ export const appRouter = router({
         if (!task || (task.createdBy !== ctx.user.id && ctx.user.role !== "admin")) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Missão não encontrada ou sem permissão de acesso." });
         }
-        return ctx.user.role === "admin" ? db.getMessagesByTaskId(input.taskId) : db.getMessagesByOwner(ctx.user.id, input.taskId);
+        const conversationTaskId = await db.getMissionRootTaskId(input.taskId) ?? input.taskId;
+        return ctx.user.role === "admin"
+          ? db.getMessagesByTaskId(conversationTaskId)
+          : db.getMessagesByOwner(ctx.user.id, conversationTaskId);
       }),
 
     getByParentId: protectedProcedure
