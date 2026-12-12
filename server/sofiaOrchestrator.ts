@@ -204,7 +204,7 @@ export class SofiaOrchestrator {
   }
   static async resumeCreditBlockedTasks() {
     const waiting = (await db.getAllTasksGlobal()).filter((task) => task.manusStatus === "waiting_credit" && task.agentId);
-    const progressStatusId = await db.getTaskStatusIdByName(STATUS_PROGRESS);
+    const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
     const results: Array<{ taskId: number; action: string; agentId: number }> = [];
     for (const task of waiting) {
       const dispatchAuthorization = await db.inspectTaskDispatchAuthorization(task.id);
@@ -223,10 +223,9 @@ export class SofiaOrchestrator {
       try { currentCredits = await syncAgentCredits(current.id); } catch { continue; }
       if (currentCredits > 0 && task.manusTaskId) {
         await sendManusMessage(task, "Os créditos foram restaurados. Continue a missão a partir do último checkpoint, sem repetir o trabalho concluído.");
-        await db.updateTaskExecution(task.id, { manusStatus: "running", completedAt: null });
-        await db.updateTaskStatus(task.id, progressStatusId);
+        await db.updateTaskExecution(task.id, { manusStatus: "manual_resume_pending", completedAt: null });
         await syncTaskMirror(task.id);
-        results.push({ taskId: task.id, action: task.agentPinned ? "resumed_pinned_agent" : "resumed_agent", agentId: current.id });
+        results.push({ taskId: task.id, action: task.agentPinned ? "resume_requested_waiting_acceptance" : "resume_requested_waiting_acceptance", agentId: current.id });
         continue;
       }
       if (task.agentPinned || currentCredits > 0) continue;
@@ -243,7 +242,7 @@ export class SofiaOrchestrator {
       const checkpoint = await getManusCheckpoint(task).catch(() => "");
       await db.reassignTaskAgent(task.id, replacementAgentId);
       await createManusTask({ ...task, agentId: replacementAgentId }, checkpoint);
-      await db.updateTaskStatus(task.id, progressStatusId);
+      await db.updateTaskStatus(task.id, dispatchedStatusId);
       await syncTaskMirror(task.id);
       results.push({ taskId: task.id, action: "transferred_after_credit_exhaustion", agentId: replacementAgentId });
     }
