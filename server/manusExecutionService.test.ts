@@ -551,6 +551,33 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(missionPrompt).toContain('"existingOperationalArtifactTypes":["FR"]');
   });
 
+  it("ignora FR draft automático da SOFIA no inventário, mas mantém FR de agente como continuidade", async () => {
+    dbMock.getMissionDocumentsForTask.mockResolvedValueOnce([
+      {
+        id: 1, taskId: 101, documentKey: "TR", typeKey: "TR",
+        latestVersion: { id: 11, version: 1, state: "VALIDATED", authorType: "SOFIA", sourceDocumentVersionId: null },
+      },
+      {
+        id: 2, taskId: 101, documentKey: "FR", typeKey: "FR",
+        latestVersion: { id: 12, version: 1, state: "DRAFT", authorType: "SOFIA", sourceDocumentVersionId: 11 },
+      },
+    ]);
+    mockCreateManusTaskResponse({ ok: true, task_id: "fixture-manus-system-fr-ignored" });
+
+    await createManusTask({
+      id: 101, agentId: 7, title: "Missão com FR automático legado", description: "Iniciar como missão nova.",
+      createdBy: 5,
+    } as any);
+
+    const requestBody = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
+    const missionPrompt = requestBody.message.content[0].text as string;
+    expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
+    expect(missionPrompt).toContain('"existingOperationalArtifactTypes":[]');
+    expect(missionPrompt).toContain('"frPresent":false');
+    expect(missionPrompt).not.toContain('"type":"FR"');
+    expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR","ACTION_PLAN"]');
+  });
+
   it("só confirma pausa após task.stop e task.detail reportarem stopped sem jobs em background", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, task: { status: "running" } }), { status: 200 }))
