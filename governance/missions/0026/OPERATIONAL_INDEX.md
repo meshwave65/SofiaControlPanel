@@ -29,6 +29,7 @@
 - O OR operacional foi publicado como documento Markdown individual no SCP, derivado do TR VALIDATED.
 - 26 conversões UMS↔MWN têm evento de cadeia e lançamentos correspondentes; cinco transferências MWN têm dupla entrada no ledger MW-Ex, sem evento de cadeia.
 - FIAT tem confirmação administrativa e ledger; o motor de ordens permanece não conectado, com zero ordens/fills/reservas.
+- A aquisição UMS COMMON/BONUS é uma emissão direta separada da conversão MW-Ex; a função de validação não exige evento de provedor/comprovante e os registros não apresentam data bancária/valor recebido. Reconciliar a evidência FIAT antes de considerar o fluxo plenamente confirmado.
 - Achados de controle: crédito administrativo MWN sem validação direta de evento de provedor; modos de settlement UMS/HYBRID_UMS incompatíveis com a guarda atual do ledger; permissões residuais de RPCs legadas e anon; reversão de conversões não coberta. Nenhuma alteração aplicada.
 - O registro SCP-TASK-000030 permanece STAGED; SCP-TASK-000031 permanece STAGED para síntese.
 
