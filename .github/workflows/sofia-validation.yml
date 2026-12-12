@@ -45,7 +45,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0027 and dispatch boundary
+    name: PostgreSQL migrations 0010–0028 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
