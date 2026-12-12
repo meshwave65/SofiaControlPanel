@@ -82,6 +82,7 @@ export async function startHeartbeatSystem() {
         console.log(`[Heartbeat] ACTION_PLAN release: ${releaseResult.released} liberada(s), ${releaseResult.blocked} aguardando dependências/gates.`);
       }
       await syncDispatchedManusTasks();
+      await SofiaOrchestrator.recoverInterruptedTasksFromUnavailableAgents();
       await dispatchWaitingTasks();
       await reconcileGitHubMissionMirrors();
     } catch (error) {
@@ -94,6 +95,7 @@ export async function startHeartbeatSystem() {
     try {
       await syncAllAgentCredits();
       await syncRunningManusTasks();
+      await SofiaOrchestrator.recoverInterruptedTasksFromUnavailableAgents();
       await syncAwaitingChildTaskMissions();
       // A task can become DONE in the preceding poll; recover its final report
       // on the same lifecycle loop, with the service's idempotency guard.
@@ -133,6 +135,7 @@ async function checkAgentStatus() {
         if (timeSinceHeartbeat > timeoutThreshold) {
           // Agente offline - atualizar status
           await db.updateAgentStatus(agent.id, "offline");
+          await db.removeAgentFromEligibilityPool(agent.id);
 
           // Registrar atividade
           const eventType = await db.getOrCreateActivityEventType("timeout");

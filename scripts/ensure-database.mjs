@@ -108,6 +108,22 @@ try {
     sql.unsafe(dispatchPoolMigration),
   );
 
+  const agentEligibilityPoolMigration = await readFile(
+    new URL("../drizzle/0027_agent_eligibility_pool.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Install persisted credit-ordered agent eligibility queue", () =>
+    sql.unsafe(agentEligibilityPoolMigration),
+  );
+
+  const agentBusyAcceptanceMigration = await readFile(
+    new URL("../drizzle/0028_agent_busy_after_acceptance.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Mark agents busy only after external execution acceptance", () =>
+    sql.unsafe(agentBusyAcceptanceMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",

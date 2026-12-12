@@ -14,6 +14,10 @@ const dbMock = vi.hoisted(() => ({
   getTaskStatusNameById: vi.fn(),
   getTasksByParentId: vi.fn(),
   updateTaskStatus: vi.fn(),
+  updateAgentStatus: vi.fn(),
+  removeAgentFromEligibilityPool: vi.fn(),
+  getOrCreateActivityEventType: vi.fn(),
+  createActivityLog: vi.fn(),
   getMissionRootTaskId: vi.fn(),
   getMissionDocumentsForTask: vi.fn(),
   getMissionDocumentVersionForTask: vi.fn(),
@@ -157,6 +161,10 @@ describe("reconciliação da conclusão da missão raiz", () => {
     dbMock.getTaskStatusIdByName.mockResolvedValue(3);
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
+    dbMock.updateAgentStatus.mockResolvedValue(undefined);
+    dbMock.removeAgentFromEligibilityPool.mockResolvedValue(undefined);
+    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 88, name: "agent_execution_interrupted" });
+    dbMock.createActivityLog.mockResolvedValue(undefined);
     dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
   });
 
@@ -243,6 +251,10 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
     dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
+    dbMock.updateAgentStatus.mockResolvedValue(undefined);
+    dbMock.removeAgentFromEligibilityPool.mockResolvedValue(undefined);
+    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 88, name: "agent_execution_interrupted" });
+    dbMock.createActivityLog.mockResolvedValue(undefined);
     dbMock.getMissionRootTaskId.mockResolvedValue(101);
     dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getMissionDocumentsForTask.mockResolvedValue([{
@@ -997,6 +1009,13 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
     expect(result).toEqual([{ taskId: 101, manusStatus: "execution_interrupted", creditsUsed: 12 }]);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 88);
+    expect(dbMock.updateAgentStatus).toHaveBeenCalledWith(7, "offline");
+    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
+    expect(dbMock.createActivityLog).toHaveBeenCalledWith(expect.objectContaining({
+      agentId: 7,
+      taskId: 101,
+      details: expect.stringContaining("saldo positivo"),
+    }));
     expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(101, expect.objectContaining({
       manusStatus: "execution_interrupted",
       creditsUsed: 12,
