@@ -193,9 +193,9 @@ export class SofiaOrchestrator {
   }
 
   /** Reads exactly one row from the persisted queue; never materializes the list. */
-  static async getFirstEligibleAgentId(ownerId: number, reservedTaskId?: number) {
+  static async getFirstEligibleAgentId(reservedTaskId?: number) {
     if (!agentPoolReady) await this.refreshAgentEligibilityPool();
-    return db.getFirstEligibleAgentFromPool(ownerId, reservedTaskId);
+    return db.getFirstEligibleAgentFromPool(undefined, reservedTaskId);
   }
 
   static async getAgentPoolOwnerId(task: Pick<Task, "creatorType" | "createdBy" | "ownerUserId">) {
@@ -334,11 +334,10 @@ export class SofiaOrchestrator {
 
       // Replacement follows the same precomputed queue as every other dispatch:
       // remove the exhausted executor, then consume only rank 1.
-      const poolOwnerId = await this.getAgentPoolOwnerId(task);
       await this.markAgentUnavailable(current.id);
-      const replacementAgentId = await this.getFirstEligibleAgentId(poolOwnerId);
+      const replacementAgentId = await this.getFirstEligibleAgentId();
       if (!replacementAgentId || replacementAgentId === current.id) continue;
-      const replacementConsumed = await db.consumeAgentFromEligibilityPool(poolOwnerId, replacementAgentId);
+      const replacementConsumed = await db.consumeAgentFromEligibilityPool(replacementAgentId);
       if (!replacementConsumed) continue;
 
       const checkpoint = await getManusCheckpoint(task).catch(() => "");
@@ -553,15 +552,13 @@ export class SofiaOrchestrator {
     const effectiveContinuationContext = continuationContext ?? task.continuationContext ?? undefined;
     const preparedPrompt = await prepareManusTaskPayload(task, effectiveContinuationContext);
     const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
-    const poolOwnerId = await this.getAgentPoolOwnerId(task);
-    // A pinned task reads only its reserved row; every other task reads
-    // only the first row (rank 1) from the durable credit-ordered queue.
+    // All missions consume the same global credit-ordered queue, regardless
+    // of who created the mission or owns the selected agent.
     const selectedAgentId = await this.getFirstEligibleAgentId(
-      poolOwnerId,
       task.agentPinned ? task.id : undefined,
     );
 
-    console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, poolOwnerId=${poolOwnerId}, selectedAgentId=${selectedAgentId ?? "none"}.`);
+    console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, selectedAgentId=${selectedAgentId ?? "none"}.`);
 
     let claimedTask: Task | null = null;
     if (selectedAgentId != null) {
@@ -571,7 +568,6 @@ export class SofiaOrchestrator {
           stagedStatusId,
           dispatchedStatusId,
           selectedAgentId,
-          poolOwnerId,
         );
       } catch (error) {
         await this.refreshAgentEligibilityPool();
