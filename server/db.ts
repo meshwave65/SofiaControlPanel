@@ -1822,10 +1822,14 @@ async function validateMissionDocumentAuthor(
     throw new Error("Document author agent is not assigned to the source execution task for this mission");
   }
 
+  const authorAgentId = author.authorAgentId;
+  if (authorAgentId == null) {
+    throw new Error("AGENT document versions require authorAgentId");
+  }
   const [agent] = await transaction
     .select({ id: agents.id })
     .from(agents)
-    .where(eq(agents.id, author.authorAgentId))
+    .where(eq(agents.id, authorAgentId))
     .limit(1);
   if (!agent) throw new Error("Document author agent does not exist");
 }
