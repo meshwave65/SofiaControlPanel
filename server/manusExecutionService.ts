@@ -10,7 +10,9 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 type ManusTaskResponse = {
   ok?: boolean;
+  request_id?: string;
   task_id?: string;
+  status?: "delivered" | "pending_owner_review";
   task?: {
     id?: string;
     status?: string;
@@ -424,13 +426,20 @@ export async function stopManusTask(task: NonNullable<LocalTask>, allowAlreadySt
 }
 
 export async function sendManusMessage(task: NonNullable<LocalTask>, text: string) {
-  if (!task.agentId || !task.manusTaskId) throw new Error("A missão não possui execução Manus para retomar.");
+  if (!task.agentId || !task.manusTaskId) throw new Error("A missão não possui execução Manus vinculada.");
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
   if (!credentials?.manusToken) throw new Error("O agente não possui uma API key Manus configurada.");
-  return manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.sendMessage", {
+  const response = await manusRequest<ManusTaskResponse>(credentials.manusToken, "/task.sendMessage", {
     method: "POST",
-    body: JSON.stringify({ task_id: task.manusTaskId, message: { content: [{ type: "text", text, visibility: "visible" }] } }),
+    body: JSON.stringify({
+      task_id: task.manusTaskId,
+      message: { content: [{ type: "text", text, visibility: "visible" }] },
+    }),
   });
+  if (!response.request_id || !["delivered", "pending_owner_review"].includes(response.status ?? "")) {
+    throw new Error("A Manus não confirmou o recebimento da mensagem com um status reconhecido.");
+  }
+  return { requestId: response.request_id, status: response.status };
 }
 
 /**
@@ -658,25 +667,113 @@ function assistantText(message: ManusMessageEvent) {
  * Copia a conversa visível da tarefa Manus para o Message Manager do SCP.
  * IDs externos garantem idempotência; timestamp mantém a ordem apresentada pela Manus.
  */
-/** Sincronização sob demanda da conversa, usada quando o operador abre o Message Manager. */
-export async function syncManusConversationForTask(task: NonNullable<LocalTask>) {
-  if (!task.agentId || !task.manusTaskId) {
+const conversationSyncLocks = new Map<number, Promise<{ persisted: number; skipped: number; received: number }>>();
+const conversationSyncLastAttemptAt = new Map<number, number>();
+const CONVERSATION_SYNC_MIN_INTERVAL_MS = 10_000;
+
+async function syncOneManusConversation(
+  executionTask: NonNullable<LocalTask>,
+  conversationTaskId: number,
+  allPages: boolean,
+) {
+  if (!executionTask.agentId || !executionTask.manusTaskId) {
     return { persisted: 0, skipped: 0, received: 0 };
   }
-  const events = await listManusMessages(task, { limit: 200, allPages: true });
-  const result = await persistManusConversationMessages(task, events);
-  await db.updateTaskExecution(task.id, {});
-  return result;
+  const existing = conversationSyncLocks.get(executionTask.id);
+  if (existing) return existing;
+
+  const lastAttempt = conversationSyncLastAttemptAt.get(executionTask.id) ?? 0;
+  if (Date.now() - lastAttempt < CONVERSATION_SYNC_MIN_INTERVAL_MS) {
+    return { persisted: 0, skipped: 0, received: 0 };
+  }
+  conversationSyncLastAttemptAt.set(executionTask.id, Date.now());
+
+  const pending = (async () => {
+    const events = await listManusMessages(executionTask, { limit: 200, allPages });
+    const result = await persistManusConversationMessages(executionTask, events, conversationTaskId);
+    await db.updateTaskExecution(executionTask.id, {});
+    if (result.persisted > 0) {
+      console.log(`[Manus] ${result.persisted} evento(s) sincronizado(s) na conversa da missão SCP #${conversationTaskId}, execução #${executionTask.id}.`);
+    }
+    return result;
+  })();
+  conversationSyncLocks.set(executionTask.id, pending);
+  try {
+    return await pending;
+  } finally {
+    conversationSyncLocks.delete(executionTask.id);
+  }
+}
+
+/** Sincroniza todas as execuções Manus vinculadas à mesma conversa da missão-raiz. */
+export async function syncManusConversationForTask(
+  task: NonNullable<LocalTask>,
+  options: { allPages?: boolean } = {},
+) {
+  const rootId = await db.getMissionRootTaskId(task.id);
+  if (rootId == null) return { persisted: 0, skipped: 0, received: 0 };
+  const rootTask = await db.getTaskById(rootId);
+  if (!rootTask) return { persisted: 0, skipped: 0, received: 0 };
+  const children = await db.getTasksByParentId(rootId);
+  const executions = [rootTask, ...children].filter((candidate) =>
+    Boolean(candidate.agentId && candidate.manusTaskId)
+    && !["error", "completed", "waiting_credit", "execution_interrupted"].includes((candidate.manusStatus ?? "").toLowerCase())
+  );
+
+  const totals = { persisted: 0, skipped: 0, received: 0 };
+  for (const execution of executions) {
+    const result = await syncOneManusConversation(
+      execution,
+      rootId,
+      options.allPages ?? !execution.lastSyncedAt,
+    );
+    totals.persisted += result.persisted;
+    totals.skipped += result.skipped;
+    totals.received += result.received;
+  }
+  return totals;
+}
+
+/** Polling de conversa independente da tela aberta; um ciclo por missão-raiz. */
+let activeConversationSyncRunning = false;
+export async function syncActiveManusConversations() {
+  if (activeConversationSyncRunning) return [];
+  activeConversationSyncRunning = true;
+  try {
+    const tasks = await db.getAllTasksGlobal();
+    const roots = tasks.filter((task) => task.parentTaskId == null);
+    const results = [];
+    for (const root of roots) {
+      const linked = [root, ...tasks.filter((task) => task.parentTaskId === root.id)]
+        .some((task) =>
+          Boolean(task.agentId && task.manusTaskId)
+          && !["error", "completed", "waiting_credit", "execution_interrupted"].includes((task.manusStatus ?? "").toLowerCase())
+        );
+      if (!linked) continue;
+      try {
+        const result = await syncManusConversationForTask(root, { allPages: !root.lastSyncedAt });
+        if (result.persisted > 0) results.push({ taskId: root.id, ...result });
+      } catch (error) {
+        console.warn(`[Manus] Falha na sincronização contínua da conversa da missão #${root.id}:`, error instanceof Error ? error.message : error);
+      }
+    }
+    return results;
+  } finally {
+    activeConversationSyncRunning = false;
+  }
 }
 
 export async function persistManusConversationMessages(
   task: NonNullable<LocalTask>,
   events: ManusMessageEvent[],
+  conversationTaskId?: number,
 ) {
   if (events.length === 0) return { persisted: 0, skipped: 0, received: 0 };
   if (!task.createdBy || !task.manusTaskId) {
     throw new Error("Tarefa Manus sem proprietário ou identificador externo.");
   }
+  const rootTaskId = conversationTaskId ?? await db.getMissionRootTaskId(task.id);
+  if (rootTaskId == null) throw new Error("Não foi possível resolver a missão-raiz para sincronizar a conversa.");
 
   const types = await db.getAllMessageTypes();
   const typeIdByName = new Map(types.map((item: any) => [
@@ -732,8 +829,22 @@ export async function persistManusConversationMessages(
       throw new Error(`Evento Manus ${event.id} contém timestamp inválido.`);
     }
 
+    if (!isAssistant) {
+      const reconciled = await db.reconcileManusOutboundMessage({
+        taskId: rootTaskId,
+        senderId: task.createdBy,
+        content,
+        externalMessageId: event.id,
+        createdAt: timestamp,
+      });
+      if (reconciled) {
+        persisted += 1;
+        continue;
+      }
+    }
+
     const created = await db.createManusConversationMessage({
-      taskId: task.id,
+      taskId: rootTaskId,
       senderId: task.createdBy,
       typeId,
       content,
