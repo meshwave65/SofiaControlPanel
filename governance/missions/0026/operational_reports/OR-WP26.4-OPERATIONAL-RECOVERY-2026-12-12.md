@@ -110,7 +110,13 @@ A função `admin_decide_genesis_ums_acquisition` valida a aquisição Genesis, 
 
 O trigger `mw_guard_ums_ledger_transfer` permite essa exceção somente quando o evento está ligado a aquisição identificada, ainda pendente de validação, com origem na carteira emissora e reward_kind permitido. Os demais movimentos diretos UMS entre usuários continuam bloqueados.
 
-Esse fluxo Genesis é uma emissão/crédito sistêmico específico e documentado, não uma conversão alternativa UMS↔MWN. A regra econômica permanece: a conversão entre UMS e MWN é feita pela MW-Ex; exceções de UMS precisam de motivação, abrangência e controle próprios, não podendo virar fluxo P2P ordinário.
+Além do Genesis, a função administrativa `admin_decide_ums_acquisition` processa aquisições não-Genesis COMMON/BONUS. Ela é restrita a administrador e, quando valida uma aquisição pendente, chama `mw_credit_ums_for_acquisition`, que credita UMS a partir da carteira emissora. Isso é emissão/aquisição direta de UMS, não conversão UMS↔MWN.
+
+A tabela legada `mwc_acquisitions` contém 24 aquisições COMMON e seis BONUS em estado validated. Apenas cinco COMMON e cinco BONUS têm evento `payment_proof_submitted`/caminho de comprovante. Nenhuma linha da tabela possui `bank_transfer_at` ou `received_fiat_amount) positivo registrado. A função `admin_decide_ums_acquisition` não exige comprovante, provider_event_id, data de transferência ou valor recebido; a validação depende da decisão administrativa. Portanto, os registros atuais não permitem demonstrar independentemente a confirmação FIAT para todas essas emissões. Isso não prova ausência de pagamento, mas exige reconciliação da evidência antes de considerar o fluxo plenamente conforme ao gate FIAT.
+
+O caminho específico Genesis é mais restritivo: exige data efetiva da transferência, respeita prazo e reserva de quotas e registra a decisão. No estado consultado, as seis aquisições Genesis e as 27 quotas associadas estão rejeitadas, e não há conversões em `genesis_ums_conversions`.
+
+Esses fluxos de aquisição/emissão não são conversões alternativas UMS↔MWN. A regra econômica permanece: a conversão entre UMS e MWN é feita pela MW-Ex; créditos UMS excepcionais precisam de motivação, evidência de entrada FIAT, abrangência e controle próprios, não podendo virar fluxo P2P ordinário.
 
 ### 2.7 FIAT e confirmação de entrada
 
@@ -139,7 +145,7 @@ Existem funções de criação de rascunho, preview, submissão, reserva, criaç
 
 Logo, matching automatizado, execução de ordens e liquidação de mercado não estão comprovados como operacionais.
 
-**Incompatibilidade relevante:** a função `mwex_settle_fill` possui ramos UMS e HYBRID_UMS que tentam debitar UMS do comprador e creditar UMS ao vendedor. Ela não chama `mw_append_event` para criar os eventos dessas pernas. Entretanto, o trigger de `mw_account_ledger` exige que cada lançamento UMS esteja ligado a uma transação registrada na cadeia e bloqueia transferências diretas entre MeshWalkers fora das exceções autorizadas. Portanto, esses modos de liquidação UMS não estão demonstrados como executáveis e, pela combinação atual de função e trigger, tendem a ser rejeitados. Nenhuma ordem foi criada para testar isso; a conclusão decorre da inspeção estática das funções e da regra do trigger.
+**Incompatibilidade relevante:** a função `mwex_settle_fill` possui ramos UMS e HYBRID_UMS que tentam debitar UMS do comprador e creditar UMS ao vendedor. Ela não chama `mw_append_event` para criar os eventos dessas pernas. Entretanto, o trigger de `mw_account_ledger` exige que cada lançamento UMS esteja ligado a uma transação registrada na cadeia e bloqueia transferências diretas entre MeshWalkers fora das exceções autorizadas. Portanto, esses modos de liquidação UMS não estão demonstrados como executáveis e, pela combinação atual de função e trigger, tendem a ser rejeitados: primeiro porque não existe evento de cadeia para os event_id usados; mesmo que um evento fosse criado, a transferência entre dois MeshWalkers continuaria bloqueada fora da exceção Genesis. Nenhuma ordem foi criada para testar isso; a conclusão decorre da inspeção estática das funções e da regra do trigger. A mensagem de erro do trigger ainda instrui usar MWC como ativo de transferência, texto legado que não corresponde ao ativo-ponte operacional atual MWN.
 
 A função administrativa de reversão `mwex_admin_reverse` aceita apenas MWN_TRANSFER e ADMIN_CREDIT concluídos. Não oferece reversão genérica das conversões UMS↔MWN; correções dessas operações exigem procedimento compensatório específico, idempotente e auditável.
 
@@ -152,6 +158,7 @@ A função administrativa de reversão `mwex_admin_reverse` aceita apenas MWN_TR
 - Exceção atualmente observada: crédito Genesis validado, com origem e reward_kind delimitados.
 - O ledger UMS é separado do ledger MWN.
 - O modelo live aceita precisão de seis casas decimais; o scaffold Python antigo de meshwave-blockchain descreve UMS como unidade inteira. Essa diferença de precisão precisa ser tratada na reconciliação entre protótipo e operação.
+- A mensagem do trigger ainda diz “use MWC as the transfer asset”; a regra deve continuar bloqueando UMS P2P, mas a referência nominal está desatualizada e deve ser corrigida em hardening futuro.
 
 ### 3.2 MWN
 
@@ -216,6 +223,8 @@ Um ERC-20 padrão não atende automaticamente às regras UMS: suas operações t
 8. **Privacidade pública:** manter PII e evidências FIAT off-chain e evitar associação pública desnecessária entre endereço, usuário e saldo.
 9. **Autonomia:** definir checkpoints, export determinístico, backup fora do mesmo domínio administrativo e procedimento de restauração independente.
 10. **Motor de ordens:** matching, execução e liquidação permanecem manuais/não conectados; não considerar a interface estrutural como exchange automatizada.
+11. **Aquisição direta UMS COMMON/BONUS:** a função administrativa de validação não exige prova de pagamento ou evento de provedor; os registros atuais têm 30 aquisições validadas, mas apenas dez eventos de comprovante e nenhuma data bancária/valor recebido preenchidos. Reconciliar evidências e definir o gate antes de manter esse caminho como emissão ativa.
+12. **Nomenclatura do trigger:** a mensagem de bloqueio UMS ainda cita MWC como ativo de transferência, embora o ativo-ponte atual seja MWN.
 
 As lacunas acima são achados de análise. Nenhuma foi corrigida nesta missão, pois o TR autoriza análise e recomendação, não implementação.
 
