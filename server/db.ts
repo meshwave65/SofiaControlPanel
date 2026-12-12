@@ -8,6 +8,7 @@ import { decryptCredential, encryptCredential } from './credentials';
 import { evaluateArcShadow } from './arcEvaluator';
 import { scoreConfidence } from './confidenceScorer';
 import { ActionPlanSchema } from "./actionPlan";
+import { isMissionActionUnitAuthorizedForDispatch } from "./missionActionUnitAuthorization";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _dbPromise: Promise<ReturnType<typeof drizzle> | null> | null = null;
@@ -3674,12 +3675,15 @@ export async function releaseReadyMissionActionPlanUnits(batchSize = 50): Promis
 
         const authorization = (unit.governanceEvidence as Record<string, any> | null)?.authorization;
         if (!unit.idempotencyKey
-          || unit.approvalUserId !== null
-          || unit.approvedAt !== null
-          || authorization?.mode !== "VALIDATED_TR_SCOPE"
-          || Number(authorization.trDocumentVersionId) !== currentTR.id
-          || authorization.actionPlanVersionId !== plan.id
-          || authorization.actionPlanContentHash !== plan.contentHash) {
+          || !isMissionActionUnitAuthorizedForDispatch({
+            missionOwnerId: mission.createdBy,
+            approvalUserId: unit.approvalUserId,
+            approvedAt: unit.approvedAt,
+            authorization,
+            actionPlanVersionId: plan.id,
+            actionPlanContentHash: plan.contentHash,
+            trDocumentVersionId: currentTR.id,
+          })) {
           return "blocked" as const;
         }
 
