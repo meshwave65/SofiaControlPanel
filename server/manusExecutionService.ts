@@ -719,7 +719,8 @@ async function syncOneManusConversation(
   if (existing) return existing;
 
   const credentials = await db.getManusCredentialsForAgent(executionTask.agentId);
-  if (!credentials?.manusToken) return { persisted: 0, skipped: 0, received: 0 };
+  const manusToken = credentials?.manusToken;
+  if (!manusToken) return { persisted: 0, skipped: 0, received: 0 };
   const now = Date.now();
   const taskInterval = (executionTask.manusStatus ?? "").toLowerCase() === "stopped"
     ? TERMINAL_CONVERSATION_SYNC_INTERVAL_MS
@@ -735,7 +736,7 @@ async function syncOneManusConversation(
       limit: 200,
       allPages,
       verbose: true,
-      token: credentials.manusToken,
+      token: manusToken,
     });
     const result = await persistManusConversationMessages(executionTask, events, conversationTaskId);
     await db.updateTaskExecution(executionTask.id, {});
