@@ -127,6 +127,7 @@ export const tasks = sofia.table(
     dueDate: timestamp("dueDate"),
     manusTaskId: varchar("manusTaskId", { length: 128 }),
     manusStatus: varchar("manusStatus", { length: 32 }),
+    continuationContext: text("continuationContext"),
     creditsUsed: integer("creditsUsed"),
     lastSyncedAt: timestamp("lastSyncedAt"),
     completedAt: timestamp("completedAt"),
