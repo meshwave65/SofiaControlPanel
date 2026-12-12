@@ -1613,7 +1613,7 @@ export async function getAgentPoolTaskReservations(statusIds: number[]) {
   }).from(tasks).where(and(
     inArray(tasks.statusId, statusIds),
     isNotNull(tasks.agentId),
-  ));
+  )).orderBy(asc(tasks.id));
 }
 
 /**
@@ -1653,6 +1653,23 @@ export async function replaceAgentEligibilityPool(
     const busyAgentIds = new Set(reservations
       .filter((task) => task.statusId === statusIds.progress || task.statusId === statusIds.dispatched)
       .map((task) => Number(task.agentId)));
+    const candidateAgentIds = Array.from(new Set(entries.map((entry) => entry.agentId)));
+    const currentAgents = candidateAgentIds.length > 0
+      ? await tx.select({
+          id: agents.id,
+          status: agents.status,
+          connectionStatus: agents.connectionStatus,
+          creditsRemaining: agents.creditsRemaining,
+          manusToken: agents.manusToken,
+        }).from(agents).where(inArray(agents.id, candidateAgentIds))
+      : [];
+    const currentlyEligibleAgentIds = new Set(currentAgents.filter((agent) =>
+      agent.status === "online"
+      && agent.connectionStatus === "connected"
+      && Boolean(agent.manusToken)
+      && agent.creditsRemaining != null
+      && Number(agent.creditsRemaining) > 0
+    ).map((agent) => agent.id));
     const pinnedTaskByAgent = new Map<number, number>();
     for (const task of reservations) {
       if (task.statusId === statusIds.staged && task.agentPinned && task.agentId != null
@@ -1662,6 +1679,7 @@ export async function replaceAgentEligibilityPool(
     }
 
     const safeEntries = entries.filter((entry) => {
+      if (!currentlyEligibleAgentIds.has(entry.agentId)) return false;
       if (busyAgentIds.has(entry.agentId)) return false;
       if (entry.reservedTaskId != null) {
         return pinnedTaskByAgent.get(entry.agentId) === entry.reservedTaskId;
