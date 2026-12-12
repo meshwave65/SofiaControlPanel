@@ -7,6 +7,7 @@ const dbMock = vi.hoisted(() => ({
   getAllAgentsGlobal: vi.fn(),
   getAgentPoolTaskReservations: vi.fn(),
   getInterruptedTasksForUnavailableAgents: vi.fn(),
+  claimInterruptedTaskForRecovery: vi.fn(),
   getMessagesByTaskId: vi.fn(),
   replaceAgentEligibilityPool: vi.fn(),
   getFirstEligibleAgentFromPool: vi.fn(),
@@ -130,6 +131,7 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.getAgentsByOwnerId.mockResolvedValue([{ id: 6, hasCredential: true, status: "online", creditsUpdatedAt: new Date() }]);
     dbMock.getAgentPoolTaskReservations.mockResolvedValue([]);
     dbMock.getInterruptedTasksForUnavailableAgents.mockResolvedValue([]);
+    dbMock.claimInterruptedTaskForRecovery.mockResolvedValue(null);
     dbMock.getMessagesByTaskId.mockResolvedValue([]);
     dbMock.replaceAgentEligibilityPool.mockResolvedValue(1);
     dbMock.getFirstEligibleAgentFromPool.mockResolvedValue(6);
@@ -170,6 +172,10 @@ describe("SofiaOrchestrator.startTask", () => {
       manusStatus: "dispatching",
     };
     dbMock.getInterruptedTasksForUnavailableAgents.mockResolvedValue([interruptedTask]);
+    dbMock.claimInterruptedTaskForRecovery.mockResolvedValue({
+      task: stagedRecoveryTask,
+      previousManusTaskId: "old-manus-task-44",
+    });
     dbMock.getTaskById
       .mockResolvedValueOnce(interruptedTask)
       .mockResolvedValueOnce(stagedRecoveryTask)
@@ -186,14 +192,10 @@ describe("SofiaOrchestrator.startTask", () => {
       waitingForAgent: false,
       executionSubmitted: true,
     }]);
-    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
-    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(44, {
-      manusTaskId: null,
-      manusStatus: "dispatch_pending",
-      completedAt: null,
-    });
-    expect(dbMock.reassignTaskAgent).toHaveBeenCalledWith(44, null);
-    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(44, 1);
+    expect(dbMock.claimInterruptedTaskForRecovery).toHaveBeenCalledWith(44, 7, 1);
+    expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
+    expect(dbMock.reassignTaskAgent).not.toHaveBeenCalled();
+    expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
     expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(5, undefined);
     expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(44, 1, 6, 6, 5);
     expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(
