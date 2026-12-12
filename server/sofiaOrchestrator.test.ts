@@ -279,7 +279,7 @@ describe("SofiaOrchestrator.startTask", () => {
 
     await expect(SofiaOrchestrator.startTask(30)).rejects.toThrow("prompt exceeds safe budget");
 
-    expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(stagedTask);
+    expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(stagedTask, undefined);
     expect(dbMock.reserveStagedTaskForAgent).not.toHaveBeenCalled();
     expect(manusMock.createManusTask).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
