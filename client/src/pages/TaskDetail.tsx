@@ -287,7 +287,7 @@ export default function TaskDetail() {
 
     try {
       const result = await sendManusMessageMutation.mutateAsync({
-        taskId: missionRootTaskId,
+        taskId,
         content,
       });
       setMessageContent("");
