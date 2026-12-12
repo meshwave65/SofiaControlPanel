@@ -236,6 +236,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     dbMock.createManusConversationMessage.mockImplementation(async (input: any) => ({ id: 900 + input.externalMessageId.length, ...input }));
     dbMock.updateTaskExecution.mockResolvedValue(undefined);
     dbMock.updateAgentCredits.mockResolvedValue(undefined);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
     dbMock.updateTaskStatus.mockResolvedValue(undefined);
     dbMock.getMissionRootTaskId.mockResolvedValue(101);
     dbMock.getTasksByParentId.mockResolvedValue([]);
