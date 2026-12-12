@@ -1997,6 +1997,8 @@ export const appRouter = router({
     sendToManus: protectedProcedure
       .input(z.object({
         taskId: z.number().int().positive(),
+        typeId: z.number().int().positive().optional(),
+        parentMessageId: z.number().int().positive().optional(),
         content: z.string().trim().min(1).max(OPERATOR_MESSAGE_MAX_LENGTH),
       }))
       .mutation(async ({ input, ctx }) => {
@@ -2040,17 +2042,30 @@ export const appRouter = router({
           });
         }
 
-        const messageType = (await db.getAllMessageTypes()).find(
-          (type) => type.name.toLowerCase().replace(/[\s_-]/g, "") === "message",
-        );
+        const messageType = input.typeId
+          ? await db.getMessageTypeById(input.typeId)
+          : (await db.getAllMessageTypes()).find(
+            (type) => type.name.toLowerCase().replace(/[\s_-]/g, "") === "message",
+          );
         if (!messageType) {
-          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "O tipo Message não está cadastrado no SCP." });
+          throw new TRPCError({ code: "BAD_REQUEST", message: "O tipo de mensagem selecionado não está cadastrado no SCP." });
+        }
+        if (messageType.name.toLowerCase().replace(/[\s_-]/g, "") === "reply" && input.parentMessageId === undefined) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Uma resposta precisa estar vinculada à mensagem original." });
+        }
+        if (input.parentMessageId !== undefined) {
+          const parentMessage = await db.getMessageByIdForTask(input.parentMessageId, rootTask.id);
+          const ownedParent = await db.getMessageByIdForOwner(input.parentMessageId, rootTask.createdBy);
+          if (!parentMessage || !ownedParent) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "A mensagem original não pertence à conversa desta missão." });
+          }
         }
 
         const normalizedContent = normalizeOperatorMessage(input.content);
         const message = await db.createMessage({
           taskId: rootTask.id,
           senderId: rootTask.createdBy,
+          parentMessageId: input.parentMessageId,
           typeId: messageType.id,
           content: normalizedContent,
           isAssistant: false,
