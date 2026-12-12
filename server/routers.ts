@@ -1631,7 +1631,7 @@ export const appRouter = router({
                 const systemMission = await createSystemMission({
                   title: toolInput.title,
                   description: toolInput.description,
-                  operatorId: ctx.user.id,
+                  systemUserId: ctx.user.id,
                 });
                 assistantContent = [
                   "Missão de origem sistêmica criada e registrada.",
