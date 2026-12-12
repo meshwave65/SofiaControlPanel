@@ -71,16 +71,23 @@ export default function Messages() {
     { enabled: isAuthenticated && selectedTaskId !== null, refetchInterval: 5000 },
   );
 
-  const createMissionMessage = trpc.messages.create.useMutation({
+  const sendMissionMessage = trpc.messages.sendToManus.useMutation({
     onSuccess: async (result) => {
       await utils.tasks.list.invalidate();
       if (selectedTaskId !== null) await taskMessagesQuery.refetch();
       setMessageContent("");
       setSelectedParentMessageId(null);
       setAttachments([]);
-      toast.success(result.responseStatus === "replied" ? "Interação registrada e respondida pela SOFIA." : "Interação registrada; resposta da SOFIA pendente.");
+      if (result.deliveryStatus === "delivered") {
+        toast.success("Mensagem entregue à Manus. A conversa será sincronizada nesta tela.");
+      } else {
+        toast.warning("A Manus recebeu a solicitação para aprovação do proprietário. O SCP aguardará a confirmação.");
+      }
     },
-    onError: (error) => toast.error(error.message),
+    onError: async (error) => {
+      toast.error(error.message);
+      if (selectedTaskId !== null) await taskMessagesQuery.refetch();
+    },
   });
   const createGeneralMessage = trpc.messages.createGeneral.useMutation({
     onSuccess: async (result) => {
@@ -175,7 +182,7 @@ export default function Messages() {
     if (selectedTaskId === null) {
       createGeneralMessage.mutate(payload);
     } else {
-      createMissionMessage.mutate({ ...payload, taskId: selectedTaskId });
+      sendMissionMessage.mutate({ ...payload, taskId: selectedTaskId });
     }
   };
 
@@ -199,7 +206,7 @@ export default function Messages() {
               <h1 className="text-xl font-semibold tracking-tight">Message Manager</h1>
               <Badge variant="outline" className="font-normal">BBC</Badge>
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">Central de interações e comunicação da SOFIA</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Conversa geral com a SOFIA; mensagens de missão sincronizadas com a Manus</p>
           </div>
         </div>
 
@@ -300,7 +307,7 @@ export default function Messages() {
                 {selectedTask && <Badge variant="outline">TSK-{String(selectedTask.id).padStart(5, "0")}</Badge>}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                {selectedTask ? "Interação vinculada à missão selecionada" : "Interação independente de missão ou tarefa"}
+                {selectedTask ? "Mensagem enviada diretamente à execução Manus vinculada" : "Interação independente com a SOFIA"}
               </p>
             </div>
             {selectedTask && (
@@ -378,7 +385,7 @@ export default function Messages() {
                     {messages.map((message: any) => (
                       <div key={message.id} className={`rounded-lg border p-3 ${message.isAssistant ? "bg-muted/40" : "bg-background"}`}>
                         <div className="mb-1 flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold">{message.origin === "manus" ? (message.isAssistant ? "MANUS · AGENTE" : "MANUS · ENTRADA") : (message.isAssistant ? "SOFIA" : "Operador")}{user?.role === "admin" ? ` · Conta #${message.senderId}` : ""} · #{message.id}</span>
+                          <span className="text-[11px] font-semibold">{["external", "manus"].includes(message.origin) ? (message.isAssistant ? "MANUS · AGENTE" : "MANUS · ENTRADA") : (message.isAssistant ? "SOFIA" : "Operador")}{user?.role === "admin" ? ` · Conta #${message.senderId}` : ""} · #{message.id}</span>
                           <button type="button" disabled={message.senderId !== user?.id} onClick={() => { setSelectedParentMessageId(message.id); setInteractionType("reply"); }} className="text-[11px] font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40">Responder</button>
                         </div>
                         <p className="whitespace-pre-wrap text-xs leading-5">{message.content}</p>
@@ -399,11 +406,11 @@ export default function Messages() {
                 <Textarea
                   value={messageContent}
                   onChange={(event) => setMessageContent(event.target.value)}
-                  placeholder="Digite sua mensagem, pergunta, orientação ou informação..."
+                  placeholder={selectedTaskId !== null ? "Digite uma mensagem para a execução Manus..." : "Digite sua mensagem para a SOFIA..."}
                   className="min-h-0 flex-1 resize-none overflow-y-auto overscroll-contain field-sizing-fixed bg-background text-sm leading-6"
                 />
                 <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>Uma interação = pergunta / informação + resposta</span>
+                  <span>{selectedTaskId !== null ? "A mensagem será enviada diretamente à execução Manus vinculada." : "Uma interação = pergunta / informação + resposta da SOFIA."}</span>
                   <span>{messageContent.length.toLocaleString()} caracteres</span>
                 </div>
               {attachments.length > 0 && (
@@ -438,7 +445,7 @@ export default function Messages() {
                     {attachments.length ? `${attachments.length} arquivo(s) selecionado(s)` : "Nenhum arquivo anexado"}
                   </span>
                 </div>
-                <Button type="button" onClick={handlePrepare} disabled={createGeneralMessage.isPending || createMissionMessage.isPending}>
+                <Button type="button" onClick={handlePrepare} disabled={createGeneralMessage.isPending || sendMissionMessage.isPending}>
                   <Send className="mr-2 h-4 w-4" /> {createGeneralMessage.isPending || createMissionMessage.isPending
                     ? (interactionType === "create-task" ? "Criando missão..." : "Enviando...")
                     : interactionType === "create-task" ? "Criar missão" : "Enviar mensagem"}
