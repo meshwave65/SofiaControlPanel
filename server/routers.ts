@@ -1869,15 +1869,12 @@ export const appRouter = router({
               || "Consultei os dados da missão, mas não consegui produzir uma síntese textual.";
             if (assistantContent.startsWith("Consultei os dados")) responseStatus = "failed";
           } else if (eligibilityCall) {
-            const poolOwnerId = await SofiaOrchestrator.getAgentPoolOwnerId(task);
             const firstEligibleAgentId = await SofiaOrchestrator.getFirstEligibleAgentId(
-              poolOwnerId,
               task.agentPinned ? input.taskId : undefined,
             );
             const snapshot = {
               source: "persisted_agent_eligibility_pool",
-              selectionPolicy: "first_row_only; credits_descending",
-              poolOwnerId,
+              selectionPolicy: "global_first_row_only; credits_descending",
               firstEligibleAgentId,
               hasEligibleAgent: firstEligibleAgentId != null,
               pinnedToTask: Boolean(task.agentPinned),
