@@ -22,6 +22,8 @@ Este documento é a versão consolidada 2.0.0 do mapa WP26.4. Ele não apaga nem
 
 Os ORs WP26.1, WP26.2 e WP26.3 continuam como fontes anteriores da missão. O baseline de 16/11 permanece nos documentos originais; os números live de 12/12 são registrados nos ORs de recuperação. Não houve sobrescrita de evidência histórica.
 
+Os estados originais no banco foram preservados: SCP-TASK-000029 continua FAIL e SCP-TASK-000030/000031 continuam STAGED. Os três entregáveis de recuperação foram publicados manualmente como documentos SOFIA vinculados à missão, sem simular despacho Manus nem alterar o ciclo de vida dessas tarefas. A tarefa-raiz SCP-TASK-000027 permanece PROGRESS.
+
 ## 2. Resposta consolidada à pergunta do TR
 
 A MeshWave não precisa desenvolver uma EVM própria, linguagem de contratos, padrões de tokens, bibliotecas de acesso, toolchain de contratos, SDK de carteira ou indexador quando já existem componentes maduros e reutilizáveis no ecossistema Ethereum.
