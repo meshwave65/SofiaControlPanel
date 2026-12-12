@@ -704,7 +704,7 @@ function assistantText(message: ManusMessageEvent) {
  */
 const conversationSyncLocks = new Map<number, Promise<{ persisted: number; skipped: number; received: number }>>();
 const conversationSyncLastAttemptAt = new Map<number, number>();
-const CONVERSATION_SYNC_MIN_INTERVAL_MS = 15_000;
+const CONVERSATION_SYNC_MIN_INTERVAL_MS = 5_000;
 const TERMINAL_CONVERSATION_SYNC_INTERVAL_MS = 60_000;
 
 async function syncOneManusConversation(
@@ -718,9 +718,6 @@ async function syncOneManusConversation(
   const existing = conversationSyncLocks.get(executionTask.id);
   if (existing) return existing;
 
-  const credentials = await db.getManusCredentialsForAgent(executionTask.agentId);
-  const manusToken = credentials?.manusToken;
-  if (!manusToken) return { persisted: 0, skipped: 0, received: 0 };
   const now = Date.now();
   const taskInterval = (executionTask.manusStatus ?? "").toLowerCase() === "stopped"
     ? TERMINAL_CONVERSATION_SYNC_INTERVAL_MS
@@ -730,6 +727,10 @@ async function syncOneManusConversation(
     return { persisted: 0, skipped: 0, received: 0 };
   }
   conversationSyncLastAttemptAt.set(executionTask.id, now);
+
+  const credentials = await db.getManusCredentialsForAgent(executionTask.agentId);
+  const manusToken = credentials?.manusToken;
+  if (!manusToken) return { persisted: 0, skipped: 0, received: 0 };
 
   const pending = (async () => {
     const events = await listManusMessages(executionTask, {
