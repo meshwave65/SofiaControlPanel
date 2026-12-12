@@ -36,7 +36,6 @@ BEGIN
     WHERE task."agentId" = agent.id
       AND status.name = 'PROGRESS'
   );
-  \i drizzle/0028_agent_busy_after_acceptance.sql
 
   SELECT "dispatchBusy" INTO dispatched_busy FROM sofia.agents WHERE id = dispatched_agent_id;
   SELECT "dispatchBusy" INTO progress_busy FROM sofia.agents WHERE id = progress_agent_id;
