@@ -45,7 +45,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0025 and dispatch boundary
+    name: PostgreSQL migrations 0010–0027 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -150,6 +150,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/dispatch-pool-reservation-test.sql
+      - name: Apply migration 0027 persistent agent eligibility queue
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0027_agent_eligibility_pool.sql
+      - name: Verify ordered agent eligibility queue
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/agent-eligibility-pool-test.sql
       - name: Verify root child orchestration without execution claim
         env:
           PGPASSWORD: postgres
