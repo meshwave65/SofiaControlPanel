@@ -45,7 +45,7 @@ jobs:
         run: pnpm build
 
   migration:
-    name: PostgreSQL migrations 0010–0028 and dispatch boundary
+    name: PostgreSQL migrations 0010–0029 and dispatch boundary
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -166,6 +166,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/agent-busy-acceptance-test.sql
+      - name: Apply migration 0029 task continuation context
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f drizzle/0029_task_continuation_context.sql
+      - name: Verify task continuation context persistence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sofia_migration_test -v ON_ERROR_STOP=1 -f scripts/ci/task-continuation-context-test.sql
       - name: Verify root child orchestration without execution claim
         env:
           PGPASSWORD: postgres
