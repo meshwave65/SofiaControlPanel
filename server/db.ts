@@ -795,10 +795,12 @@ export async function updateTaskStatus(id: number, statusId: number) {
       .returning();
 
     if (task?.agentId != null) {
-      if (status.name === "DISPATCHED" || status.name === "PROGRESS") {
+      // DISPATCHED means submitted, not accepted. Only a confirmed PROGRESS
+      // transition makes the agent busy; the receiving executor owns acceptance.
+      if (status.name === "PROGRESS") {
         await tx.update(agents).set({ dispatchBusy: true, updatedAt: new Date() })
           .where(eq(agents.id, task.agentId));
-      } else if (["STAGED", "PAUSED", "DONE", "FAIL"].includes(status.name)) {
+      } else if (["DISPATCHED", "STAGED", "PAUSED", "DONE", "FAIL"].includes(status.name)) {
         await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
           .where(eq(agents.id, task.agentId));
       }
@@ -1113,8 +1115,11 @@ export async function reassignTaskAgent(id: number, agentId: number | null) {
     if (agentId != null && task) {
       const [status] = await tx.select({ name: taskStatuses.name })
         .from(taskStatuses).where(eq(taskStatuses.id, task.statusId)).limit(1);
-      if (status && ["DISPATCHED", "PROGRESS"].includes(status.name)) {
+      if (status?.name === "PROGRESS") {
         await tx.update(agents).set({ dispatchBusy: true, updatedAt: new Date() })
+          .where(eq(agents.id, agentId));
+      } else {
+        await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
           .where(eq(agents.id, agentId));
       }
     }
