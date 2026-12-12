@@ -952,6 +952,8 @@ export async function reserveStagedTaskForAgent(
 
   try {
     return await database.transaction(async (tx) => {
+      // Serialize queue consumption against the periodic snapshot replacement.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
       // First reserve the mission row for this exact agent. No candidate query,
       // agent scan, credit read, credential check or database-side reordering.
       const [reservedTask] = await tx.update(tasks)
@@ -1618,24 +1620,60 @@ export async function getAgentPoolTaskReservations(statusIds: number[]) {
  * Atomically replaces the durable ordered eligibility snapshot. The advisory
  * lock prevents concurrent Render instances from interleaving two refreshes.
  */
-export async function replaceAgentEligibilityPool(entries: Array<{
-  ownerId: number;
-  agentId: number;
-  rank: number;
-  creditsRemaining: string;
-  reservedTaskId: number | null;
-  refreshedAt: Date;
-}>) {
+export async function replaceAgentEligibilityPool(
+  entries: Array<{
+    ownerId: number;
+    agentId: number;
+    rank: number;
+    creditsRemaining: string;
+    reservedTaskId: number | null;
+    refreshedAt: Date;
+  }>,
+  statusIds: { progress: number; dispatched: number; staged: number },
+) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
   return database.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
-    await tx.delete(agentEligibilityPool);
-    if (entries.length > 0) {
-      await tx.insert(agentEligibilityPool).values(entries);
+
+    // Reconcile task ownership inside the same lock as queue replacement.
+    // This prevents a concurrent refresh from re-adding an agent just consumed
+    // by a dispatch that committed after the refresh's initial inventory read.
+    const reservations = await tx.select({
+      id: tasks.id,
+      agentId: tasks.agentId,
+      statusId: tasks.statusId,
+      agentPinned: tasks.agentPinned,
+    }).from(tasks).where(and(
+      inArray(tasks.statusId, [statusIds.progress, statusIds.dispatched, statusIds.staged]),
+      isNotNull(tasks.agentId),
+    )).orderBy(asc(tasks.id));
+
+    const busyAgentIds = new Set(reservations
+      .filter((task) => task.statusId === statusIds.progress || task.statusId === statusIds.dispatched)
+      .map((task) => Number(task.agentId)));
+    const pinnedTaskByAgent = new Map<number, number>();
+    for (const task of reservations) {
+      if (task.statusId === statusIds.staged && task.agentPinned && task.agentId != null
+        && !pinnedTaskByAgent.has(Number(task.agentId))) {
+        pinnedTaskByAgent.set(Number(task.agentId), task.id);
+      }
     }
-    return entries.length;
+
+    const safeEntries = entries.filter((entry) => {
+      if (busyAgentIds.has(entry.agentId)) return false;
+      if (entry.reservedTaskId != null) {
+        return pinnedTaskByAgent.get(entry.agentId) === entry.reservedTaskId;
+      }
+      return !pinnedTaskByAgent.has(entry.agentId);
+    });
+
+    await tx.delete(agentEligibilityPool);
+    if (safeEntries.length > 0) {
+      await tx.insert(agentEligibilityPool).values(safeEntries);
+    }
+    return safeEntries.length;
   });
 }
 
@@ -1663,7 +1701,25 @@ export async function getFirstEligibleAgentFromPool(ownerId: number, reservedTas
 export async function removeAgentFromEligibilityPool(agentId: number) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
-  return database.delete(agentEligibilityPool).where(eq(agentEligibilityPool.agentId, agentId));
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
+    return tx.delete(agentEligibilityPool).where(eq(agentEligibilityPool.agentId, agentId));
+  });
+}
+
+/** Atomically consumes rank-1 when transferring an interrupted task to a replacement. */
+export async function consumeAgentFromEligibilityPool(ownerId: number, agentId: number) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
+    const [consumed] = await tx.delete(agentEligibilityPool).where(and(
+      eq(agentEligibilityPool.ownerId, ownerId),
+      eq(agentEligibilityPool.agentId, agentId),
+      isNull(agentEligibilityPool.reservedTaskId),
+    )).returning({ id: agentEligibilityPool.id });
+    return Boolean(consumed);
+  });
 }
 
 export async function getAllTasksAdmin() {
