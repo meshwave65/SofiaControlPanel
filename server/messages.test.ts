@@ -18,6 +18,7 @@ const dbMock = vi.hoisted(() => ({
   getTasksByParentId: vi.fn(),
   getTaskStatusNameById: vi.fn(),
   getAgentsByOwnerId: vi.fn(),
+  getAllAgentsGlobal: vi.fn(),
   inspectTaskAgentEligibility: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
   updateTaskExecution: vi.fn(),
@@ -63,6 +64,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
     dbMock.getTasksByParentId.mockResolvedValue([]);
     dbMock.getTaskStatusNameById.mockResolvedValue("PROGRESS");
     dbMock.getAgentsByOwnerId.mockResolvedValue([]);
+    dbMock.getAllAgentsGlobal.mockResolvedValue([]);
     dbMock.inspectTaskAgentEligibility.mockResolvedValue({
       observedAt: "2026-11-14T12:00:00.000Z",
       task: { taskId: 19, ownerId: 152, status: "STAGED", assignedAgentId: null, agentPinned: false, assignmentMode: "AUTOMATIC" },
