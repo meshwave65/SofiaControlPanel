@@ -5,6 +5,7 @@ const dbMock = vi.hoisted(() => ({
   markAgentCredentialInvalid: vi.fn(),
   recordAgentCreditSyncError: vi.fn(),
   getAgentById: vi.fn(),
+  getTaskById: vi.fn(),
   updateTaskExecution: vi.fn(),
   getAllTasksGlobal: vi.fn(),
   updateAgentCredits: vi.fn(),
@@ -61,6 +62,7 @@ import {
   syncRunningManusTasks,
   syncDispatchedManusTasks,
   syncAwaitingChildTaskMissions,
+  syncActiveManusConversations,
 } from "./manusExecutionService";
 
 async function runChildTaskMissionUpdate(childMissions: unknown) {
@@ -947,6 +949,60 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
     expect(dbMock.createManusConversationMessage).not.toHaveBeenCalledWith(expect.objectContaining({
       externalMessageId: "evt-explanation-1",
+    }));
+  });
+
+  it("sincroniza continuamente mensagens e atividade da execução-filha na conversa da missão-raiz", async () => {
+    const root = {
+      id: 990, parentTaskId: null, createdBy: 7360, agentId: null, manusTaskId: null,
+    };
+    const child = {
+      id: 991, parentTaskId: 990, createdBy: 7360, agentId: 26,
+      manusTaskId: "manus-live-991", manusStatus: "running", lastSyncedAt: new Date(),
+    };
+    dbMock.getAllTasksGlobal.mockResolvedValue([root, child]);
+    dbMock.getTaskById.mockResolvedValue(root);
+    dbMock.getMissionRootTaskId.mockResolvedValue(990);
+    dbMock.getTasksByParentId.mockResolvedValue([child]);
+    dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-token" });
+    dbMock.getAllMessageTypes.mockResolvedValue([
+      { id: 4, name: "Message" },
+      { id: 6, name: "Reply" },
+    ]);
+    dbMock.reconcileManusOutboundMessage.mockResolvedValue(false);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      messages: [
+        {
+          id: "evt-live-991",
+          type: "assistant_message",
+          timestamp: 1764374402000,
+          assistant_message: { content: "Resposta sincronizada." },
+        },
+      ],
+    }), { status: 200 }));
+
+    const result = await syncActiveManusConversations();
+
+    expect(result).toEqual([{
+      taskId: 990,
+      persisted: 1,
+      skipped: 0,
+      received: 1,
+    }]);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/task.listMessages?task_id=manus-live-991"),
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ "x-manus-api-key": "fixture-token" }),
+      }),
+    );
+    expect(dbMock.createManusConversationMessage).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 990,
+      senderId: 7360,
+      externalMessageId: "evt-live-991",
+      content: "Resposta sincronizada.",
+      isAssistant: true,
     }));
   });
 
