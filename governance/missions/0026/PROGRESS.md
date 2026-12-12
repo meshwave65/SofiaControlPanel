@@ -98,3 +98,15 @@
 - Foi registrada a divergência histórica MWC/MWN, sem renomear nem reescrever lançamentos.
 - Nenhum código, contrato, saldo, ledger, ordem, schema, policy, grant ou configuração foi alterado.
 - SCP-TASK-000030 e SCP-TASK-000031 continuam STAGED. A etapa operacional e a síntese ainda precisam ocorrer antes de WP26.5.
+
+
+### WP26.4 — Etapa operacional
+
+- A etapa operacional da SCP-TASK-000030 foi recuperada a partir do TR VALIDATED e publicada em [OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md).
+- Evidência live: 31 transações MW-Ex concluídas — 15 conversões UMS→MWN, 11 conversões MWN→UMS e cinco transferências MWN. As 26 conversões possuem evento na cadeia e contraparte UMS; as cinco transferências MWN estão registradas no ledger MW-Ex, sem evento correspondente na cadeia.
+- O fluxo FIAT possui aquisição confirmada e trilha administrativa, mas a confirmação externa é manual. O caminho de crédito administrativo MWN exige referência/nota, sem validar diretamente evento de provedor.
+- Não há ordens, fills ou reservas live; matching MANUAL_REVIEW, ordens a mercado desabilitadas e interface informa que o motor não está conectado.
+- Foi identificada incompatibilidade potencial nos modos de liquidação UMS/HYBRID_UMS: a função de settlement não cria evento de cadeia, enquanto o trigger UMS exige evento registrado e bloqueia transferência P2P fora das exceções.
+- Foram documentadas lacunas de ancoragem de transferências MWN, reversão de conversões, permissões legadas/anon, precisão MWC/MWN e privacidade pública.
+- Nenhuma correção foi aplicada; a missão autoriza análise e recomendação, não implementação.
+- O registro SCP-TASK-000030 permanece STAGED; o entregável documental foi publicado sem simular despacho ou transição de status. SCP-TASK-000031 permanece STAGED para a síntese.
