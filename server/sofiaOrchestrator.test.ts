@@ -9,6 +9,7 @@ const dbMock = vi.hoisted(() => ({
   replaceAgentEligibilityPool: vi.fn(),
   getFirstEligibleAgentFromPool: vi.fn(),
   removeAgentFromEligibilityPool: vi.fn(),
+  consumeAgentFromEligibilityPool: vi.fn(),
   getAgentById: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
   getTaskStatusNameById: vi.fn(),
@@ -128,6 +129,7 @@ describe("SofiaOrchestrator.startTask", () => {
     dbMock.replaceAgentEligibilityPool.mockResolvedValue(1);
     dbMock.getFirstEligibleAgentFromPool.mockResolvedValue(6);
     dbMock.removeAgentFromEligibilityPool.mockResolvedValue(undefined);
+    dbMock.consumeAgentFromEligibilityPool.mockResolvedValue(true);
     dbMock.getAgentById.mockResolvedValue({ id: 6, creditsRemaining: 300 });
     dbMock.getAllAgentsGlobal.mockResolvedValue([{
       id: 6, ownerId: 5, status: "online", connectionStatus: "connected",
