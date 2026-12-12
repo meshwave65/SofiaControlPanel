@@ -165,7 +165,11 @@ export class SofiaOrchestrator {
         });
       }
 
-      await db.replaceAgentEligibilityPool(entries);
+      await db.replaceAgentEligibilityPool(entries, {
+        progress: progressStatusId,
+        dispatched: dispatchedStatusId,
+        staged: stagedStatusId,
+      });
       agentPoolReady = true;
       const eligibleCount = entries.filter((entry) => entry.reservedTaskId === null).length;
       console.log(`[AgentPool] Fila persistida atualizada: ${agents.length} agentes; ${eligibleCount} elegíveis; ${entries.length - eligibleCount} reservas por tarefa.`);
@@ -212,6 +216,7 @@ export class SofiaOrchestrator {
         console.warn(`[Orchestrator] Retomada bloqueada para missão ${task.id}: TR validado não está elegível.`);
         continue;
       }
+      if (task.agentId == null) continue;
       const current = await db.getAgentById(task.agentId);
       if (!current) continue;
       let currentCredits = 0;
@@ -232,6 +237,8 @@ export class SofiaOrchestrator {
       await this.markAgentUnavailable(current.id);
       const replacementAgentId = await this.getFirstEligibleAgentId(poolOwnerId);
       if (!replacementAgentId || replacementAgentId === current.id) continue;
+      const replacementConsumed = await db.consumeAgentFromEligibilityPool(poolOwnerId, replacementAgentId);
+      if (!replacementConsumed) continue;
 
       const checkpoint = await getManusCheckpoint(task).catch(() => "");
       await db.reassignTaskAgent(task.id, replacementAgentId);
