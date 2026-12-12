@@ -261,7 +261,20 @@ async function dispatchWaitingTasks() {
 
     for (const task of tasks) {
       try {
-        await SofiaOrchestrator.startTask(task.id);
+        // ACTION_PLAN leaf tasks require the persisted unit idempotency key.
+        // Use the same authorization lookup as the internal dispatch callback;
+        // never fall back to an unkeyed startTask call for approved units.
+        const authorization = await db.inspectTaskDispatchAuthorization(task.id);
+        if (!authorization.authorized) {
+          console.warn(
+            `[Heartbeat] Despacho da tarefa ${task.id} bloqueado pela governança: ${authorization.reason ?? "autorização não comprovada"}.`,
+          );
+          continue;
+        }
+        await SofiaOrchestrator.startTask(
+          task.id,
+          authorization.idempotencyKey ?? undefined,
+        );
       } catch (error) {
         console.warn(`[Heartbeat] Falha ao retomar missão aguardando ${task.id}:`, error instanceof Error ? error.message : error);
       }
