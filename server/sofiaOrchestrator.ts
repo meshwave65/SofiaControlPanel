@@ -95,14 +95,6 @@ export class SofiaOrchestrator {
       const platformOwner = platformOwnerOpenId ? await db.getUserByOpenId(platformOwnerOpenId) : null;
       systemPoolOwnerIdCache = platformOwner?.id ?? null;
 
-      const byOwner = new Map<number, any[]>();
-      for (const agent of agents as any[]) {
-        const ownerId = Number(agent.ownerId);
-        const ownerAgents = byOwner.get(ownerId) ?? [];
-        ownerAgents.push(agent);
-        byOwner.set(ownerId, ownerAgents);
-      }
-
       const refreshedAt = new Date();
       const entries: Array<{
         ownerId: number;
@@ -112,73 +104,70 @@ export class SofiaOrchestrator {
         reservedTaskId: number | null;
         refreshedAt: Date;
       }> = [];
+      const agentsById = new Map<number, any>(
+        (agents as any[]).map((agent: any) => [Number(agent.id), agent]),
+      );
+      const reservedAgentIds = new Set<number>();
 
-      for (const [ownerId, ownerAgents] of Array.from(byOwner.entries())) {
-        const byId = new Map<number, any>(ownerAgents.map((agent: any) => [Number(agent.id), agent]));
-        const reservedAgentIds = new Set<number>();
-
-        // Preserve explicit task reservations as task-scoped queue rows. A
-        // pinned agent is never exposed to another mission's general queue.
-        for (const task of reservedTasks) {
-          const taskPoolOwnerId = task.creatorType === "system"
-            ? (task.ownerUserId ?? systemPoolOwnerIdCache)
-            : (task.ownerUserId ?? task.createdBy);
-          if (taskPoolOwnerId == null || Number(taskPoolOwnerId) !== ownerId) continue;
-          const id = Number(task.agentId);
-          const agent = byId.get(id);
-          const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
-          const canHonor = Boolean(agent)
-            && agent.status === "online"
-            && agent.connectionStatus === "connected"
-            && Boolean(agent.manusToken)
-            && credentialReadyAgentIds.has(id)
-            && credits !== null && Number.isFinite(credits) && credits > 0
-            && !busyAgentIds.has(id)
-            && !pendingDispatchAgentIds.has(id)
-            && !reservedAgentIds.has(id);
-          if (!canHonor) continue;
-          entries.push({
-            ownerId,
-            agentId: id,
-            rank: 0,
-            creditsRemaining: String(credits),
-            reservedTaskId: Number(task.id),
-            refreshedAt,
-          });
-          reservedAgentIds.add(id);
-        }
-
-        const eligible = ownerAgents.filter((agent: any) => {
-          const id = Number(agent.id);
-          const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
-          return agent.status === "online"
-            && agent.connectionStatus === "connected"
-            && Boolean(agent.manusToken)
-            && credentialReadyAgentIds.has(id)
-            && credits !== null && Number.isFinite(credits) && credits > 0
-            && !busyAgentIds.has(id)
-            && !pendingDispatchAgentIds.has(id)
-            && !reservedAgentIds.has(id);
+      // Explicitly pinned missions reserve their chosen agent, without
+      // comparing the mission creator/owner to the agent owner.
+      for (const task of reservedTasks) {
+        const id = Number(task.agentId);
+        const agent = agentsById.get(id);
+        const credits = agent?.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+        const canHonor = Boolean(agent)
+          && agent.status === "online"
+          && agent.connectionStatus === "connected"
+          && Boolean(agent.manusToken)
+          && credentialReadyAgentIds.has(id)
+          && credits !== null && Number.isFinite(credits) && credits > 0
+          && !busyAgentIds.has(id)
+          && !pendingDispatchAgentIds.has(id)
+          && !reservedAgentIds.has(id);
+        if (!canHonor) continue;
+        entries.push({
+          ownerId: Number(agent.ownerId),
+          agentId: id,
+          rank: 0,
+          creditsRemaining: String(credits),
+          reservedTaskId: Number(task.id),
+          refreshedAt,
         });
-        eligible.sort((left: any, right: any) => {
-          const delta = Number(right.creditsRemaining) - Number(left.creditsRemaining);
-          if (delta !== 0) return delta;
-          const leftUpdated = left.creditsUpdatedAt ? new Date(left.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
-          const rightUpdated = right.creditsUpdatedAt ? new Date(right.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
-          return leftUpdated - rightUpdated || Number(left.id) - Number(right.id);
-        });
-
-        eligible.forEach((agent: any, index: number) => {
-          entries.push({
-            ownerId,
-            agentId: Number(agent.id),
-            rank: index + 1,
-            creditsRemaining: String(agent.creditsRemaining),
-            reservedTaskId: null,
-            refreshedAt,
-          });
-        });
+        reservedAgentIds.add(id);
       }
+
+      // One global operational queue: every online agent with positive
+      // known credits competes in the same descending-credit order.
+      const eligible = (agents as any[]).filter((agent: any) => {
+        const id = Number(agent.id);
+        const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
+        return agent.status === "online"
+          && agent.connectionStatus === "connected"
+          && Boolean(agent.manusToken)
+          && credentialReadyAgentIds.has(id)
+          && credits !== null && Number.isFinite(credits) && credits > 0
+          && !busyAgentIds.has(id)
+          && !pendingDispatchAgentIds.has(id)
+          && !reservedAgentIds.has(id);
+      });
+      eligible.sort((left: any, right: any) => {
+        const delta = Number(right.creditsRemaining) - Number(left.creditsRemaining);
+        if (delta !== 0) return delta;
+        const leftUpdated = left.creditsUpdatedAt ? new Date(left.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
+        const rightUpdated = right.creditsUpdatedAt ? new Date(right.creditsUpdatedAt).getTime() : Number.NEGATIVE_INFINITY;
+        return leftUpdated - rightUpdated || Number(left.id) - Number(right.id);
+      });
+
+      eligible.forEach((agent: any, index: number) => {
+        entries.push({
+          ownerId: Number(agent.ownerId),
+          agentId: Number(agent.id),
+          rank: index + 1,
+          creditsRemaining: String(agent.creditsRemaining),
+          reservedTaskId: null,
+          refreshedAt,
+        });
+      });
 
       await db.replaceAgentEligibilityPool(entries, {
         progress: progressStatusId,
