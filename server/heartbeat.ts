@@ -1,7 +1,7 @@
 import * as db from "./db";
 import { notifyOwner } from "./_core/notification";
 import { invokeLLM } from "./_core/llm";
-import { syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncDispatchedManusTasks, syncRunningManusTasks } from "./manusExecutionService";
+import { syncActiveManusConversations, syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncDispatchedManusTasks, syncRunningManusTasks } from "./manusExecutionService";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
@@ -41,6 +41,7 @@ export function isGitHubMirrorRetryCandidate(
 let heartbeatInterval: NodeJS.Timeout | null = null;
 let creditCheckInterval: NodeJS.Timeout | null = null;
 let agentPoolInterval: NodeJS.Timeout | null = null;
+let conversationSyncInterval: NodeJS.Timeout | null = null;
 
 /**
  * Inicia o sistema de heartbeat
@@ -58,6 +59,18 @@ export async function startHeartbeatSystem() {
       console.error("[Heartbeat] Erro ao atualizar inventário de agentes elegíveis:", error);
     }
   }, 60000);
+
+  // Sincronizar conversas Manus continuamente, sem depender da tela aberta.
+  void syncActiveManusConversations().catch((error) => {
+    console.error("[Heartbeat] Falha na sincronização inicial das conversas Manus:", error);
+  });
+  conversationSyncInterval = setInterval(async () => {
+    try {
+      await syncActiveManusConversations();
+    } catch (error) {
+      console.error("[Heartbeat] Erro na sincronização contínua das conversas Manus:", error);
+    }
+  }, 5000);
 
   // Verificar agentes offline a cada 30 segundos
   heartbeatInterval = setInterval(async () => {
@@ -99,6 +112,7 @@ export function stopHeartbeatSystem() {
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   if (creditCheckInterval) clearInterval(creditCheckInterval);
   if (agentPoolInterval) clearInterval(agentPoolInterval);
+  if (conversationSyncInterval) clearInterval(conversationSyncInterval);
   console.log("[Heartbeat] Sistema parado");
 }
 
