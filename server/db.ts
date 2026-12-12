@@ -948,7 +948,6 @@ export async function reserveStagedTaskForAgent(
   stagedStatusId: number,
   dispatchedStatusId: number,
   agentId: number,
-  poolOwnerId: number,
 ) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
@@ -982,7 +981,6 @@ export async function reserveStagedTaskForAgent(
         : isNull(agentEligibilityPool.reservedTaskId);
       const [consumedEntry] = await tx.delete(agentEligibilityPool)
         .where(and(
-          eq(agentEligibilityPool.ownerId, poolOwnerId),
           eq(agentEligibilityPool.agentId, agentId),
           poolCondition,
         ))
@@ -1810,21 +1808,18 @@ export async function replaceAgentEligibilityPool(
 }
 
 /** Reads exactly one row: the highest-credit eligible agent (or task pin). */
-export async function getFirstEligibleAgentFromPool(ownerId: number, reservedTaskId?: number) {
+export async function getFirstEligibleAgentFromPool(_ownerId?: number, reservedTaskId?: number) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
-  const conditions = [
-    eq(agentEligibilityPool.ownerId, ownerId),
-    reservedTaskId == null
-      ? isNull(agentEligibilityPool.reservedTaskId)
-      : eq(agentEligibilityPool.reservedTaskId, reservedTaskId),
-  ];
+  const poolCondition = reservedTaskId == null
+    ? isNull(agentEligibilityPool.reservedTaskId)
+    : eq(agentEligibilityPool.reservedTaskId, reservedTaskId);
   const [entry] = await database.select({
     agentId: agentEligibilityPool.agentId,
   }).from(agentEligibilityPool)
-    .where(and(...conditions))
-    .orderBy(asc(agentEligibilityPool.rank), desc(agentEligibilityPool.creditsRemaining), asc(agentEligibilityPool.agentId))
+    .where(poolCondition)
+    .orderBy(desc(agentEligibilityPool.creditsRemaining), asc(agentEligibilityPool.agentId))
     .limit(1);
   return entry?.agentId ?? null;
 }
@@ -1840,13 +1835,12 @@ export async function removeAgentFromEligibilityPool(agentId: number) {
 }
 
 /** Atomically consumes rank-1 when transferring an interrupted task to a replacement. */
-export async function consumeAgentFromEligibilityPool(ownerId: number, agentId: number) {
+export async function consumeAgentFromEligibilityPool(agentId: number) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
   return database.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
     const [consumed] = await tx.delete(agentEligibilityPool).where(and(
-      eq(agentEligibilityPool.ownerId, ownerId),
       eq(agentEligibilityPool.agentId, agentId),
       isNull(agentEligibilityPool.reservedTaskId),
     )).returning({ id: agentEligibilityPool.id });
