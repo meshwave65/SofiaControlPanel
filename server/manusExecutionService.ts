@@ -61,6 +61,12 @@ export type ManusMessageEvent = {
     attachments?: ManusAttachment[];
   };
   error_message?: { content?: string; error_type?: string };
+  status_update?: { agent_status?: string; brief?: string; description?: string };
+  tool_used?: { tool?: string; brief?: string; description?: string };
+  plan_update?: { steps?: Array<{ status?: string; title?: string }> };
+  new_plan_step?: { title?: string };
+  structured_output_result?: { success?: boolean; error?: string | null };
+  addon_interaction?: { title?: string; sensitive?: boolean; info?: { message?: string } };
 };
 type ManusMessagesResponse = ManusTaskResponse & {
   messages?: ManusMessageEvent[];
@@ -488,7 +494,7 @@ export async function resumeManusTask(task: NonNullable<LocalTask>) {
 
 async function listManusMessages(
   task: NonNullable<LocalTask>,
-  options: { limit?: number; allPages?: boolean } = {},
+  options: { limit?: number; allPages?: boolean; verbose?: boolean } = {},
 ) {
   if (!task.agentId || !task.manusTaskId) return [];
   const credentials = await db.getManusCredentialsForAgent(task.agentId);
@@ -502,6 +508,7 @@ async function listManusMessages(
   for (let page = 0; page < (options.allPages ? 100 : 1); page += 1) {
     const params = new URLSearchParams({ task_id: task.manusTaskId, order: "desc", limit: String(limit) });
     if (cursor) params.set("cursor", cursor);
+    if (options.verbose) params.set("verbose", "true");
     const response = await manusRequest<ManusMessagesResponse>(
       credentials.manusToken,
       `/task.listMessages?${params.toString()}`,
@@ -689,7 +696,7 @@ async function syncOneManusConversation(
   conversationSyncLastAttemptAt.set(executionTask.id, Date.now());
 
   const pending = (async () => {
-    const events = await listManusMessages(executionTask, { limit: 200, allPages });
+    const events = await listManusMessages(executionTask, { limit: 200, allPages, verbose: true });
     const result = await persistManusConversationMessages(executionTask, events, conversationTaskId);
     await db.updateTaskExecution(executionTask.id, {});
     if (result.persisted > 0) {
@@ -813,6 +820,39 @@ export async function persistManusConversationMessages(
       typeId = assistantTypeId;
     } else if (event.type === "error_message") {
       content = String(event.error_message?.content || "");
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "status_update") {
+      const status = String(event.status_update?.agent_status || "unknown").toUpperCase();
+      const detail = event.status_update?.brief || event.status_update?.description;
+      content = `Estado Manus: ${status}${detail ? `\\n${detail}` : ""}`;
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "tool_used") {
+      const tool = event.tool_used?.tool || "ferramenta";
+      const detail = event.tool_used?.brief || event.tool_used?.description;
+      content = `Ação Manus: ${tool}${detail ? ` — ${detail}` : ""}`;
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "plan_update") {
+      const steps = (event.plan_update?.steps || []).slice(0, 30);
+      content = steps.length
+        ? "Plano de execução atualizado:\\n" + steps.map((step) => `- [${step.status || "sem estado"}] ${step.title || "Etapa sem título"}`).join("\\n")
+        : "Plano de execução atualizado.";
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "new_plan_step") {
+      content = `Nova etapa no plano Manus: ${event.new_plan_step?.title || "Etapa sem título"}`;
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "structured_output_result") {
+      content = event.structured_output_result?.success
+        ? "Resultado estruturado da Manus concluído."
+        : `Falha no resultado estruturado da Manus.${event.structured_output_result?.error ? `\\n${event.structured_output_result.error}` : ""}`;
+      isAssistant = true;
+      typeId = assistantTypeId;
+    } else if (event.type === "addon_interaction" && !event.addon_interaction?.sensitive) {
+      content = event.addon_interaction?.title || event.addon_interaction?.info?.message || "A Manus solicitou uma interação.";
       isAssistant = true;
       typeId = assistantTypeId;
     } else {
@@ -1334,8 +1374,9 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     try {
       messages = await listManusMessages(task, {
         limit: 200,
-        // Preserve the complete Manus conversation, not only the latest page.
+        // Include visible activity events (tool use and plan updates), but never reasoning.
         allPages: true,
+        verbose: true,
       });
       messagesAvailable = true;
       try {
