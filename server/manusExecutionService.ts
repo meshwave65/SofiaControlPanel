@@ -1431,6 +1431,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (task.manusStatus === "dispatched" && normalizedStatus === "running") {
     await db.updateTaskExecution(task.id, {
       manusStatus: "running",
+      continuationContext: null,
       completedAt: null,
     });
     await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PROGRESS"));
@@ -1441,6 +1442,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     const progressStatusId = await db.getTaskStatusIdByName("PROGRESS");
     await db.updateTaskExecution(task.id, {
       manusStatus: "running",
+      continuationContext: null,
       completedAt: null,
     });
     await updateTaskStatusAndMirror(task.id, progressStatusId);
@@ -1644,6 +1646,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
 
   await db.updateTaskExecution(task.id, {
     manusStatus: persistedManusStatus,
+    continuationContext: normalizedStatus === "running" || isDone ? null : undefined,
     creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
     completedAt: isDone || isFailed ? new Date() : waitingForCredits ? null : undefined,
   });

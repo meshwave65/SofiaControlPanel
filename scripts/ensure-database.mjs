@@ -124,6 +124,14 @@ try {
     sql.unsafe(agentBusyAcceptanceMigration),
   );
 
+  const taskContinuationContextMigration = await readFile(
+    new URL("../drizzle/0029_task_continuation_context.sql", import.meta.url),
+    "utf8",
+  );
+  await runStep("Persist task continuation checkpoints across dispatch retries", () =>
+    sql.unsafe(taskContinuationContextMigration),
+  );
+
   const activityLogMigration = await readFile(
     new URL("../drizzle/0008_activity_logs_optional_agent.sql", import.meta.url),
     "utf8",

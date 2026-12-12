@@ -1092,6 +1092,7 @@ export async function requeueTaskAfterDispatchFailure(
 export async function updateTaskExecution(id: number, data: {
   manusTaskId?: string | null;
   manusStatus?: string;
+  continuationContext?: string | null;
   creditsUsed?: number | null;
   completedAt?: Date | null;
 }) {
@@ -1626,6 +1627,8 @@ export async function getInterruptedTasksForRecovery() {
   const db = await getDb();
   if (!db) return [];
 
+  // Automatic recovery is limited to explicitly approved Action Plan units.
+  // Legacy/root tasks and unapproved work remain untouched for audit/governance.
   return db.select({
     id: tasks.id,
     agentId: tasks.agentId,
@@ -1641,12 +1644,19 @@ export async function getInterruptedTasksForRecovery() {
   }).from(tasks)
     .innerJoin(taskStatuses, eq(tasks.statusId, taskStatuses.id))
     .innerJoin(agents, eq(tasks.agentId, agents.id))
+    .innerJoin(missionActionUnits, and(
+      eq(missionActionUnits.operationalTaskId, tasks.id),
+      eq(missionActionUnits.missionTaskId, tasks.parentTaskId),
+    ))
     .where(and(
       eq(taskStatuses.name, "PAUSED"),
       eq(tasks.manusStatus, "execution_interrupted"),
       eq(tasks.agentPinned, false),
       isNotNull(tasks.agentId),
       isNotNull(tasks.manusTaskId),
+      inArray(missionActionUnits.state, ["READY_FOR_DISPATCH", "APPROVED"]),
+      isNotNull(missionActionUnits.approvalUserId),
+      isNotNull(missionActionUnits.approvedAt),
     ))
     .orderBy(asc(tasks.updatedAt), asc(tasks.id));
 }
@@ -1655,7 +1665,7 @@ export async function getInterruptedTasksForRecovery() {
  * Cross-instance recovery claim. Only one monitor can move a confirmed
  * interrupted task from PAUSED to STAGED and release its unavailable agent.
  */
-export async function claimInterruptedTaskForRecovery(taskId: number, previousAgentId: number, stagedStatusId: number) {
+export async function claimInterruptedTaskForRecovery(taskId: number, previousAgentId: number, stagedStatusId: number, continuationContext: string) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
 
@@ -1668,6 +1678,10 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
     }).from(tasks)
       .innerJoin(taskStatuses, eq(tasks.statusId, taskStatuses.id))
       .innerJoin(agents, eq(tasks.agentId, agents.id))
+      .innerJoin(missionActionUnits, and(
+        eq(missionActionUnits.operationalTaskId, tasks.id),
+        eq(missionActionUnits.missionTaskId, tasks.parentTaskId),
+      ))
       .where(and(
         eq(tasks.id, taskId),
         eq(tasks.agentId, previousAgentId),
@@ -1675,7 +1689,9 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
         eq(tasks.manusStatus, "execution_interrupted"),
         isNotNull(tasks.manusTaskId),
         eq(taskStatuses.name, "PAUSED"),
-        inArray(agents.status, ["offline", "paused"]),
+        inArray(missionActionUnits.state, ["READY_FOR_DISPATCH", "APPROVED"]),
+        isNotNull(missionActionUnits.approvalUserId),
+        isNotNull(missionActionUnits.approvedAt),
       ))
       .for("update");
     if (!candidate) return null;
@@ -1686,6 +1702,7 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
       agentPinned: false,
       manusTaskId: null,
       manusStatus: "dispatch_pending",
+      continuationContext,
       completedAt: null,
       updatedAt: new Date(),
     }).where(and(

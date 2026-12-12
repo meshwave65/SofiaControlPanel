@@ -164,6 +164,7 @@ describe("SofiaOrchestrator.startTask", () => {
       agentId: null,
       manusTaskId: null,
       manusStatus: "dispatch_pending",
+      continuationContext: "Checkpoint confirmado da execução anterior.",
     };
     const claimedRecoveryTask = {
       ...stagedRecoveryTask,
@@ -192,7 +193,12 @@ describe("SofiaOrchestrator.startTask", () => {
       waitingForAgent: false,
       executionSubmitted: true,
     }]);
-    expect(dbMock.claimInterruptedTaskForRecovery).toHaveBeenCalledWith(44, 7, 1);
+    expect(dbMock.claimInterruptedTaskForRecovery).toHaveBeenCalledWith(
+      44,
+      7,
+      1,
+      "Checkpoint confirmado da execução anterior.",
+    );
     expect(dbMock.updateTaskExecution).not.toHaveBeenCalled();
     expect(dbMock.reassignTaskAgent).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
