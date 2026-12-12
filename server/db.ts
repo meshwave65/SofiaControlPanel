@@ -1349,7 +1349,7 @@ export async function reconcileManusOutboundMessage(data: {
 
   if (!candidate) return false;
   const updated = await database.update(messages)
-    .set({ origin: "external", externalMessageId: data.externalMessageId })
+    .set({ externalMessageId: data.externalMessageId })
     .where(and(eq(messages.id, candidate.id), isNull(messages.externalMessageId)))
     .returning({ id: messages.id });
   return updated.length > 0;
