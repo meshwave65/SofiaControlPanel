@@ -9,6 +9,7 @@ const migrationPaths = [
   "../drizzle/0025_root_mission_child_orchestration.sql",
   "../drizzle/0026_dispatch_pool_reservation.sql",
   "../drizzle/0027_agent_eligibility_pool.sql",
+  "../drizzle/0028_agent_busy_after_acceptance.sql",
 ];
 
 const positions = migrationPaths.map((path) => startup.indexOf(path));
