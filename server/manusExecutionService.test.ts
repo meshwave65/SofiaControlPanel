@@ -410,7 +410,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(missionPrompt).toContain('"missionKind":"NOVA MISSÃO"');
     expect(missionPrompt).toContain('"existingOperationalArtifactTypes":[]');
     expect(missionPrompt).toContain('"frPresent":false');
-    expect(missionPrompt).toContain('DOCS:\\n[{"type":"TR","key":"TR"');
+    expect(missionPrompt).toContain('DOCS:\n[{"type":"TR","key":"TR"');
     expect(missionPrompt).not.toContain('"type":"FR"');
     expect(missionPrompt).toContain('"initialProtocolMissing":["CHECKPOINT","HANDOFF","BLUEPRINT","FR","FOR","ACTION_PLAN"]');
     const initialOrder = ["CHECKPOINT, HANDOFF-INITIAL", "BP READY vinculado ao TR, ACTION_PLAN", "FR DRAFT vinculado ao TR", "FOR DRAFT"];
