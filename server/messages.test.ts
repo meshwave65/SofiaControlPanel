@@ -20,6 +20,10 @@ const dbMock = vi.hoisted(() => ({
   getAgentsByOwnerId: vi.fn(),
   getAllAgentsGlobal: vi.fn(),
   getAllTasksGlobal: vi.fn(),
+  getUserByOpenId: vi.fn(),
+  getAgentPoolTaskReservations: vi.fn(),
+  replaceAgentEligibilityPool: vi.fn(),
+  getFirstEligibleAgentFromPool: vi.fn(),
   getManusCredentialsForAgent: vi.fn(),
   inspectTaskAgentEligibility: vi.fn(),
   getTaskStatusIdByName: vi.fn(),
@@ -68,6 +72,10 @@ describe("messages.create — persistência e resposta Sofia", () => {
     dbMock.getAgentsByOwnerId.mockResolvedValue([]);
     dbMock.getAllAgentsGlobal.mockResolvedValue([]);
     dbMock.getAllTasksGlobal.mockResolvedValue([]);
+    dbMock.getUserByOpenId.mockResolvedValue(null);
+    dbMock.getAgentPoolTaskReservations.mockResolvedValue([]);
+    dbMock.replaceAgentEligibilityPool.mockResolvedValue(0);
+    dbMock.getFirstEligibleAgentFromPool.mockResolvedValue(null);
     dbMock.getManusCredentialsForAgent.mockResolvedValue({ manusToken: "fixture-manus-token" });
     dbMock.inspectTaskAgentEligibility.mockResolvedValue({
       observedAt: "2026-11-14T12:00:00.000Z",
@@ -698,9 +706,10 @@ describe("messages.create — persistência e resposta Sofia", () => {
       { id: 7, ownerId: 152, status: "online", connectionStatus: "connected", manusToken: "encrypted-7", creditsRemaining: 100, dispatchBusy: false },
       { id: 8, ownerId: 152, status: "online", connectionStatus: "connected", manusToken: "encrypted-8", creditsRemaining: 50, dispatchBusy: false },
     ]);
-    dbMock.getAllTasksGlobal.mockResolvedValue([
-      { id: 88, createdBy: 152, ownerUserId: 152, statusId: 2, agentId: 8 },
+    dbMock.getAgentPoolTaskReservations.mockResolvedValue([
+      { id: 88, createdBy: 152, ownerUserId: 152, creatorType: "user", statusId: 2, agentId: 8, agentPinned: false },
     ]);
+    dbMock.getFirstEligibleAgentFromPool.mockResolvedValue(7);
     dbMock.getTaskStatusIdByName.mockImplementation(async (name: string) => ({ STAGED: 1, PROGRESS: 2, DISPATCHED: 3 }[name] ?? 4));
     dbMock.getTaskById.mockResolvedValue({
       id: 19,
@@ -711,44 +720,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
       agentId: null,
       agentPinned: false,
     });
-    dbMock.inspectTaskAgentEligibility.mockResolvedValue({
-      observedAt: "2026-11-14T12:00:00.000Z",
-      task: {
-        taskId: 19,
-        ownerId: 152,
-        status: "STAGED",
-        assignedAgentId: null,
-        agentPinned: false,
-        assignmentMode: "AUTOMATIC",
-      },
-      candidates: [
-        {
-          agentId: 7,
-          name: "Agente elegível",
-          status: "online",
-          connectionStatus: "connected",
-          hasCredential: true,
-          hasPositiveCredits: true,
-          creditSnapshotFresh: true,
-          hasNoProgressTask: true,
-          eligible: true,
-          reasons: [],
-        },
-        {
-          agentId: 8,
-          name: "Agente ocupado",
-          status: "online",
-          connectionStatus: "connected",
-          hasCredential: true,
-          hasPositiveCredits: true,
-          creditSnapshotFresh: true,
-          hasNoProgressTask: false,
-          eligible: false,
-          reasons: ["agent_has_progress_task"],
-        },
-      ],
-      interpretationLimits: ["O snapshot não reserva agentes."],
-    });
+
     invokeLLMMock
       .mockResolvedValueOnce({
         choices: [{
@@ -764,7 +736,7 @@ describe("messages.create — persistência e resposta Sofia", () => {
         }],
       })
       .mockResolvedValueOnce({
-        choices: [{ message: { role: "assistant", content: "O agente 7 atende aos critérios; o agente 8 está ocupado." } }],
+        choices: [{ message: { role: "assistant", content: "O agente 7 é o primeiro da fila de elegibilidade." } }],
       });
 
     const result = await appRouter.createCaller(context).messages.create({
@@ -773,18 +745,21 @@ describe("messages.create — persistência e resposta Sofia", () => {
       content: "Quais agentes estão elegíveis para esta tarefa?",
     });
 
-    expect(dbMock.inspectTaskAgentEligibility).toHaveBeenCalledWith(19, 152);
+    expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(152, undefined);
+    expect(dbMock.inspectTaskAgentEligibility).not.toHaveBeenCalled();
     expect(invokeLLMMock).toHaveBeenCalledTimes(2);
     const followUpMessages = invokeLLMMock.mock.calls[1][0].messages;
     const toolContext = followUpMessages[followUpMessages.length - 1].content;
-    expect(toolContext).toContain('"eligibleAgentIdsInPoolOrder":[7]');
-    expect(toolContext).toContain("agent_has_progress_task");
+    expect(toolContext).toContain('"firstEligibleAgentId":7');
+    expect(toolContext).toContain('"hasEligibleAgent":true');
+    expect(toolContext).toContain("first_row_only");
+    expect(toolContext).not.toContain('"agentId":8');
     expect(toolContext).not.toContain("manusToken");
     expect(toolContext).not.toContain("MUST_NOT_LEAK");
     expect(sendManusMessageAndWaitMock).not.toHaveBeenCalled();
     expect(result.responseStatus).toBe("replied");
     expect(dbMock.createMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      content: "O agente 7 atende aos critérios; o agente 8 está ocupado.",
+      content: "O agente 7 é o primeiro da fila de elegibilidade.",
       isAssistant: true,
     }));
     expect(result.reply).toMatchObject({ id: 101, isAssistant: true });
