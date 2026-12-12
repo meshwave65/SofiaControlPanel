@@ -10,7 +10,7 @@
 | WP26.1 — Baseline MeshWave | PARTIAL | [OR-WP26.1](./operational_reports/OR-WP26.1-2026-11-16.md) | Baseline live 80 blocos/80 transações; ledgers reconciliados estruturalmente; inventário global complementar pendente |
 | WP26.2 — Catálogo Ethereum/EVM | DONE | [OR-WP26.2](./operational_reports/OR-WP26.2-2026-11-16.md) | Catálogo técnico inicial com fontes primárias |
 | WP26.3 — PoUW e consenso | DONE | [OR-WP26.3](./operational_reports/OR-WP26.3-2026-11-16.md) | Separação conceitual e análise de ameaças concluídas |
-| WP26.4 — Equivalências e gaps | IN PROGRESS — etapa estrutural recuperada; etapas operacional e síntese pendentes | [OR estrutural recuperado 12/12](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md); [OR inicial](./operational_reports/OR-WP26.4-2026-11-16.md); [teste da skill composta](./operational_reports/OR-20261117-0006.md) | Baseline live atualizado; arquitetura atual, wallets, UMS/MWN, MW-Ex e PoUW inventariados. Não escolhe A–F nem encerra WP26.4 |
+| WP26.4 — Equivalências e gaps | IN PROGRESS — etapas estrutural e operacional recuperadas; síntese pendente | [OR estrutural 12/12](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md); [OR operacional 12/12](./operational_reports/OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md); [OR inicial](./operational_reports/OR-WP26.4-2026-11-16.md); [teste da skill composta](./operational_reports/OR-20261117-0006.md) | Baseline live atualizado; arquitetura atual, wallets, UMS/MWN, MW-Ex e PoUW inventariados. Não escolhe A–F nem encerra WP26.4 |
 | WP26.5 — Comparação A–F | BLOCKED | — | Depende da conclusão do WP26.4 |
 | WP26.6 — Arquitetura-alvo | BLOCKED | — | Depende do WP26.5 |
 | WP26.7 — Impactos e riscos | BLOCKED | — | Depende de WP26.1, WP26.5 e WP26.6 |
@@ -22,7 +22,15 @@
 - O entregável estrutural foi recuperado em relatório Markdown individual, vinculado à MISSION_0026.
 - Baseline live: 87 blocos/87 transações; 147 lançamentos no ledger de contas; 31 transações e 36 lançamentos MW-Ex; zero ordens e fills; consenso single-operator e canonical=false.
 - O relatório separa o MVP custodial MW-Ex de um motor de ordens automatizado e registra a divergência histórica MWC/MWN.
-- WP26.4 continua IN PROGRESS até a etapa operacional e a síntese.
+- WP26.4 continua IN PROGRESS até a síntese.
+
+## Etapa operacional — 2026-12-12
+
+- O OR operacional foi publicado como documento Markdown individual no SCP, derivado do TR VALIDATED.
+- 26 conversões UMS↔MWN têm evento de cadeia e lançamentos correspondentes; cinco transferências MWN têm dupla entrada no ledger MW-Ex, sem evento de cadeia.
+- FIAT tem confirmação administrativa e ledger; o motor de ordens permanece não conectado, com zero ordens/fills/reservas.
+- Achados de controle: crédito administrativo MWN sem validação direta de evento de provedor; modos de settlement UMS/HYBRID_UMS incompatíveis com a guarda atual do ledger; permissões residuais de RPCs legadas e anon; reversão de conversões não coberta. Nenhuma alteração aplicada.
+- O registro SCP-TASK-000030 permanece STAGED; SCP-TASK-000031 permanece STAGED para síntese.
 
 ## Integração de skills — 2026-11-17
 
@@ -33,7 +41,7 @@
 ## Bloqueios e observações ativos
 
 1. WP26.1 permanece PARTIAL pelo inventário global complementar; o baseline e a reconciliação estrutural são suficientes para o trabalho do WP26.4.
-2. WP26.4 está em andamento; a matriz inicial não escolhe arquitetura final nem autoriza implementação.
+2. WP26.4 está em andamento; as etapas estrutural e operacional têm ORs publicados, mas a síntese ainda falta. A matriz não escolhe arquitetura final nem autoriza implementação.
 3. SCP-TASK-000027 (task id 28) consta PROGRESS no banco em 12/12, sem agente atribuído; documentos anteriores ainda registram PAUSED/STAGED. Nenhum despacho foi realizado.
 4. O arquivo espelho missions/SCP-TASK-000027.md ainda não existe e githubSyncStatus permanece pending.
 5. Replicação MeshWalker não é bloqueador; só reavaliar se houver requisito concreto de armazenamento distribuído para dados off-chain.
