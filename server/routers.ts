@@ -1079,14 +1079,25 @@ export const appRouter = router({
         // only queues the approved mission for an eligible agent.
         await db.updateTaskStatus(input.taskId, stagedStatusId);
         await db.updateTaskExecution(input.taskId, { manusStatus: "dispatch_pending" });
-        const githubMirror = await mirrorMissionToGitHub(input.taskId);
+
+        // GitHub is a fallback mirror only. A mirror/API/JSON failure must not
+        // roll back or present the already-persisted TR approval as failed.
+        let githubSyncStatus: "synced" | "failed" | "pending" = "pending";
+        try {
+          const githubMirror = await mirrorMissionToGitHub(input.taskId);
+          githubSyncStatus = githubMirror.status === "synced" ? "synced" : "failed";
+        } catch (error) {
+          githubSyncStatus = "failed";
+          console.error("[Tasks] TR validated and dispatch queued; GitHub fallback mirror failed:", error);
+        }
+
         return {
           validatedVersion: validated.version,
           statusId: stagedStatusId,
           manusStatus: "dispatch_pending",
           dispatchQueued: true,
           blueprintResponsibility: "AGENT",
-          githubSyncStatus: githubMirror.status,
+          githubSyncStatus,
         };
       }),
 
