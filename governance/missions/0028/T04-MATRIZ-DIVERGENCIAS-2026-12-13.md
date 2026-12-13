@@ -58,3 +58,17 @@ A matriz e as decisões rastreáveis foram entregues. Além da lacuna dos regist
 ## Próximo passo seguro
 
 Criar unidade específica para mapear a identidade canônica entre os registros legados e os registros operacionais, definir o modelo de vínculo em `missionDocuments` e publicar uma nova versão do OR-T04 alinhada ao relatório integral do GitHub; preservar todas as versões/snapshots. Depois, verificar hashes banco↔GitHub. Não copiar estados nem hashes entre IDs por semelhança textual.
+
+## Revalidação operacional — 2026-12-13T13:44Z
+
+Consulta read-only adicional ao projeto oficial `ufylccbdjfzydbwhpmpp` confirmou:
+
+- O documento nativo `OR-T04-2026-12-13` tem versão 2, `PUBLISHED`, `missionDocumentVersions.id=1694`, publicada em `2026-12-13 13:42:19.392`, hash `537845340d2c24c07bfeab1a3ddc2f7e9900dad3ac588e088707049edc9a9d21`. Seu conteúdo continua sendo um resumo, não o relatório integral no arquivo GitHub. A versão 1 (`id=1677`) permanece preservada.
+- A tarefa filha `SCP-TASK-000150` (id 150) está atualmente `PROGRESS`, vinculada ao pai 51, com `githubPath=missions/SCP-TASK-000150.md`, `githubSha=null` e `githubSyncStatus=failed`. O arquivo indicado não está presente no `main` consultado.
+- O `main` do repositório oficial está no commit `0348634867915441362a4264613205b17598d309`; o arquivo da matriz contém a revisão previamente registrada. A versão local de leitura foi clonada exatamente nesse commit.
+
+| ID | Campo/objeto comparado | Banco vivo | Documento/espelho | Classificação | Decisão | Evidência |
+|---|---|---|---|---|---|---|
+| D-T04-02 | Sincronização do relatório e tarefa executora T04 | OR-T04 v2 está publicado, mas contém apenas resumo; tarefa 150 está `PROGRESS` com sync `failed`, SHA nulo | Repositório `main` contém relatório/matriz completos; não contém `missions/SCP-TASK-000150.md` | Divergência de conteúdo e espelho operacional não sincronizado | Preservar OR v1/v2; encaminhar versão integral por nova versão nativa auditável. Não alterar estado ou SHA da tarefa manualmente | Supabase: `missionDocumentVersions.id=1694`, `tasks.id=150`; GitHub: HEAD acima e ausência do caminho no checkout |
+
+Esta revalidação não altera a conclusão das linhas D-0002-01 a D-0026-04: os três registros legados continuam sem documentos/versionamentos nativos associados, portanto a sincronização banco↔documentos deles continua não confirmada. Também não altera as decisões de preservar IDs, estados, snapshots e proveniência.

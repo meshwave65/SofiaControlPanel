@@ -33,3 +33,10 @@ Próxima unidade deve resolver, com evidência de histórico e relacionamentos, 
 - HEAD oficial confirmado antes desta atualização: `c9b44bd9c8bb606b5aeb0fd24b46338b12f06b0c`, igual a `origin/main`.
 - A consulta read-only confirmou anomalia de caminho/título no id 67 e `legacyMissionId=25` junto a `legacyMissionKey=MISSION_0026` no id 89; ambas foram registradas na matriz, sem correção inferida.
 - Os ids 28/89 continuam distintos; `missionDocuments` permanece vazio para os registros legados alvo; o OR-T04 nativo v1 continua apenas resumo. Critério de sincronização integral permanece bloqueado.
+
+## Revalidação — 2026-12-13T13:44Z
+- ACTION_PLAN nativo v2 (`versionId=1650`) foi revalidado como `APPROVED`, vinculado ao TR v1 e Blueprint v2.
+- O OR-T04 nativo v2 (`versionId=1694`) está `PUBLISHED`, mas seu conteúdo ainda é um resumo; a versão v1 permanece preservada. A divergência em relação ao relatório integral no GitHub continua aberta.
+- A tarefa 150 está em `PROGRESS`, pai 51, com sync GitHub `failed`, SHA nulo e `githubPath=missions/SCP-TASK-000150.md`; o arquivo não está no `main` consultado (`0348634867915441362a4264613205b17598d309`).
+- Os registros 67/75/89 permanecem sem documentos nativos associados; não foram alterados seus IDs, estados, caminhos, SHAs ou vínculos.
+- A matriz recebeu a linha D-T04-02 e a revalidação atual. O critério de sincronização banco-documentos dos três registros-alvo continua bloqueado; manter T04 em andamento, sem `DONE`.
