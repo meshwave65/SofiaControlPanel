@@ -1052,7 +1052,21 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
 
       if (!Array.isArray(payload.documents)) continue;
 
-      for (const item of payload.documents) {
+      const documentOrder: Record<string, number> = {
+        BLUEPRINT: 0,
+        FR: 1,
+        FOR: 2,
+        OR: 3,
+        CHECKPOINT: 4,
+        HANDOFF: 5,
+      };
+      const orderedDocuments = [...payload.documents].sort((a: any, b: any) => {
+        const typeA = typeof a?.type === "string" ? a.type.toUpperCase() : "";
+        const typeB = typeof b?.type === "string" ? b.type.toUpperCase() : "";
+        return (documentOrder[typeA] ?? 2) - (documentOrder[typeB] ?? 2);
+      });
+
+      for (const item of orderedDocuments) {
         const typeKey = typeof item?.type === "string" ? item.type.toUpperCase() : "";
         const documentKey = typeof item?.documentKey === "string" ? item.documentKey.trim() : "";
         const title = typeof item?.title === "string" && item.title.trim()
@@ -1548,14 +1562,18 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     missionContentComplete: false,
     awaitingChildTasks: false,
   };
-  try {
-    if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
-    agentUpdate = await persistMissionAgentUpdates(task, messages);
-    if (agentUpdate.updatedDocuments > 0) {
-      console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
+  if (artifactSyncComplete) {
+    try {
+      if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
+      agentUpdate = await persistMissionAgentUpdates(task, messages);
+      if (agentUpdate.updatedDocuments > 0) {
+        console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
+      }
+    } catch (error) {
+      console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.stack : error);
     }
-  } catch (error) {
-    console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.stack : error);
+  } else {
+    console.warn(`[Manus] Documentos da missão ${task.id} aguardam confirmação da persistência dos anexos; OR/CHECKPOINT/HANDOFF não serão gravados neste ciclo.`);
   }
 
   let isDone = false;
