@@ -1060,11 +1060,16 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
         CHECKPOINT: 4,
         HANDOFF: 5,
       };
-      const orderedDocuments = [...payload.documents].sort((a: any, b: any) => {
-        const typeA = typeof a?.type === "string" ? a.type.toUpperCase() : "";
-        const typeB = typeof b?.type === "string" ? b.type.toUpperCase() : "";
-        return (documentOrder[typeA] ?? 2) - (documentOrder[typeB] ?? 2);
-      });
+      const hasStepOR = payload.documents.some(
+        (item: any) => typeof item?.type === "string" && item.type.toUpperCase() === "OR",
+      );
+      const orderedDocuments = hasStepOR
+        ? [...payload.documents].sort((a: any, b: any) => {
+          const typeA = typeof a?.type === "string" ? a.type.toUpperCase() : "";
+          const typeB = typeof b?.type === "string" ? b.type.toUpperCase() : "";
+          return (documentOrder[typeA] ?? 2) - (documentOrder[typeB] ?? 2);
+        })
+        : payload.documents;
 
       for (const item of orderedDocuments) {
         const typeKey = typeof item?.type === "string" ? item.type.toUpperCase() : "";
