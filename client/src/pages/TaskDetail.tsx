@@ -962,7 +962,7 @@ export default function TaskDetail() {
                       </Button>
                     </div>
                   )}
-                  {task.manusTaskId && currentStatusName === "PAUSED" && ["stopped", "manual_resume_pending"].includes((task.manusStatus ?? "").toLowerCase()) && (
+                  {task.manusTaskId && currentStatusName === "PAUSED" && ["stopped", "manual_resume_pending", "execution_interrupted"].includes((task.manusStatus ?? "").toLowerCase()) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 sm:col-span-2 lg:col-span-3">
                       <p className="text-xs text-muted-foreground">
                         A retomada envia uma instrução à execução Manus e só altera o estado local para PROGRESS após confirmação externa.
