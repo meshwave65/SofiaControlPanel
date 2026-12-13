@@ -32,7 +32,7 @@ Errata à conciliação T04 (MISSION_0028/WP28.4): registrar divergência adicio
 3. A mesma consulta encontrou `tasks.id=28` / `SCP-TASK-000027`, `MISSION_0026`, `PROGRESS`, com espelho próprio `missions/SCP-TASK-000027.md`, SHA `b8e21879b568655fb17a5697598f353a3b8927ea`, `githubSyncStatus=synced`. Não foi fundido com id 89.
 4. Documentos canônicos confirmaram: 0002 tem snapshots `DONE` e `PROGRESS` para escopos distintos; 0010 mantém registro vivo `PROGRESS` enquanto o Blueprint documenta consolidação das fases ARC; 0026 tem estado global `PROGRESS` e registros 28/89 distintos sem prova de identidade canônica.
 5. Nova verificação mostrou que a missão-raiz (`tasks.id=51`) tem `OR-T04-2026-12-13`, `missionDocuments.id=171`, versão 1 PUBLISHED (`missionDocumentVersions.id=1677`), cujo conteúdo nativo é somente a frase-resumo “Relatório operacional atualizado com evidências do banco, documentos canônicos, decisões, limites e pendências.” O hash registrado é `ef24a4b5b7a4eea101ae21dc8525bc2e386888271f153920cf20dd774b20c39d`.
-6. O arquivo do mesmo OR no GitHub `governance/missions/0028/OR-T04-2026-12-13.md` contém relatório integral. A cópia observada tem SHA-256 `4d51b3076f064cc9295cbd80e283e4f6901f11e122dd8d6bb57c5fca8fd2c146`; o `main` foi revalidado em `4f7aff8d3da3dd6bea4d5e07618c321c54d7b588` após a clonagem autenticada.
+6. O arquivo do mesmo OR no GitHub `governance/missions/0028/OR-T04-2026-12-13.md` contém relatório integral. A cópia observada tem SHA-256 `4d51b3076f064cc9295cbd80e283e4f6901f11e122dd8d6bb57c5fca8fd2c146`; o `main` foi revalidado em `88db5a5ecbc0547823074b42e110f49b192b5e85` nesta execução.
 7. O OR original submetido não foi sobrescrito. A matriz foi atualizada para acrescentar `D-T04-01` com a divergência de conteúdo nativo/GitHub, sua origem, hash e correção segura recomendada.
 
 ## Problems and workarounds
@@ -44,7 +44,7 @@ Errata à conciliação T04 (MISSION_0028/WP28.4): registrar divergência adicio
 ## Evidence and uncertainty
 
 - Confirmado ao vivo em 2026-12-13: metadados e status dos registros 28/67/75/89; ausência de documentos nativos para 67/75/89; OR T04 nativo v1 e hash; documentos GitHub e `main` HEAD após clonagem.
-- Referências: commit de leitura dos documentos-base `23c597480088cd67a7283eb2ea1a419fa180e592`; HEAD remoto revalidado `4f7aff8d3da3dd6bea4d5e07618c321c54d7b588`; commit que inicialmente publicou a documentação T04 `d496e4de92a1dce42b6d6d8d41be20201bfe8355`.
+- Referências: commit de leitura dos documentos-base `23c597480088cd67a7283eb2ea1a419fa180e592`; HEAD remoto revalidado `88db5a5ecbc0547823074b42e110f49b192b5e85`; commit que inicialmente publicou a documentação T04 `d496e4de92a1dce42b6d6d8d41be20201bfe8355`.
 - Não confirmado: modelo canônico de identidade/vínculo para os registros legados; igualdade de conteúdo nativo T04 e GitHub depois da errata; sincronização documental integral dos três pares alvo.
 
 ## Improvement proposals

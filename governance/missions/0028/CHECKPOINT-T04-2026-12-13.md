@@ -1,25 +1,30 @@
 # CHECKPOINT — T04 / WP28.4
 
-**Data:** 2026-12-13  
-**Estado:** `PAUSED/BLOCKED`  
-**Dependência:** T01 — baseline consultável não comprovada para o banco operacional.
+**Data:** 2026-12-13
+**Estado:** `PROGRESS/PAUSED` — diagnóstico e documentação concluídos; sincronização estrutural pendente
+**Dependência:** T01 — baseline consultável agora revalidada; vínculo canônico banco↔documentos ainda não comprovado.
 
 ## Persistido
 - `T04-MATRIZ-DIVERGENCIAS-2026-12-13.md`
 - `OR-T04-2026-12-13.md`
+- `OR-T04-ERRATA-SYNC-2026-12-13.md`
 - `FR-T04-2026-12-13.md`
+- entrada do OR T04 no `governance/operational_reports/INDEX.csv`
 
 ## Verificado
 - TR v1 e Blueprint v2 não foram alterados.
-- Repositório oficial identificado e lido.
-- Fontes documentais de 0002, 0010 e 0026 identificadas.
-- Nenhuma alteração externa executada.
+- Projeto Supabase oficial `ufylccbdjfzydbwhpmpp` está `ACTIVE_HEALTHY`; schema `sofia` acessível.
+- Registros legados confirmados: id 67 (`MISSION_0002`), id 75 (`MISSION_0010`) e id 89 (`MISSION_0026`), todos `PROGRESS`, `legacy_import`, sem `githubPath`/`githubSha` e sem documentos nativos.
+- Registro 28 (`SCP-TASK-000027`) permanece distinto, `PROGRESS`, com espelho `missions/SCP-TASK-000027.md` e `githubSyncStatus=synced`.
+- Repositório oficial `meshwave65/SofiaControlPanel` revalidado no `main`, HEAD `88db5a5ecbc0547823074b42e110f49b192b5e85`.
+- A matriz distingue snapshots históricos, divergências semânticas, duplicidade potencial 28/89 e ausência de vínculo documental.
+- O OR-T04 nativo v1 (`missionDocumentVersions.id=1677`) foi preservado; sua divergência de conteúdo em relação ao arquivo integral do GitHub foi registrada na matriz e na errata.
 
-## Não verificado
-- Estado atual de `sofia.tasks`.
-- Lookup atual de `sofia.taskStatuses`.
-- Versões atuais de `missionDocuments` e `missionDocumentVersions`.
-- SHA e estado de sincronização vivos.
+## Não corrigido por falta de prova
+- Não foram alterados status, IDs, dependências, `githubPath`, SHAs, `githubSyncStatus`, documentos históricos ou registros de banco.
+- Não foi realizado merge entre os ids 28 e 89.
+- Não foi criada documentação sintética para preencher a ausência de `missionDocuments` dos ids 67/75/89.
+- A sincronização integral banco↔documentos dos três registros legados permanece não confirmada.
 
 ## Handoff
-Retomar somente com conexão ao projeto/schema operacional comprovado. Executar consulta read-only, comparar com esta matriz e aplicar apenas correções com evidência. Não apagar históricos, não alterar estados por inferência e não usar projetos alternativos.
+Próxima unidade deve resolver, com evidência de histórico e relacionamentos, a identidade canônica e o modelo de vínculo documental dos ids 67/75/89 e da duplicidade potencial 28/89. Só então publicar nova versão nativa do OR-T04 sem sobrescrever a v1 e conferir conteúdo/hash entre Supabase e GitHub. Manter `PROGRESS/PAUSED`; não marcar `DONE`, não copiar estados/SHAs e não despachar por inferência.
