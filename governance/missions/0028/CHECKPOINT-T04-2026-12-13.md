@@ -28,3 +28,8 @@
 
 ## Handoff
 Próxima unidade deve resolver, com evidência de histórico e relacionamentos, a identidade canônica e o modelo de vínculo documental dos ids 67/75/89 e da duplicidade potencial 28/89. Só então publicar nova versão nativa do OR-T04 sem sobrescrever a v1 e conferir conteúdo/hash entre Supabase e GitHub. Manter `PROGRESS/PAUSED`; não marcar `DONE`, não copiar estados/SHAs e não despachar por inferência.
+
+## Revalidação — 2026-12-13T13:34Z
+- HEAD oficial confirmado antes desta atualização: `c9b44bd9c8bb606b5aeb0fd24b46338b12f06b0c`, igual a `origin/main`.
+- A consulta read-only confirmou anomalia de caminho/título no id 67 e `legacyMissionId=25` junto a `legacyMissionKey=MISSION_0026` no id 89; ambas foram registradas na matriz, sem correção inferida.
+- Os ids 28/89 continuam distintos; `missionDocuments` permanece vazio para os registros legados alvo; o OR-T04 nativo v1 continua apenas resumo. Critério de sincronização integral permanece bloqueado.
