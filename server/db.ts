@@ -1712,7 +1712,8 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
     )).returning();
     if (!requeued) return null;
 
-    await tx.update(agents).set({ status: "offline", dispatchBusy: false, updatedAt: new Date() })
+    // The previous agent is free again; task recovery does not imply agent failure.
+    await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
       .where(eq(agents.id, previousAgentId));
     await tx.delete(agentEligibilityPool)
       .where(eq(agentEligibilityPool.agentId, previousAgentId));
