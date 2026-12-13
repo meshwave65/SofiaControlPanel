@@ -1635,9 +1635,8 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         isFailed = true;
       } else {
         // Manus stopped before mission completion despite positive credits:
-        // treat the executor as unavailable, remove it from the queue, and let
-        // the monitor hand the preserved checkpoint to the next eligible agent.
-        await db.updateAgentStatus(task.agentId, "offline");
+        // interrupt this execution and recover the mission elsewhere, but do not
+        // mark the agent offline. A terminal task status is not proof of agent failure.
         await db.removeAgentFromEligibilityPool(task.agentId);
         const eventType = await db.getOrCreateActivityEventType("agent_execution_interrupted");
         await db.createActivityLog({
