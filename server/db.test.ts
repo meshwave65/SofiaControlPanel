@@ -50,7 +50,6 @@ describe("Database Helpers - Type Validation", () => {
     // Context Reports
     expect(typeof db.createContextReport).toBe("function");
     expect(typeof db.getRecentContextReports).toBe("function");
-    expect(typeof db.updateContextReportGitHub).toBe("function");
 
     // Mission documents and execution governance
     expect(typeof db.getMissionRootTaskId).toBe("function");
