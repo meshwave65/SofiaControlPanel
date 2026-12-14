@@ -286,6 +286,8 @@ export class SofiaOrchestrator {
         const dispatchResult = await this.startTask(
           task.id,
           authorization.idempotencyKey ?? undefined,
+          undefined,
+          previousAgentId,
         );
         results.push({
           taskId: task.id,
