@@ -52,8 +52,8 @@ export class SofiaOrchestrator {
       ]);
 
       // Check credential decryption only for agents that pass the inexpensive
-      // status/connection/credit checks. This work happens in the 60s refresh,
-      // never in the mission dispatch path.
+      // status/connection/stored-credit checks. This belongs to pool refresh
+      // (60s cadence and immediately before dispatch), not per-agent credit polling.
       const preliminarilyEligible = (agents as any[]).filter((agent) => {
         const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
         return agent.status === "online"
