@@ -2399,7 +2399,7 @@ export async function createMissionDocumentRevision(input: {
     });
     const storedVersionInput = {
       ...input.version,
-      contentHash: input.version.contentHash ?? storageVersion.contentHash,
+      contentHash: storageVersion.contentHash,
       provenance: {
         ...(input.version.provenance ?? {}),
         storage: {
