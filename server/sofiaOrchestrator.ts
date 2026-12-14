@@ -305,7 +305,10 @@ export class SofiaOrchestrator {
   }
 
   static async resumeCreditBlockedTasks() {
-    const waiting = (await db.getAllTasksGlobal()).filter((task) => task.manusStatus === "waiting_credit" && task.agentId);
+    const waiting = (await db.getAllTasksGlobal()).filter((task) =>
+      (task.manusStatus === "waiting_credit" || task.manusStatus === "execution_interrupted")
+      && task.agentId,
+    );
     const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
     const results: Array<{ taskId: number; action: string; agentId: number }> = [];
     for (const task of waiting) {
