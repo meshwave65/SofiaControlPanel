@@ -1029,27 +1029,31 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       manusStatus: "running",
       createdBy: 5,
     }]);
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        ok: true,
-        task: { status: "error", has_running_background_jobs: false, credit_usage: 18 },
-      }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        ok: true,
-        messages: [{
-          id: "credit-error-message",
-          type: "error_message",
-          error_message: { content: "You don't have enough credits" },
-        }],
-      }), { status: 200 }));
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
-      ok: true,
-      messages: [{
-        id: "credit-error-message",
-        type: "error_message",
-        error_message: { content: "You don't have enough credits" },
-      }],
-    }), { status: 200 }));
+    const requestedUrls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/task.detail")) {
+        return new Response(JSON.stringify({
+          ok: true,
+          task: { status: "error", has_running_background_jobs: false, credit_usage: 18 },
+        }), { status: 200 });
+      }
+      if (url.includes("/task.listMessages")) {
+        return new Response(JSON.stringify({
+          ok: true,
+          messages: [{
+            id: "credit-error-message",
+            type: "error_message",
+            error_message: { content: "You don't have enough credits" },
+          }],
+        }), { status: 200 });
+      }
+      if (url.includes("/usage.availableCredits")) {
+        return new Response(JSON.stringify({ ok: true, total_credits: 64 }), { status: 200 });
+      }
+      throw new Error(`Unexpected Manus request in credit exhaustion test: ${url}`);
+    });
 
     const result = await syncRunningManusTasks();
 
@@ -1061,6 +1065,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(104, 4);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 0);
     expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
+    expect(requestedUrls.some((url) => url.includes("/usage.availableCredits"))).toBe(false);
   });
 
   it("persiste mensagens de entrada e respostas Manus no Message Manager, sem duplicar eventos", async () => {
