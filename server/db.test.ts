@@ -12,6 +12,7 @@ describe("Database Helpers - Type Validation", () => {
     const db = await import("./db");
     expect(typeof db.reserveStagedTaskForAgent).toBe("function");
     expect(typeof db.markAgentCredentialInvalid).toBe("function");
+    expect(typeof db.claimCreditBlockedTaskForRecovery).toBe("function");
   });
 
   it("should have correct database helper signatures", async () => {
