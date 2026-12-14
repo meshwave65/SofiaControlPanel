@@ -482,7 +482,7 @@ export async function createMissionWithInitialDocuments(input: {
         .from(taskStatuses).where(eq(taskStatuses.name, "STAGED")).limit(1);
       if (!stagedStatus) throw new Error("STAGED task status is missing");
       const [stagedTask] = await transaction.update(tasks)
-        .set({ statusId: stagedStatus.id, manusStatus: "waiting_for_github_sync", updatedAt: new Date() })
+        .set({ statusId: stagedStatus.id, manusStatus: "dispatch_pending", updatedAt: new Date() })
         .where(eq(tasks.id, insertedTask.id))
         .returning();
       return stagedTask;
@@ -490,25 +490,6 @@ export async function createMissionWithInitialDocuments(input: {
 
     return task;
   });
-}
-
-export async function updateTaskGitHubSync(
-  taskId: number,
-  data: {
-    missionKey: string;
-    githubPath: string;
-    githubSha?: string;
-    githubSyncStatus: string;
-    githubSyncError?: string | null;
-  },
-) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-  return db.update(tasks).set({
-    ...data,
-    githubSyncedAt: data.githubSyncStatus === "synced" ? new Date() : undefined,
-    updatedAt: new Date(),
-  }).where(eq(tasks.id, taskId));
 }
 
 export async function getTasksByAgentId(agentId: number) {
@@ -621,7 +602,6 @@ export async function createSystemChildTask(input: {
       agentId: null,
       agentPinned: false,
       manusStatus: "dispatch_pending",
-      githubSyncStatus: "pending",
     }).returning();
 
     if (!inserted) throw new Error("A missão filha não pôde ser criada.");
@@ -1547,12 +1527,6 @@ export async function getRecentContextReports(ownerId: number, limit: number = 1
   return db.select().from(contextReports).where(eq(contextReports.ownerId, ownerId)).orderBy(desc(contextReports.createdAt)).limit(limit);
 }
 
-export async function updateContextReportGitHub(id: number, gitHubUrl: string) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-
-  return db.update(contextReports).set({ gitHubUrl }).where(eq(contextReports.id, id));
-}
 
 // ============================================
 // LOOKUP TABLES HELPERS
@@ -3109,7 +3083,6 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
         agentId: null,
         agentPinned: false,
         manusStatus: "awaiting_execution_governance",
-        githubSyncStatus: "pending",
       }).returning({ id: tasks.id });
 
       if (!inserted) throw new Error(`Não foi possível criar a tarefa PAUSED para ${unit.id}.`);
