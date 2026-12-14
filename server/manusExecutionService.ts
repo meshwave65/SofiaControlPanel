@@ -1525,6 +1525,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     missionContentComplete: false,
     awaitingChildTasks: false,
   };
+  let missionDocumentSyncComplete = true;
   if (artifactSyncComplete) {
     try {
       if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
@@ -1533,7 +1534,8 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
       }
     } catch (error) {
-      console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.stack : error);
+      missionDocumentSyncComplete = false;
+      console.warn(`[Manus] Documentos da missão ${task.id} aguardam persistência confirmada no Storage:`, error instanceof Error ? error.stack : error);
     }
   } else {
     console.warn(`[Manus] Documentos da missão ${task.id} aguardam confirmação da persistência dos anexos; OR/CHECKPOINT/HANDOFF não serão gravados neste ciclo.`);
@@ -1545,7 +1547,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (normalizedStatus === "stopped" || normalizedStatus === "error") {
     // Terminal externo sozinho não prova conclusão; também pode indicar esgotamento de créditos.
     if (externalTask.has_running_background_jobs !== false) return null;
-    if (!artifactSyncComplete) {
+    if (!artifactSyncComplete || !missionDocumentSyncComplete || !messageSyncComplete) {
       await db.updateTaskExecution(task.id, {
         manusStatus: "artifact_sync_pending",
         creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
