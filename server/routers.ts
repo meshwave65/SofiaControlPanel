@@ -2072,14 +2072,6 @@ export const appRouter = router({
         return db.getRecentContextReports(ctx.user.id, input.limit);
       }),
 
-    updateGitHub: adminProcedure
-      .input(z.object({
-        id: z.number(),
-        gitHubUrl: z.string().url(),
-      }))
-      .mutation(async ({ input }) => {
-        return db.updateContextReportGitHub(input.id, input.gitHubUrl);
-      }),
   }),
 
   // ============================================
