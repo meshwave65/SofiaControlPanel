@@ -184,8 +184,13 @@ export class SofiaOrchestrator {
   }
 
   /** Reads exactly one row from the persisted queue; never materializes the list. */
-  static async getFirstEligibleAgentId(reservedTaskId?: number) {
+  static async getFirstEligibleAgentId(reservedTaskId?: number, excludedAgentId?: number) {
     await this.refreshAgentEligibilityPool();
+    if (excludedAgentId != null) {
+      // The previous executor is removed from the refreshed queue before the
+      // dispatcher reads its first row; no list scan or per-agent credit query.
+      await db.removeAgentFromEligibilityPool(excludedAgentId);
+    }
     return db.getFirstEligibleAgentFromPool(undefined, reservedTaskId);
   }
 
@@ -353,7 +358,7 @@ export class SofiaOrchestrator {
         });
 
         // The normal dispatcher owns agent selection, reservation and Manus submission.
-        const dispatchResult = await this.startTask(task.id, authorization.idempotencyKey ?? undefined);
+        const dispatchResult = await this.startTask(task.id, authorization.idempotencyKey ?? undefined, undefined, previousAgentId);
         const updatedTask = await db.getTaskById(task.id);
         results.push({
           taskId: task.id,
@@ -510,7 +515,7 @@ export class SofiaOrchestrator {
   /**
    * Inicia a missão local e cria a execução correspondente na API Manus.
    */
-  static async startTask(taskId: number, dispatchKey?: string, continuationContext?: string): Promise<any> {
+  static async startTask(taskId: number, dispatchKey?: string, continuationContext?: string, excludedAgentId?: number): Promise<any> {
     const task = await db.getTaskById(taskId);
     if (!task) return null;
 
@@ -571,6 +576,7 @@ export class SofiaOrchestrator {
     // of who created the mission or owns the selected agent.
     const selectedAgentId = await this.getFirstEligibleAgentId(
       task.agentPinned ? task.id : undefined,
+      excludedAgentId,
     );
 
     console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, selectedAgentId=${selectedAgentId ?? "none"}.`);
