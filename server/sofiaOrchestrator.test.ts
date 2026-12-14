@@ -79,6 +79,8 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
     dbMock.claimCreditBlockedTaskForRecovery.mockResolvedValue({
       previousManusTaskId: "old-manus-task-42",
     });
+    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 7 });
+    dbMock.createActivityLog.mockResolvedValue(undefined);
     dbMock.getTaskById.mockResolvedValue({ id: 42, agentId: null });
     const startTask = vi.spyOn(SofiaOrchestrator, "startTask").mockResolvedValue({
       waitingForAgent: true,
