@@ -982,7 +982,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
     expect(result).toEqual([{ taskId: 101, manusStatus: "execution_interrupted", creditsUsed: 12 }]);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 88);
-    expect(dbMock.updateAgentStatus).toHaveBeenCalledWith(7, "offline");
+    expect(dbMock.updateAgentStatus).not.toHaveBeenCalled();
     expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
     expect(dbMock.createActivityLog).toHaveBeenCalledWith(expect.objectContaining({
       agentId: 7,
