@@ -1041,8 +1041,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
           type: "error_message",
           error_message: { content: "You don't have enough credits" },
         }],
-      }), { status: 200 }))
-      ;
+      }), { status: 200 }));
 
     const result = await syncRunningManusTasks();
 
