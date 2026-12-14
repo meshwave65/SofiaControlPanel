@@ -3,7 +3,6 @@ import { notifyOwner } from "./_core/notification";
 import { invokeLLM } from "./_core/llm";
 import { syncActiveManusConversations, syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncDispatchedManusTasks, syncRunningManusTasks } from "./manusExecutionService";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
-import { mirrorMissionToGitHub } from "./githubMissionMirror";
 
 /**
  * Sistema de Heartbeat e Monitoramento
@@ -11,32 +10,8 @@ import { mirrorMissionToGitHub } from "./githubMissionMirror";
  * Responsável por:
  * 1. Monitorar agentes e detectar timeouts
  * 2. Gerar relatórios de contexto periodicamente
- * 3. Sincronizar com GitHub via PAT quando necessário
+ * 3. Monitorar execuções Manus e recuperar tarefas interrompidas
  */
-
-const GITHUB_MIRROR_RETRY_COOLDOWN_MS = 60_000;
-const GITHUB_MIRROR_RETRY_BATCH_SIZE = 10;
-
-type GitHubMirrorRetryTask = {
-  id: number;
-  missionKey?: string | null;
-  githubPath?: string | null;
-  githubSha?: string | null;
-  githubSyncStatus?: string | null;
-  updatedAt?: Date | null;
-};
-
-export function isGitHubMirrorRetryCandidate(
-  task: GitHubMirrorRetryTask,
-  nowMs = Date.now(),
-  hasGitHubPat = Boolean(process.env.GITHUB_PAT),
-): boolean {
-  if (task.githubSyncStatus === "legacy_import") return false;
-  if (!hasGitHubPat || (!task.missionKey && !task.githubPath)) return false;
-  if (task.githubSyncStatus === "synced" && task.githubPath && task.githubSha) return false;
-  const lastUpdate = task.updatedAt ? new Date(task.updatedAt).getTime() : 0;
-  return !lastUpdate || nowMs - lastUpdate >= GITHUB_MIRROR_RETRY_COOLDOWN_MS;
-}
 
 let heartbeatInterval: NodeJS.Timeout | null = null;
 let creditCheckInterval: NodeJS.Timeout | null = null;
@@ -82,9 +57,9 @@ export async function startHeartbeatSystem() {
         console.log(`[Heartbeat] ACTION_PLAN release: ${releaseResult.released} liberada(s), ${releaseResult.blocked} aguardando dependências/gates.`);
       }
       await syncDispatchedManusTasks();
+      await SofiaOrchestrator.resumeCreditBlockedTasks();
       await SofiaOrchestrator.recoverInterruptedTasksFromUnavailableAgents();
       await dispatchWaitingTasks();
-      await reconcileGitHubMissionMirrors();
     } catch (error) {
       console.error("[Heartbeat] Erro ao verificar status:", error);
     }
@@ -100,7 +75,6 @@ export async function startHeartbeatSystem() {
       // A task can become DONE in the preceding poll; recover its final report
       // on the same lifecycle loop, with the service's idempotency guard.
       await syncCompletedManusTaskReports();
-      await SofiaOrchestrator.resumeCreditBlockedTasks();
     } catch (error) {
       console.error("[Heartbeat] Erro ao verificar créditos:", error);
     }
@@ -165,17 +139,16 @@ async function checkAgentStatus() {
  */
 export function isDispatchRetryCandidate(manusStatus: string | null | undefined): boolean {
   return manusStatus === "dispatch_pending"
-    || manusStatus === "waiting_for_github_sync"
     || manusStatus === "waiting_for_available_agent"
     || manusStatus === "waiting_for_pinned_agent";
 }
 
 export function isDispatchHeartbeatCandidate(task: {
   manusStatus?: string | null;
-  githubSyncStatus?: string | null;
 }): boolean {
+  // waiting_for_github_sync is a legacy marker. GitHub is no longer part of dispatch.
   return isDispatchRetryCandidate(task.manusStatus)
-    && (task.manusStatus !== "waiting_for_github_sync" || task.githubSyncStatus === "synced");
+    || task.manusStatus === "waiting_for_github_sync";
 }
 
 /**
@@ -220,34 +193,6 @@ async function recoverProgressTasksWaitingForAgent() {
     }
   } catch (error) {
     console.error("[Heartbeat] Erro ao recuperar tarefas PROGRESS aguardando agente:", error);
-  }
-}
-
-async function reconcileGitHubMissionMirrors() {
-  if (!process.env.GITHUB_PAT) return;
-
-  try {
-    const tasks = await db.getAllTasksGlobal();
-    const candidates = tasks
-      .filter((task) => isGitHubMirrorRetryCandidate(task))
-      .slice(0, GITHUB_MIRROR_RETRY_BATCH_SIZE);
-
-    for (const task of candidates) {
-      try {
-        const mirror = await mirrorMissionToGitHub(task.id);
-        await db.updateTaskGitHubSync(task.id, {
-          missionKey: mirror.missionKey,
-          githubPath: mirror.path,
-          githubSha: mirror.sha,
-          githubSyncStatus: mirror.status,
-          githubSyncError: mirror.error ?? null,
-        });
-      } catch (error) {
-        console.error(`[Heartbeat] Falha ao reconciliar espelho GitHub da tarefa ${task.id}:`, error);
-      }
-    }
-  } catch (error) {
-    console.error("[Heartbeat] Erro ao reconciliar espelhos GitHub:", error);
   }
 }
 
