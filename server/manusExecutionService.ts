@@ -1570,18 +1570,11 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     if (agentUpdate.missionContentComplete) {
       isDone = true;
     } else {
+      // Search the complete returned event payload: Manus may expose the same
+      // rejection as error_message, assistant_message, or a status detail.
       const creditErrorText = [
         response.error?.message ?? "",
-        ...messages.flatMap((message) => [
-          message.error_message?.content ?? "",
-          typeof message.assistant_message?.content === "string"
-            ? message.assistant_message.content
-            : Array.isArray(message.assistant_message?.content)
-              ? message.assistant_message.content.map((part) => part.text ?? "").join(" ")
-              : "",
-          message.status_update?.description ?? "",
-          message.status_update?.brief ?? "",
-        ]),
+        JSON.stringify(messages),
       ].join(" ");
       const explicitCreditExhaustion =
         /not enough credits|credit limit exceeded|insufficient credits|out of credits/i.test(creditErrorText);
