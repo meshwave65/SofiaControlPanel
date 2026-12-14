@@ -2570,6 +2570,65 @@ export async function reorientMissionTRBeforeExecution(input: {
 }
 
 
+/**
+ * One-time, resumable migration of historical mission-document versions to Storage.
+ * Each successful object is verified and its canonical path is recorded in provenance.
+ */
+export async function backfillMissionDocumentsToStorage(limit = 50) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const pending = await database.select({
+    versionId: missionDocumentVersions.id,
+    taskId: missionDocuments.taskId,
+    documentKey: missionDocuments.documentKey,
+    content: missionDocumentVersions.content,
+    provenance: missionDocumentVersions.provenance,
+    createdBy: tasks.createdBy,
+    ownerUserId: tasks.ownerUserId,
+  }).from(missionDocumentVersions)
+    .innerJoin(missionDocuments, eq(missionDocumentVersions.documentId, missionDocuments.id))
+    .innerJoin(tasks, eq(missionDocuments.taskId, tasks.id))
+    .where(sql`COALESCE(${missionDocumentVersions.provenance}->'storage'->>'path', '') = ''`)
+    .orderBy(asc(missionDocumentVersions.id))
+    .limit(Math.max(1, Math.min(250, limit)));
+
+  let persisted = 0;
+  const errors: Array<{ versionId: number; error: string }> = [];
+  for (const version of pending) {
+    try {
+      const storageVersion = await uploadMissionDocumentVersion({
+        ownerId: Number(version.ownerUserId ?? version.createdBy),
+        taskId: version.taskId,
+        documentKey: version.documentKey,
+        content: version.content,
+      });
+      const existingProvenance = version.provenance && typeof version.provenance === "object"
+        ? version.provenance as Record<string, unknown>
+        : {};
+      await database.update(missionDocumentVersions).set({
+        contentHash: storageVersion.contentHash,
+        provenance: {
+          ...existingProvenance,
+          storage: {
+            bucket: "sofia-controlpanel-artifacts",
+            path: storageVersion.path,
+            contentHash: storageVersion.contentHash,
+          },
+        },
+      }).where(eq(missionDocumentVersions.id, version.versionId));
+      persisted += 1;
+    } catch (error) {
+      errors.push({
+        versionId: version.versionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return { scanned: pending.length, persisted, errors };
+}
+
 export async function listMissionDocumentVersionsForTask(
   taskId: number,
   documentId: number,
