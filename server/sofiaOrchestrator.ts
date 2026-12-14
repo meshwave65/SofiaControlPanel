@@ -1,8 +1,7 @@
 import * as db from "./db";
 import { ENV } from "./_core/env";
 import { Task } from "../drizzle/schema";
-import { createManusTask, getManusCheckpoint, prepareManusTaskPayload, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
-import { mirrorMissionToGitHub } from "./githubMissionMirror";
+import { createManusTask, getManusCheckpoint, prepareManusTaskPayload, syncAgentCredits } from "./manusExecutionService";
 
 /**
  * Sofia Orchestrator v1.0
@@ -34,14 +33,6 @@ export function shouldTransferTaskToReplacementAgent(
   currentCredits: number,
 ): boolean {
   return manusStatus === "execution_interrupted" || currentCredits <= 0;
-}
-
-async function syncTaskMirror(taskId: number) {
-  try {
-    await mirrorMissionToGitHub(taskId);
-  } catch (error) {
-    console.error(`[Orchestrator] GitHub mission mirror failed for task ${taskId}:`, error);
-  }
 }
 
 export class SofiaOrchestrator {
@@ -324,16 +315,10 @@ export class SofiaOrchestrator {
       if (task.agentId == null) continue;
       const current = await db.getAgentById(task.agentId);
       if (!current) continue;
-      let currentCredits = 0;
-      try { currentCredits = await syncAgentCredits(current.id); } catch { continue; }
-      const transferToReplacement = shouldTransferTaskToReplacementAgent(task.manusStatus, currentCredits);
-      if (!transferToReplacement && task.manusTaskId) {
-        await sendManusMessage(task, "Os créditos foram restaurados. Continue a missão a partir do último checkpoint, sem repetir o trabalho concluído.");
-        await db.updateTaskExecution(task.id, { manusStatus: "manual_resume_pending", completedAt: null });
-        await syncTaskMirror(task.id);
-        results.push({ taskId: task.id, action: "resume_requested_waiting_acceptance", agentId: current.id });
-        continue;
-      }
+      // A tarefa já foi classificada como waiting_credit ou execution_interrupted.
+      // Não consultar novamente o saldo do agente esgotado: essa consulta pode falhar
+      // e impedir justamente a transferência que precisa acontecer.
+      const transferToReplacement = shouldTransferTaskToReplacementAgent(task.manusStatus, 0);
       if (task.agentPinned || !transferToReplacement) continue;
 
       // Replacement follows the same precomputed queue as every other dispatch:
@@ -437,7 +422,6 @@ export class SofiaOrchestrator {
 
       const insertId = (result as any)[0]?.id;
       if (insertId) {
-        await syncTaskMirror(insertId);
         subtaskIds.push(insertId);
         const eventType = await db.getOrCreateActivityEventType("task_factorization");
         await db.createActivityLog({
