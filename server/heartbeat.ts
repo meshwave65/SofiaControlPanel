@@ -12,6 +12,7 @@ import { SofiaOrchestrator } from "./sofiaOrchestrator";
  */
 
 let heartbeatInterval: NodeJS.Timeout | null = null;
+let heartbeatCycleInProgress = false;
 let creditCheckInterval: NodeJS.Timeout | null = null;
 let agentPoolInterval: NodeJS.Timeout | null = null;
 let conversationSyncInterval: NodeJS.Timeout | null = null;
@@ -54,6 +55,8 @@ export async function startHeartbeatSystem() {
 
   // Verificar agentes offline a cada 30 segundos
   heartbeatInterval = setInterval(async () => {
+    if (heartbeatCycleInProgress) return;
+    heartbeatCycleInProgress = true;
     try {
       await checkAgentStatus();
       await recoverProgressTasksWaitingForAgent();
@@ -68,6 +71,8 @@ export async function startHeartbeatSystem() {
       await dispatchWaitingTasks();
     } catch (error) {
       console.error("[Heartbeat] Erro ao verificar status:", error);
+    } finally {
+      heartbeatCycleInProgress = false;
     }
   }, 30000); // 30 segundos
 
