@@ -1042,10 +1042,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
           error_message: { content: "You don't have enough credits" },
         }],
       }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        ok: true,
-        total_credits: 64,
-      }), { status: 200 }));
+      ;
 
     const result = await syncRunningManusTasks();
 
@@ -1055,6 +1052,8 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       completedAt: null,
     }));
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(104, 4);
+    expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 0);
+    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
   });
 
   it("persiste mensagens de entrada e respostas Manus no Message Manager, sem duplicar eventos", async () => {
