@@ -8,6 +8,7 @@ const dbMock = vi.hoisted(() => ({
   getAgentPoolTaskReservations: vi.fn(),
   getInterruptedTasksForRecovery: vi.fn(),
   claimInterruptedTaskForRecovery: vi.fn(),
+  claimCreditBlockedTaskForRecovery: vi.fn(),
   getMessagesByTaskId: vi.fn(),
   replaceAgentEligibilityPool: vi.fn(),
   getFirstEligibleAgentFromPool: vi.fn(),
@@ -45,9 +46,6 @@ const manusMock = vi.hoisted(() => ({
 }));
 
 vi.mock("./db", () => dbMock);
-vi.mock("./githubMissionMirror", () => ({
-  mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "not_configured", missionKey: "fixture", path: "missions/fixture.md" }),
-}));
 vi.mock("./manusExecutionService", () => manusMock);
 
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
@@ -59,6 +57,48 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
       { id: 42, manusStatus: "waiting_credit", agentId: 7, createdBy: 5 },
     ]);
     dbMock.getTaskStatusIdByName.mockResolvedValue(2);
+  });
+
+  it("claims credit exhaustion atomically and hands the checkpoint to the normal dispatcher without rechecking stale credits", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{
+      id: 42,
+      manusStatus: "waiting_credit",
+      agentId: 7,
+      agentPinned: false,
+      manusTaskId: "old-manus-task-42",
+      createdBy: 5,
+    }]);
+    dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({
+      authorized: true,
+      requiresActionPlanUnit: false,
+      idempotencyKey: null,
+      reason: null,
+    });
+    dbMock.hasValidatedMissionTR.mockResolvedValue(true);
+    manusMock.getManusCheckpoint.mockResolvedValue("Checkpoint confirmado da execução anterior.");
+    dbMock.claimCreditBlockedTaskForRecovery.mockResolvedValue({
+      previousManusTaskId: "old-manus-task-42",
+    });
+    dbMock.getTaskById.mockResolvedValue({ id: 42, agentId: null });
+    const startTask = vi.spyOn(SofiaOrchestrator, "startTask").mockResolvedValue({
+      waitingForAgent: true,
+    });
+
+    const result = await SofiaOrchestrator.resumeCreditBlockedTasks();
+
+    expect(dbMock.claimCreditBlockedTaskForRecovery).toHaveBeenCalledWith(
+      42,
+      7,
+      2,
+      "Checkpoint confirmado da execução anterior.",
+    );
+    expect(startTask).toHaveBeenCalledWith(42, undefined);
+    expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
+    expect(result).toEqual([{
+      taskId: 42,
+      action: "waiting_for_replacement_agent",
+      agentId: null,
+    }]);
   });
 
   it("does not resume a credit-blocked ACTION_PLAN unit without current persisted authorization", async () => {
