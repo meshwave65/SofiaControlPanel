@@ -1568,52 +1568,72 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     if (agentUpdate.missionContentComplete) {
       isDone = true;
     } else {
+      const creditErrorText = [
+        response.error?.message ?? "",
+        ...messages.flatMap((message) => [
+          message.error_message?.content ?? "",
+          typeof message.assistant_message?.content === "string"
+            ? message.assistant_message.content
+            : Array.isArray(message.assistant_message?.content)
+              ? message.assistant_message.content.map((part) => part.text ?? "").join(" ")
+              : "",
+          message.status_update?.description ?? "",
+          message.status_update?.brief ?? "",
+        ]),
+      ].join(" ");
+      const explicitCreditExhaustion =
+        /not enough credits|credit limit exceeded|insufficient credits|out of credits/i.test(creditErrorText);
+
       let knownCredits: number | null = null;
-      try {
-        knownCredits = await syncAgentCredits(task.agentId);
-      } catch (error) {
-        const currentAgent = await db.getAgentById(task.agentId).catch(() => null);
-        knownCredits = currentAgent?.creditsRemaining == null ? null : Number(currentAgent.creditsRemaining);
-        console.warn(`[Manus] Consulta de créditos indisponível para a missão ${task.id}; usando apenas o último saldo conhecido.`, error instanceof Error ? error.message : error);
-      }
-
-      if (knownCredits === null || !Number.isFinite(knownCredits)) {
-        await db.updateTaskExecution(task.id, {
-          manusStatus: "completion_check_pending",
-          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
-          completedAt: null,
-        });
-        await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
-        return { taskId: task.id, manusStatus: "completion_check_pending", creditsUsed: externalTask.credit_usage ?? null };
-      }
-
-      const explicitCreditExhaustion = messages.some((message) => {
-        const errorText = message.error_message?.content ?? "";
-        return /not enough credits|credit limit exceeded|insufficient credits|out of credits/i.test(errorText);
-      });
-      if (knownCredits <= 0 || explicitCreditExhaustion) {
-        waitingForCredits = true;
-      } else if (normalizedStatus === "error") {
-        isFailed = true;
-      } else {
-        // Manus stopped before mission completion despite positive credits:
-        // interrupt this execution and recover the mission elsewhere, but do not
-        // mark the agent offline. A terminal task status is not proof of agent failure.
+      if (explicitCreditExhaustion) {
+        // The executor's explicit rejection is authoritative; a stale positive
+        // balance must not turn credit exhaustion into a terminal mission failure.
+        knownCredits = 0;
+        await db.updateAgentCredits(task.agentId, 0);
         await db.removeAgentFromEligibilityPool(task.agentId);
-        const eventType = await db.getOrCreateActivityEventType("agent_execution_interrupted");
-        await db.createActivityLog({
-          agentId: task.agentId,
-          taskId: task.id,
-          eventTypeId: eventType.id,
-          details: `Execução Manus ${task.manusTaskId} parou antes da conclusão com saldo positivo (${knownCredits} créditos). Agente indisponibilizado; a missão será retomada por outro agente com checkpoint preservado.`,
-        });
-        await db.updateTaskExecution(task.id, {
-          manusStatus: "execution_interrupted",
-          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
-          completedAt: null,
-        });
-        await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
-        return { taskId: task.id, manusStatus: "execution_interrupted", creditsUsed: externalTask.credit_usage ?? null };
+        waitingForCredits = true;
+      } else {
+        try {
+          knownCredits = await syncAgentCredits(task.agentId);
+        } catch (error) {
+          const currentAgent = await db.getAgentById(task.agentId).catch(() => null);
+          knownCredits = currentAgent?.creditsRemaining == null ? null : Number(currentAgent.creditsRemaining);
+          console.warn(`[Manus] Consulta de créditos indisponível para a missão ${task.id}; usando apenas o último saldo conhecido.`, error instanceof Error ? error.message : error);
+        }
+
+        if (knownCredits === null || !Number.isFinite(knownCredits)) {
+          await db.updateTaskExecution(task.id, {
+            manusStatus: "completion_check_pending",
+            creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+            completedAt: null,
+          });
+          await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
+          return { taskId: task.id, manusStatus: "completion_check_pending", creditsUsed: externalTask.credit_usage ?? null };
+        }
+
+        if (knownCredits <= 0) {
+          waitingForCredits = true;
+        } else if (normalizedStatus === "error") {
+          isFailed = true;
+        } else {
+          // Manus stopped before mission completion despite positive credits:
+          // preserve the checkpoint and recover the mission with another agent.
+          await db.removeAgentFromEligibilityPool(task.agentId);
+          const eventType = await db.getOrCreateActivityEventType("agent_execution_interrupted");
+          await db.createActivityLog({
+            agentId: task.agentId,
+            taskId: task.id,
+            eventTypeId: eventType.id,
+            details: `Execução Manus ${task.manusTaskId} parou antes da conclusão com saldo positivo (${knownCredits} créditos). Agente indisponibilizado; a missão será retomada por outro agente com checkpoint preservado.`,
+          });
+          await db.updateTaskExecution(task.id, {
+            manusStatus: "execution_interrupted",
+            creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+            completedAt: null,
+          });
+          await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
+          return { taskId: task.id, manusStatus: "execution_interrupted", creditsUsed: externalTask.credit_usage ?? null };
+        }
       }
     }
   }
