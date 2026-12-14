@@ -18,7 +18,7 @@ let conversationSyncInterval: NodeJS.Timeout | null = null;
 
 /**
  * Inicia o sistema de heartbeat
- * Verifica agentes a cada 30 segundos e gera relatórios a cada 5 minutos
+ * Verifica execuções a cada 30 segundos e atualiza créditos a cada 5 minutos
  */
 export async function startHeartbeatSystem() {
   console.log("[Heartbeat] Sistema iniciado");
@@ -64,7 +64,7 @@ export async function startHeartbeatSystem() {
     }
   }, 30000); // 30 segundos
 
-  // Verificar créditos e gerar relatório a cada 5 minutos
+  // Atualizar saldo de todos os agentes e reconciliar entregas a cada 5 minutos
   creditCheckInterval = setInterval(async () => {
     try {
       await syncAllAgentCredits();
