@@ -1,6 +1,4 @@
 import * as db from "./db";
-import { notifyOwner } from "./_core/notification";
-import { invokeLLM } from "./_core/llm";
 import { syncActiveManusConversations, syncAllAgentCredits, syncAwaitingChildTaskMissions, syncCompletedManusTaskReports, syncDispatchedManusTasks, syncRunningManusTasks } from "./manusExecutionService";
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
 
@@ -57,6 +55,7 @@ export async function startHeartbeatSystem() {
         console.log(`[Heartbeat] ACTION_PLAN release: ${releaseResult.released} liberada(s), ${releaseResult.blocked} aguardando dependências/gates.`);
       }
       await syncDispatchedManusTasks();
+      await syncRunningManusTasks();
       await SofiaOrchestrator.resumeCreditBlockedTasks();
       await SofiaOrchestrator.recoverInterruptedTasksFromUnavailableAgents();
       await dispatchWaitingTasks();
@@ -226,137 +225,6 @@ async function dispatchWaitingTasks() {
     }
   } catch (error) {
     console.error("[Heartbeat] Erro ao despachar missões aguardando:", error);
-  }
-}
-
-/**
- * Verifica créditos e gera relatório de contexto quando necessário
- * Dispara automaticamente ao atingir ~40 créditos
- */
-async function checkCreditsAndGenerateReport() {
-  try {
-    const creditResults = await syncAllAgentCredits();
-    const lowCreditAgents = creditResults.filter((result) => result.ok && (result.creditsRemaining || 0) <= 40);
-
-    if (lowCreditAgents.length > 0) {
-      console.log(`[Heartbeat] Créditos baixos detectados em ${lowCreditAgents.length} agente(s)`);
-      await generateContextReport();
-    }
-  } catch (error) {
-    console.error("[Heartbeat] Erro em checkCreditsAndGenerateReport:", error);
-  }
-}
-
-/**
- * Gera relatório de contexto detalhado e sincroniza com GitHub
- */
-async function generateContextReport() {
-  try {
-    console.log("[Heartbeat] Gerando relatório de contexto...");
-
-    // Coletar dados do sistema
-    const agents = await db.getAllAgentsGlobal();
-    const tasks = await db.getAllTasksGlobal();
-    const recentLogs = await db.getRecentActivityLogs(50);
-
-    // Gerar resumo com LLM
-    const summary = await invokeLLM({
-      messages: [
-        {
-          role: "system",
-          content:
-            "Você é um assistente que gera relatórios técnicos concisos sobre o estado de um sistema de orquestração de agentes.",
-        },
-        {
-          role: "user",
-          content: `Gere um relatório executivo baseado nestes dados:
-          
-Agentes: ${agents.length} total
-- Online: ${agents.filter((a) => a.status === "online").length}
-- Offline: ${agents.filter((a) => a.status === "offline").length}
-- Idle: ${agents.filter((a) => a.status === "idle").length}
-- Pausados: ${agents.filter((a) => a.status === "paused").length}
-
-Tarefas: ${tasks.length} total
-- Pendentes: ${tasks.filter((t) => !t.completedAt).length}
-- Concluídas: ${tasks.filter((t) => t.completedAt).length}
-
-Atividades Recentes: ${recentLogs.length} eventos
-
-Forneça um resumo de 3-5 linhas sobre o estado do sistema.`,
-        },
-      ],
-    });
-
-    const messageContent = summary.choices[0]?.message.content;
-    const reportContent = typeof messageContent === "string" ? messageContent : "Relatório gerado automaticamente";
-
-    // Criar registro no banco de dados
-    const report = await db.createContextReport({
-      ownerId: 1, // Owner do sistema
-      title: `Relatório de Contexto - ${new Date().toISOString()}`,
-      content: `${reportContent}\n\n**Estatísticas do Sistema:**\n- Agentes: ${agents.length}\n- Tarefas: ${tasks.length}\n- Logs Recentes: ${recentLogs.length}`,
-      creditsUsed: "40",
-    });
-
-    console.log(`[Heartbeat] Relatório criado: ID ${(report as any).insertId}`);
-
-    // Notificar owner
-    try {
-      await notifyOwner({
-        title: "Relatório de Contexto Gerado",
-        content: `Sistema gerou relatório automático ao atingir ~40 créditos.\n\n${reportContent}`,
-      });
-    } catch (notifyError) {
-      console.warn("[Heartbeat] Erro ao notificar owner:", notifyError);
-    }
-
-    // Sincronizar com GitHub
-    await syncWithGitHub(reportContent);
-
-    // Atualizar status de sincronização
-    if ((report as any).insertId) {
-      await db.updateContextReportGitHub((report as any).insertId, "synced");
-    }
-  } catch (error) {
-    console.error("[Heartbeat] Erro ao gerar relatório:", error);
-  }
-}
-
-/**
- * Sincroniza o relatório com GitHub via PAT
- */
-async function syncWithGitHub(reportContent: string) {
-  try {
-    const pat = process.env.GITHUB_PAT;
-    const owner = process.env.GITHUB_OWNER;
-    const repo = process.env.GITHUB_REPO;
-
-    if (!pat || !owner || !repo) {
-      console.warn("[Heartbeat] GitHub PAT não configurado, pulando sincronização");
-      return;
-    }
-
-    console.log(`[Heartbeat] Sincronizando com GitHub: ${owner}/${repo}`);
-
-    // Atualizar UPDATES.md com novo relatório
-    const timestamp = new Date().toISOString();
-    const updateEntry = `
-## [${timestamp}] Relatório de Contexto Automático
-**Status**: Gerado automaticamente ao atingir ~40 créditos
-**Descrição**: ${reportContent.substring(0, 100)}...
-**Timestamp**: ${timestamp}
-`;
-
-    // Nota: Em produção, usar a API do GitHub para fazer commit
-    // Por enquanto, apenas registrar que a sincronização foi tentada
-    console.log("[Heartbeat] Entrada de relatório pronta para sincronização:");
-    console.log(updateEntry);
-
-    // Simular sucesso de sincronização
-    console.log("[Heartbeat] Relatório sincronizado com GitHub com sucesso");
-  } catch (error) {
-    console.error("[Heartbeat] Erro ao sincronizar com GitHub:", error);
   }
 }
 
