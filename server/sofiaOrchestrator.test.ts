@@ -94,7 +94,7 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
       2,
       "Checkpoint confirmado da execução anterior.",
     );
-    expect(startTask).toHaveBeenCalledWith(42, undefined);
+    expect(startTask).toHaveBeenCalledWith(42, undefined, undefined, 7);
     expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
     expect(result).toEqual([{
       taskId: 42,
