@@ -3,7 +3,7 @@
 **Estado:** PROGRESS  
 **Prioridade:** CRÍTICA — nível máximo  
 **Criada em:** 2026-11-16  
-**Última atualização:** 2026-11-17  
+**Última atualização:** 2026-12-12  
 **Índice operacional:** [OPERATIONAL_INDEX.md](./OPERATIONAL_INDEX.md)
 
 ## Aprovação e governança
@@ -84,3 +84,38 @@
 2. Refinar WP26.4 com as regras invariáveis UMS/MWN/MW-Ex e critérios de migração.
 3. Concluir WP26.4 antes de iniciar a comparação A–F do WP26.5.
 4. Reconciliar PAUSED/STAGED de SCP-TASK-000027 sem alterar status ou acionar agente pago.
+
+
+## Recuperação documental — 2026-12-12
+
+### WP26.4 — Etapa estrutural
+
+- A tentativa original SCP-TASK-000029 permanece registrada como FAIL; seu histórico e identificador Manus não foram alterados.
+- O entregável estrutural foi recuperado em [OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-STRUCTURAL-RECOVERY-2026-12-12.md), publicado como artefato Markdown individual.
+- A consulta live atualizou o baseline: 87 blocos e 87 transações (0–86), 147 lançamentos no ledger de contas, 31 transações MW-Ex e 36 lançamentos no ledger MW-Ex. A sequência e os parent hashes não apresentaram divergências relacionais; não houve transações órfãs. Não foi feita recomputação criptográfica independente.
+- A cadeia continua identificada como piloto, canonical=false e single-operator. O scaffold Python/SQLite de meshwave-blockchain não é o runtime conectado à cadeia Supabase.
+- A MW-Ex tem conversões e transferências internas MWN concluídas, mas zero ordens/fills; matching permanece MANUAL_REVIEW e ordens a mercado desabilitadas.
+- Foi registrada a divergência histórica MWC/MWN, sem renomear nem reescrever lançamentos.
+- Nenhum código, contrato, saldo, ledger, ordem, schema, policy, grant ou configuração foi alterado.
+- SCP-TASK-000030 e SCP-TASK-000031 continuam STAGED. A etapa operacional e a síntese ainda precisam ocorrer antes de WP26.5.
+
+
+### WP26.4 — Etapa operacional
+
+- A etapa operacional da SCP-TASK-000030 foi recuperada a partir do TR VALIDATED e publicada em [OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md](./operational_reports/OR-WP26.4-OPERATIONAL-RECOVERY-2026-12-12.md).
+- Evidência live: 31 transações MW-Ex concluídas — 15 conversões UMS→MWN, 11 conversões MWN→UMS e cinco transferências MWN. As 26 conversões possuem evento na cadeia e contraparte UMS; as cinco transferências MWN estão registradas no ledger MW-Ex, sem evento correspondente na cadeia.
+- O fluxo FIAT possui aquisição confirmada e trilha administrativa, mas a confirmação externa é manual. O caminho de crédito administrativo MWN exige referência/nota, sem validar diretamente evento de provedor.
+- Não há ordens, fills ou reservas live; matching MANUAL_REVIEW, ordens a mercado desabilitadas e interface informa que o motor não está conectado.
+- Foi identificada incompatibilidade potencial nos modos de liquidação UMS/HYBRID_UMS: a função de settlement não cria evento de cadeia, enquanto o trigger UMS exige evento registrado e bloqueia transferência P2P fora das exceções.
+- Foram documentadas lacunas de ancoragem de transferências MWN, reversão de conversões, permissões legadas/anon, precisão MWC/MWN e privacidade pública.
+- Nenhuma correção foi aplicada; a missão autoriza análise e recomendação, não implementação.
+- A função administrativa de aquisição UMS COMMON/BONUS não exige comprovante ou evento de provedor; 30 aquisições estão validated, mas apenas dez têm evento de comprovante e nenhuma tem data bancária/valor recebido preenchidos. O OR registra a necessidade de reconciliação FIAT.
+- O registro SCP-TASK-000030 permanece STAGED; o entregável documental foi publicado sem simular despacho ou transição de status. SCP-TASK-000031 permanece STAGED para a síntese.
+
+
+### WP26.4 — Síntese e encerramento documental
+
+- A matriz consolidada v2.0.0 foi publicada em [OR-WP26.4-v2-2026-12-12.md](./operational_reports/OR-WP26.4-v2-2026-12-12.md), com classificações ADOTAR, INTEGRAR, ADAPTAR, MANTER PRÓPRIA, SUBSTITUIR e NÃO USAR, justificativa, custo/risco e confiança.
+- A síntese consolida WP26.1–WP26.4 e mantém a escolha entre arquiteturas A–F para WP26.5.
+- WP26.4 está concluído como análise e documentação. MISSION_0026 permanece PROGRESS; WP26.5 é a próxima unidade e não foi iniciada.
+- Os estados originais no banco foram preservados: SCP-TASK-000029 permanece FAIL; SCP-TASK-000030 e SCP-TASK-000031 permanecem STAGED; a tarefa-raiz SCP-TASK-000027 permanece PROGRESS. Os artefatos de recuperação estão publicados como documentos SOFIA PUBLISHED e não simulam despacho Manus.
