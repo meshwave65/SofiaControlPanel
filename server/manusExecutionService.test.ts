@@ -1042,6 +1042,14 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
           error_message: { content: "You don't have enough credits" },
         }],
       }), { status: 200 }));
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true,
+      messages: [{
+        id: "credit-error-message",
+        type: "error_message",
+        error_message: { content: "You don't have enough credits" },
+      }],
+    }), { status: 200 }));
 
     const result = await syncRunningManusTasks();
 
