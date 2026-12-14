@@ -334,7 +334,6 @@ export class SofiaOrchestrator {
       await db.reassignTaskAgent(task.id, replacementAgentId);
       await createManusTask({ ...task, agentId: replacementAgentId }, checkpoint);
       await db.updateTaskStatus(task.id, dispatchedStatusId);
-      await syncTaskMirror(task.id);
       results.push({ taskId: task.id, action: "transferred_after_credit_exhaustion", agentId: replacementAgentId });
     }
     return results;
@@ -517,7 +516,6 @@ export class SofiaOrchestrator {
       if (task.agentId != null) await db.reassignTaskAgent(taskId, null);
       await db.updateTaskExecution(taskId, { manusStatus: "awaiting_child_tasks", completedAt: null });
       await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName(STATUS_PROGRESS));
-      await syncTaskMirror(taskId);
       const childResults = [];
       for (const subtask of existingSubtasks) {
         if (subtask.statusId !== stagedStatusId) continue;
@@ -562,8 +560,7 @@ export class SofiaOrchestrator {
         throw error;
       }
       if (claimedTask) {
-        await syncTaskMirror(taskId);
-      } else {
+        } else {
         // A concurrent dispatcher may have reserved this exact agent already.
         // Refresh only after the targeted reservation loses; never search the DB
         // for a replacement agent during this dispatch.
@@ -632,8 +629,7 @@ export class SofiaOrchestrator {
             stagedStatusId,
           );
           if (requeued) {
-            await syncTaskMirror(taskId);
-            const eventType = await db.getOrCreateActivityEventType("agent_credential_rejected");
+                  const eventType = await db.getOrCreateActivityEventType("agent_credential_rejected");
             await db.createActivityLog({
               agentId: claimedTask.agentId,
               taskId,
@@ -664,8 +660,7 @@ export class SofiaOrchestrator {
           completedAt: null,
         });
         await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName("FAIL"));
-        await syncTaskMirror(taskId);
-        const eventType = await db.getOrCreateActivityEventType("task_execution_failed");
+          const eventType = await db.getOrCreateActivityEventType("task_execution_failed");
         await db.createActivityLog({
           agentId: claimedTask.agentId ?? null,
           taskId,
