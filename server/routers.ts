@@ -16,6 +16,7 @@ import { validateActionPlan, ActionPlanSchema } from "./actionPlan";
 import { evaluateExecutionGate } from "./executionGovernance";
 import { refreshActionUnitDependencyEvidence } from "./actionUnitGateEvidence";
 import { generateAndPersistMissionActionPlan } from "./actionPlanService";
+import { transcribeAudioBuffer } from "./_core/voiceTranscription";
 
 async function generateInitialMissionTR(title: string, description?: string | null, origin: "human" | "system" = "human"): Promise<string> {
   const response = await invokeLLM({
@@ -393,6 +394,25 @@ export async function runSofiaSystemMissionBootstrap() {
 
 export const appRouter = router({
   system: systemRouter,
+  voice: router({
+    transcribe: protectedProcedure
+      .input(z.object({
+        audioBase64: z.string().min(1).max(24 * 1024 * 1024),
+        mimeType: z.string().min(1).max(100).default("audio/webm"),
+        language: z.string().min(2).max(10).default("pt"),
+      }))
+      .mutation(async ({ input }) => {
+        const audioBuffer = Buffer.from(input.audioBase64, "base64");
+        if (!audioBuffer.length) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "A gravação de voz está vazia." });
+        }
+        const result = await transcribeAudioBuffer(audioBuffer, input.mimeType, input.language);
+        if ("error" in result) {
+          throw new TRPCError({ code: "BAD_GATEWAY", message: result.error, cause: result });
+        }
+        return { text: result.text, language: result.language, duration: result.duration };
+      }),
+  }),
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {

@@ -123,7 +123,41 @@ export async function transcribeAudio(
       };
     }
 
-    // Step 3: Create FormData for multipart upload to Whisper API
+    return transcribeAudioBuffer(audioBuffer, mimeType, options.language, options.prompt);
+  } catch (error) {
+    // Handle unexpected errors
+    return {
+      error: "Voice transcription failed",
+      code: "SERVICE_ERROR",
+      details: error instanceof Error ? error.message : "An unexpected error occurred"
+    };
+  }
+}
+
+/** Transcribe an already captured audio buffer (used by the authenticated tRPC voice route). */
+export async function transcribeAudioBuffer(
+  audioBuffer: Buffer,
+  mimeType = "audio/webm",
+  language?: string,
+  customPrompt?: string,
+): Promise<TranscriptionResponse | TranscriptionError> {
+  try {
+    if (!ENV.forgeApiUrl || !ENV.forgeApiKey) {
+      return {
+        error: "Voice transcription service is not configured",
+        code: "SERVICE_ERROR",
+        details: "BUILT_IN_FORGE_API_URL/BUILT_IN_FORGE_API_KEY are not set",
+      };
+    }
+    if (audioBuffer.length > 16 * 1024 * 1024) {
+      return {
+        error: "Audio file exceeds maximum size limit",
+        code: "FILE_TOO_LARGE",
+        details: "Maximum size is 16MB",
+      };
+    }
+
+    // Create FormData for multipart upload to Whisper API.
     const formData = new FormData();
     
     // Create a Blob from the buffer and append to form
@@ -135,9 +169,9 @@ export async function transcribeAudio(
     formData.append("response_format", "verbose_json");
     
     // Add prompt - use custom prompt if provided, otherwise generate based on language
-    const prompt = options.prompt || (
-      options.language 
-        ? `Transcribe the user's voice to text, the user's working language is ${getLanguageName(options.language)}`
+    const prompt = customPrompt || (
+      language
+        ? `Transcribe the user's voice to text, the user's working language is ${getLanguageName(language)}`
         : "Transcribe the user's voice to text"
     );
     formData.append("prompt", prompt);

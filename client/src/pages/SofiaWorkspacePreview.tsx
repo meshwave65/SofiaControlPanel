@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Activity, ArrowUp, AudioLines, Bell, BookOpen, ChevronLeft, ChevronRight,
   CircleHelp, Command, History, Menu, Mic, MoreHorizontal,
@@ -18,6 +18,7 @@ type ChatMessage = {
   text: string;
   kind?: "missions" | "agents" | "documents";
   taskId?: number;
+  createdAt?: string | Date;
 };
 
 const ONLINE_WINDOW_MS = 5 * 60 * 1000;
@@ -53,9 +54,13 @@ export default function SofiaWorkspacePreview() {
   const [panels, setPanels] = useState<PanelState>(() => window.matchMedia("(max-width: 700px)").matches ? { left: false, right: false } : { left: true, right: true });
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [artifactTaskId, setArtifactTaskId] = useState<number | null>(null);
   const [nextMessageId, setNextMessageId] = useState(1);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   const agentsQuery = trpc.agents.list.useQuery(undefined, {
     enabled: isAuthenticated,
@@ -73,6 +78,37 @@ export default function SofiaWorkspacePreview() {
     { taskId: artifactTaskId ?? 0 },
     { enabled: isAuthenticated && artifactTaskId !== null },
   );
+  const messageTypesQuery = trpc.messages.types.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: (query) => query.state.data?.length ? false : 3000,
+  });
+  const generalMessagesQuery = trpc.messages.getGeneral.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: 10000,
+  });
+  const createGeneralMessage = trpc.messages.createGeneral.useMutation({
+    onSuccess: (result) => {
+      const replyText = result.reply?.content || "A SOFIA registrou a interação, mas não retornou texto.";
+      addSofiaMessage(replyText);
+      if (typeof window !== "undefined" && "speechSynthesis" in window && voiceActive) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(replyText));
+      }
+      void generalMessagesQuery.refetch();
+    },
+    onError: (error) => addSofiaMessage(`Não consegui falar com a SOFIA: ${error.message}`),
+  });
+  const transcribeVoice = trpc.voice.transcribe.useMutation({
+    onSuccess: (result) => {
+      setVoiceBusy(false);
+      setVoiceError(null);
+      setDraft((current) => current ? `${current} ${result.text}` : result.text);
+    },
+    onError: (error) => {
+      setVoiceBusy(false);
+      setVoiceError(error.message);
+    },
+  });
 
   const agents = agentsQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
@@ -101,6 +137,49 @@ export default function SofiaWorkspacePreview() {
   const addSofiaMessage = (text: string, kind?: ChatMessage["kind"], taskId?: number) => {
     setMessages((current) => [...current, { id: nextMessageId, role: "sofia", text, kind, taskId }]);
     setNextMessageId((current) => current + 1);
+  };
+
+  const toggleVoice = async () => {
+    if (voiceActive && recorderRef.current) {
+      recorderRef.current.stop();
+      setVoiceActive(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("Seu navegador não oferece captura de áudio nesta página.");
+      return;
+    }
+    try {
+      setVoiceError(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type)) || "audio/webm";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      recorderRef.current = recorder;
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (event) => { if (event.data.size) audioChunksRef.current.push(event.data); };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || mimeType });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = String(reader.result || "");
+          const comma = result.indexOf(",");
+          if (comma < 0) {
+            setVoiceError("Não foi possível preparar a gravação.");
+            return;
+          }
+          setVoiceBusy(true);
+          transcribeVoice.mutate({ audioBase64: result.slice(comma + 1), mimeType: blob.type || mimeType, language: "pt" });
+        };
+        reader.readAsDataURL(blob);
+        recorderRef.current = null;
+      };
+      recorder.start();
+      setVoiceActive(true);
+    } catch (error) {
+      setVoiceError(error instanceof DOMException && error.name === "NotAllowedError" ? "Permissão de microfone negada." : "Não foi possível iniciar o microfone.");
+      setVoiceActive(false);
+    }
   };
 
   const handleSend = () => {
@@ -171,7 +250,15 @@ export default function SofiaWorkspacePreview() {
       return;
     }
 
-    addSofiaMessage("Nesta primeira etapa já posso consultar missões, inventário de agentes, agentes que não estão online e documentos formais de uma missão. Experimente: “Liste as missões” ou “Mostre todos os agentes”.");
+    const messageType = (messageTypesQuery.data ?? []).find((type: any) => {
+      const name = normalize(String(type.name)).replace(/[\s_-]/g, "");
+      return ["message", "question", "pergunta", "mensagem"].includes(name);
+    });
+    if (!messageType) {
+      addSofiaMessage("O tipo de interação da conversa geral ainda não está disponível. Atualize a página e tente novamente.");
+      return;
+    }
+    createGeneralMessage.mutate({ typeId: messageType.id, content: raw });
   };
 
   const handleArtifactLookup = (taskId: number) => {
@@ -320,12 +407,12 @@ export default function SofiaWorkspacePreview() {
               </div>
               <div className="sp-composer-actions">
                 <span className="sp-shortcut-hint">Enter para enviar</span>
-                <button className={`sp-mic-button ${voiceActive ? "active" : ""}`} onClick={() => setVoiceActive(!voiceActive)} aria-label="Ativar voz"><Mic /></button>
-                <button className="sp-send-button" onClick={handleSend} aria-label="Enviar" disabled={!draft.trim()}><ArrowUp /></button>
+                <button className={`sp-mic-button ${voiceActive ? "active" : ""}`} onClick={toggleVoice} aria-label={voiceActive ? "Parar gravação" : "Gravar voz"} disabled={voiceBusy}><Mic /></button>
+                <button className="sp-send-button" onClick={handleSend} aria-label="Enviar" disabled={!draft.trim() || createGeneralMessage.isPending}><ArrowUp /></button>
               </div>
             </div>
           </div>
-          <p className="sp-composer-note">Consultas conectadas aos dados reais do SCP. Ações operacionais ainda serão integradas em etapas posteriores.</p>
+          <p className="sp-composer-note">{voiceBusy ? "Transcrevendo sua gravação..." : voiceActive ? "Gravando — fale e pressione o microfone para concluir." : voiceError || "Conversa geral conectada à SOFIA e aos dados reais do SCP."}</p>
         </div>
       </section>
 
@@ -347,8 +434,8 @@ export default function SofiaWorkspacePreview() {
 
           <div className="sp-voice-controls">
             <div className="sp-voice-title"><div><strong>Pronta para ouvir</strong><span>Interação por voz disponível</span></div><AudioLines /></div>
-            <button className={`sp-voice-main ${voiceActive ? "active" : ""}`} onClick={() => setVoiceActive(!voiceActive)}>
-              {voiceActive ? <AudioLines /> : <Mic />}<span>{voiceActive ? "ENCERRAR VOZ" : "INICIAR CONVERSA"}</span>
+            <button className={`sp-voice-main ${voiceActive ? "active" : ""}`} onClick={toggleVoice} disabled={voiceBusy}>
+              {voiceActive ? <AudioLines /> : <Mic />}<span>{voiceBusy ? "TRANSCRIBINDO" : voiceActive ? "ENCERRAR VOZ" : "INICIAR CONVERSA"}</span>
             </button>
             <div className="sp-audio-row"><span><Volume2 /> Voz da SOFIA</span><span>Feminina · Padrão</span></div>
             <div className="sp-audio-meter"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
