@@ -79,9 +79,13 @@ export async function startHeartbeatSystem() {
   // Atualizar saldo de todos os agentes e reconciliar entregas a cada 5 minutos
   creditCheckInterval = setInterval(async () => {
     try {
-      const storageBackfill = await db.backfillMissionDocumentsToStorage(50);
-      if (storageBackfill.persisted > 0 || storageBackfill.errors.length > 0) {
-        console.log(`[Heartbeat] Migração de documentos para Storage: ${storageBackfill.persisted}/${storageBackfill.scanned} persistido(s), ${storageBackfill.errors.length} erro(s).`);
+      try {
+        const storageBackfill = await db.backfillMissionDocumentsToStorage(50);
+        if (storageBackfill.persisted > 0 || storageBackfill.errors.length > 0) {
+          console.log(`[Heartbeat] Migração de documentos para Storage: ${storageBackfill.persisted}/${storageBackfill.scanned} persistido(s), ${storageBackfill.errors.length} erro(s).`);
+        }
+      } catch (storageError) {
+        console.error("[Heartbeat] Migração documental no Storage falhou; monitor de créditos continuará:", storageError);
       }
       await syncAllAgentCredits();
       await syncAwaitingChildTaskMissions();
