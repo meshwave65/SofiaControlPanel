@@ -276,7 +276,7 @@ async function createSystemMission(input: {
     dispatchStatus: "dispatch_pending" as const,
     dispatchNote: "Missão STAGED. O heartbeat do SCP fará o despacho após verificar governança, agente elegível e créditos.",
   };
-}}
+}
 
 
 /**
