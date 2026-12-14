@@ -9,6 +9,7 @@ import { evaluateArcShadow } from './arcEvaluator';
 import { scoreConfidence } from './confidenceScorer';
 import { ActionPlanSchema } from "./actionPlan";
 import { isMissionActionUnitAuthorizedForDispatch } from "./missionActionUnitAuthorization";
+import { uploadMissionDocumentVersion } from "./controlPanelStorage";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _dbPromise: Promise<ReturnType<typeof drizzle> | null> | null = null;
@@ -347,7 +348,6 @@ export async function createTask(data: {
   if (taskId) {
     await db.update(tasks).set({
       missionKey: `SCP-TASK-${String(taskId).padStart(6, "0")}`,
-      githubSyncStatus: "pending",
       updatedAt: new Date(),
     }).where(eq(tasks.id, taskId));
   }
@@ -391,7 +391,7 @@ export async function createMissionWithInitialDocuments(input: {
     const missionKey = `SCP-TASK-${String(insertedTask.id).padStart(6, "0")}`;
     const [task] = await transaction
       .update(tasks)
-      .set({ missionKey, githubSyncStatus: "pending", updatedAt: new Date() })
+      .set({ missionKey, updatedAt: new Date() })
       .where(eq(tasks.id, insertedTask.id))
       .returning();
     if (!task) throw new Error("Mission metadata could not be finalized");
@@ -425,6 +425,25 @@ export async function createMissionWithInitialDocuments(input: {
 
       await validateMissionDocumentAuthor(transaction, insertedTask.id, versionInput);
       await validateMissionDocumentSource(transaction, insertedTask.id, typeKey, versionInput.sourceDocumentVersionId);
+
+      const storageVersion = await uploadMissionDocumentVersion({
+        ownerId: Number(insertedTask.ownerUserId ?? insertedTask.createdBy),
+        taskId: insertedTask.id,
+        documentKey,
+        content: storedVersionInput.content,
+      });
+      const storedVersionInput = {
+        ...versionInput,
+        contentHash: versionInput.contentHash ?? storageVersion.contentHash,
+        provenance: {
+          ...(versionInput.provenance ?? {}),
+          storage: {
+            bucket: "sofia-controlpanel-artifacts",
+            path: storageVersion.path,
+            contentHash: storageVersion.contentHash,
+          },
+        },
+      };
 
       const [document] = await transaction
         .insert(missionDocuments)
@@ -2242,6 +2261,25 @@ export async function createMissionDocumentWithVersion(input: {
     await validateMissionDocumentAuthor(transaction, task.id, input.version);
     await validateMissionDocumentSource(transaction, task.id, documentType.typeKey, input.version.sourceDocumentVersionId);
 
+    const storageVersion = await uploadMissionDocumentVersion({
+      ownerId: input.ownerId,
+      taskId: task.id,
+      documentKey: input.documentKey,
+      content: storedVersionInput.content,
+    });
+    const storedVersionInput = {
+      ...input.version,
+      contentHash: input.version.contentHash ?? storageVersion.contentHash,
+      provenance: {
+        ...(input.version.provenance ?? {}),
+        storage: {
+          bucket: "sofia-controlpanel-artifacts",
+          path: storageVersion.path,
+          contentHash: storageVersion.contentHash,
+        },
+      },
+    };
+
     const [document] = await transaction
       .insert(missionDocuments)
       .values({
@@ -2257,16 +2295,16 @@ export async function createMissionDocumentWithVersion(input: {
       .values({
         documentId: document.id,
         version: 1,
-        state: input.version.state ?? "DRAFT",
+        state: storedVersionInput.state ?? "DRAFT",
         content: input.version.content,
-        authorType: input.version.authorType,
-        authorUserId: input.version.authorUserId ?? null,
-        authorAgentId: input.version.authorAgentId ?? null,
-        sourceDocumentVersionId: input.version.sourceDocumentVersionId ?? null,
-        provenance: input.version.provenance ?? {},
-        changeSummary: input.version.changeSummary ?? "Initial version",
-        contentHash: input.version.contentHash ?? null,
-        publishedAt: input.version.publishedAt ?? (documentType.typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
+        authorType: storedVersionInput.authorType,
+        authorUserId: storedVersionInput.authorUserId ?? null,
+        authorAgentId: storedVersionInput.authorAgentId ?? null,
+        sourceDocumentVersionId: storedVersionInput.sourceDocumentVersionId ?? null,
+        provenance: storedVersionInput.provenance ?? {},
+        changeSummary: storedVersionInput.changeSummary ?? "Initial version",
+        contentHash: storedVersionInput.contentHash ?? null,
+        publishedAt: storedVersionInput.publishedAt ?? (documentType.typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
       })
       .returning();
 
@@ -2290,6 +2328,7 @@ export async function createMissionDocumentRevision(input: {
         id: missionDocuments.id,
         taskId: missionDocuments.taskId,
         typeKey: missionDocumentTypes.typeKey,
+        documentKey: missionDocuments.documentKey,
         taskOwnerId: tasks.createdBy,
         taskOwnerUserId: tasks.ownerUserId,
       })
@@ -2320,21 +2359,41 @@ export async function createMissionDocumentRevision(input: {
       .orderBy(desc(missionDocumentVersions.version))
       .limit(1);
 
+    const nextVersion = (latest?.version ?? 0) + 1;
+    const storageVersion = await uploadMissionDocumentVersion({
+      ownerId: input.ownerId,
+      taskId: document.taskId,
+      documentKey: document.documentKey,
+      content: storedVersionInput.content,
+    });
+    const storedVersionInput = {
+      ...input.version,
+      contentHash: input.version.contentHash ?? storageVersion.contentHash,
+      provenance: {
+        ...(input.version.provenance ?? {}),
+        storage: {
+          bucket: "sofia-controlpanel-artifacts",
+          path: storageVersion.path,
+          contentHash: storageVersion.contentHash,
+        },
+      },
+    };
+
     const [createdVersion] = await transaction
       .insert(missionDocumentVersions)
       .values({
         documentId: document.id,
-        version: (latest?.version ?? 0) + 1,
-        state: input.version.state ?? "DRAFT",
+        version: nextVersion,
+        state: storedVersionInput.state ?? "DRAFT",
         content: input.version.content,
-        authorType: input.version.authorType,
-        authorUserId: input.version.authorUserId ?? null,
-        authorAgentId: input.version.authorAgentId ?? null,
-        sourceDocumentVersionId: input.version.sourceDocumentVersionId ?? null,
-        provenance: input.version.provenance ?? {},
-        changeSummary: input.version.changeSummary ?? null,
-        contentHash: input.version.contentHash ?? null,
-        publishedAt: input.version.publishedAt ?? null,
+        authorType: storedVersionInput.authorType,
+        authorUserId: storedVersionInput.authorUserId ?? null,
+        authorAgentId: storedVersionInput.authorAgentId ?? null,
+        sourceDocumentVersionId: storedVersionInput.sourceDocumentVersionId ?? null,
+        provenance: storedVersionInput.provenance ?? {},
+        changeSummary: storedVersionInput.changeSummary ?? null,
+        contentHash: storedVersionInput.contentHash ?? null,
+        publishedAt: storedVersionInput.publishedAt ?? null,
       })
       .returning();
 
@@ -2398,6 +2457,7 @@ export async function reorientMissionTRBeforeExecution(input: {
         id: missionDocuments.id,
         taskId: missionDocuments.taskId,
         typeKey: missionDocumentTypes.typeKey,
+        documentKey: missionDocuments.documentKey,
         taskOwnerId: tasks.createdBy,
       })
       .from(missionDocuments)
@@ -2436,6 +2496,23 @@ export async function reorientMissionTRBeforeExecution(input: {
       authorUserId: input.ownerId,
     });
 
+    const storageVersion = await uploadMissionDocumentVersion({
+      ownerId: input.ownerId,
+      taskId: document.taskId,
+      documentKey: document.documentKey,
+      content: input.content,
+    });
+    const storedProvenance = {
+      origin: "HUMAN",
+      action: "operator_reorientation_before_execution",
+      supersedesVersion: latest.version,
+      storage: {
+        bucket: "sofia-controlpanel-artifacts",
+        path: storageVersion.path,
+        contentHash: storageVersion.contentHash,
+      },
+    };
+
     const [createdVersion] = await transaction
       .insert(missionDocumentVersions)
       .values({
@@ -2445,11 +2522,8 @@ export async function reorientMissionTRBeforeExecution(input: {
         content: input.content,
         authorType: "HUMAN",
         authorUserId: input.ownerId,
-        provenance: {
-          origin: "HUMAN",
-          action: "operator_reorientation_before_execution",
-          supersedesVersion: latest.version,
-        },
+        provenance: storedProvenance,
+        contentHash: storageVersion.contentHash,
         changeSummary: "Reorientação do operador antes da primeira execução; nova validação obrigatória",
         publishedAt: new Date(),
       })
