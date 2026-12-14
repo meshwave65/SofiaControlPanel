@@ -131,6 +131,94 @@ export function buildTaskArtifactStorageReference(input: TaskArtifactUploadInput
   };
 }
 
+export type MissionDocumentStorageInput = {
+  ownerId: number;
+  taskId: number;
+  documentKey: string;
+  content: string;
+  contentType?: string;
+};
+
+function safeDocumentKey(value: string) {
+  const normalized = value.normalize("NFKC")
+    .replace(/[^A-Za-z0-9._-]/g, "_")
+    .replace(/^\.+/, "")
+    .slice(0, 120);
+  return normalized || "document";
+}
+
+/**
+ * Persists every immutable mission-document version in private Storage.
+ * The content hash makes the object path deterministic and the object immutable.
+ * Database rows remain the searchable metadata/index and retain a cache for gates.
+ */
+export async function uploadMissionDocumentVersion(input: MissionDocumentStorageInput) {
+  if (!Number.isSafeInteger(input.ownerId) || input.ownerId <= 0
+    || !Number.isSafeInteger(input.taskId) || input.taskId <= 0) {
+    throw new Error("Proprietário ou missão inválidos para armazenamento documental.");
+  }
+
+  const bytes = Buffer.from(input.content, "utf8");
+  const contentHash = createHash("sha256").update(bytes).digest("hex");
+  const extension = input.contentType === "application/json" ? "json" : "md";
+  const folder = `users/${input.ownerId}/tasks/${input.taskId}/documents/${safeDocumentKey(input.documentKey)}`;
+  const filename = `sha256_${contentHash}.${extension}`;
+  const path = `${folder}/${filename}`;
+  const storage = getStorage();
+
+  const existing = await storage.list(folder, { search: filename, limit: 5 });
+  if (existing.error) {
+    throw new Error("Não foi possível verificar a versão documental no Supabase Storage: " + existing.error.message);
+  }
+  if ((existing.data || []).some((item) => item.name === filename)) {
+    const { data, error } = await storage.download(path);
+    if (error || !data) {
+      throw new Error("A versão documental existe, mas não pôde ser relida do Supabase Storage: " + (error?.message || "objeto ausente"));
+    }
+    const actualHash = createHash("sha256").update(Buffer.from(await data.arrayBuffer())).digest("hex");
+    if (actualHash !== contentHash) {
+      throw new Error("SHA-256 da versão documental relida do Storage não corresponde ao conteúdo original.");
+    }
+    return { path, contentHash, sizeBytes: bytes.byteLength, alreadyExists: true };
+  }
+
+  const { error } = await storage.upload(path, bytes, {
+    contentType: input.contentType || "text/markdown",
+    cacheControl: "3600",
+    upsert: false,
+    metadata: {
+      ownerId: input.ownerId,
+      taskId: input.taskId,
+      documentKey: input.documentKey,
+      contentHash,
+      source: "sofia-mission-document",
+    },
+  });
+  if (error) {
+    const retry = await storage.list(folder, { search: filename, limit: 5 });
+    if (!retry.error && (retry.data || []).some((item) => item.name === filename)) {
+      const { data, error: readError } = await storage.download(path);
+      if (!readError && data) {
+        const actualHash = createHash("sha256").update(Buffer.from(await data.arrayBuffer())).digest("hex");
+        if (actualHash === contentHash) {
+          return { path, contentHash, sizeBytes: bytes.byteLength, alreadyExists: true };
+        }
+      }
+    }
+    throw new Error("Não foi possível persistir a versão documental no Supabase Storage: " + error.message);
+  }
+
+  const { data, error: verifyError } = await storage.download(path);
+  if (verifyError || !data) {
+    throw new Error("Não foi possível confirmar a versão documental no Supabase Storage: " + (verifyError?.message || "objeto ausente"));
+  }
+  const actualHash = createHash("sha256").update(Buffer.from(await data.arrayBuffer())).digest("hex");
+  if (actualHash !== contentHash) {
+    throw new Error("SHA-256 da versão documental persistida no Storage não corresponde ao conteúdo original.");
+  }
+  return { path, contentHash, sizeBytes: bytes.byteLength, alreadyExists: false };
+}
+
 async function verifyTaskArtifactStorage(
   storage: ReturnType<typeof getStorage>,
   path: string,

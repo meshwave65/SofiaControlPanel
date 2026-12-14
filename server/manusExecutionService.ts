@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import * as db from "./db";
-import { buildTaskArtifactStorageReference, uploadTaskArtifact } from "./controlPanelStorage";
+import { uploadTaskArtifact } from "./controlPanelStorage";
 import { validateMissionBlueprintContent } from "./missionBlueprint";
-import { mirrorMissionToGitHub, mirrorTaskArtifactToGitHub } from "./githubMissionMirror";
 import { validateAndPersistMissionActionPlan } from "./actionPlanService";
 
 const MANUS_API_BASE = "https://api.manus.ai/v2";
@@ -667,27 +666,9 @@ export async function persistManusTaskAttachments(task: NonNullable<LocalTask>, 
         sourceMessageId: message.id,
         sourcePath: attachment.path,
       };
-      const fallbackReference = buildTaskArtifactStorageReference(uploadInput);
-      try {
-        const result = await uploadTaskArtifact(uploadInput);
-        if (result.alreadyExists) skipped += 1;
-        else persisted += 1;
-      } catch (storageError) {
-        const githubFallback = await mirrorTaskArtifactToGitHub(
-          task.id,
-          fallbackReference.path,
-          data,
-          fallbackReference.contentHash,
-        );
-        if (githubFallback.status !== "synced") {
-          const storageMessage = storageError instanceof Error ? storageError.message : String(storageError);
-          throw new Error(
-            `Bucket privado indisponível: ${storageMessage}; fallback GitHub também falhou: ${githubFallback.error || githubFallback.status}`,
-          );
-        }
-        persisted += 1;
-        console.warn(`[Manus] Artefato da tarefa SCP #${task.id} persistido no fallback GitHub: ${githubFallback.path}`);
-      }
+      const result = await uploadTaskArtifact(uploadInput);
+      if (result.alreadyExists) skipped += 1;
+      else persisted += 1;
     } catch (error) {
       errors.push(`${attachment.filename || attachment.file_uid || "anexo"}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -1231,24 +1212,6 @@ async function persistMissionAgentUpdates(task: NonNullable<LocalTask>, messages
     }
   }
 
-  // GitHub is an optional mirror only. Neither an HTTP failure nor an
-  // unexpected exception in the mirror (including its sync-status bookkeeping)
-  // may interrupt the canonical Supabase mission flow.
-  try {
-    const mirror = await mirrorMissionToGitHub(task.id);
-    if (mirror.status !== "synced") {
-      console.warn(
-        `[Manus] Espelhamento GitHub pendente para a missão ${task.id}; os documentos permanecem no Supabase e o espelho não bloqueia a execução:`,
-        mirror.error ?? mirror.status,
-      );
-    }
-  } catch (error) {
-    console.warn(
-      `[Manus] Falha no espelhamento GitHub da missão ${task.id}; operação ignorada porque o GitHub é apenas fallback:`,
-      error instanceof Error ? error.message : error,
-    );
-  }
-
   if (!completionCandidate || completionCandidate.execution_complete !== true) {
     return { updatedDocuments, createdChildTasks, missionContentComplete: false, awaitingChildTasks: false };
   }
@@ -1423,13 +1386,8 @@ export async function syncAllAgentCredits() {
   return results;
 }
 
-async function updateTaskStatusAndMirror(taskId: number, statusId: number) {
+async function updateTaskStatus(taskId: number, statusId: number) {
   await db.updateTaskStatus(taskId, statusId);
-  try {
-    await mirrorMissionToGitHub(taskId);
-  } catch (error) {
-    console.warn(`[Manus] Não foi possível espelhar a mudança de status da missão ${taskId} no GitHub:`, error instanceof Error ? error.message : error);
-  }
 }
 
 async function syncRunningTask(task: NonNullable<LocalTask>) {
@@ -1453,7 +1411,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       continuationContext: null,
       completedAt: null,
     });
-    await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PROGRESS"));
+    await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PROGRESS"));
     console.log(`[Manus] Missão ${task.id} aceita pelo executor; estado DISPATCHED → PROGRESS.`);
   }
 
@@ -1464,7 +1422,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
       continuationContext: null,
       completedAt: null,
     });
-    await updateTaskStatusAndMirror(task.id, progressStatusId);
+    await updateTaskStatus(task.id, progressStatusId);
     // Continue through message capture: resumption may have produced files before this poll.
   }
 
@@ -1523,7 +1481,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
           creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
           completedAt: null,
         });
-        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
         return { taskId: task.id, manusStatus: "manual_pause_pending", creditsUsed: externalTask.credit_usage ?? null };
       }
       const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
@@ -1532,7 +1490,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
         completedAt: null,
       });
-      await updateTaskStatusAndMirror(task.id, pausedStatusId);
+      await updateTaskStatus(task.id, pausedStatusId);
       return { taskId: task.id, manusStatus: "stopped", creditsUsed: externalTask.credit_usage ?? null };
     }
     if (normalizedStatus === "error") {
@@ -1542,7 +1500,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
           creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
           completedAt: null,
         });
-        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+        await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
         return { taskId: task.id, manusStatus: "manual_pause_pending", creditsUsed: externalTask.credit_usage ?? null };
       }
       const failStatusId = await db.getTaskStatusIdByName("FAIL");
@@ -1550,7 +1508,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         manusStatus: "error",
         completedAt: new Date(),
       });
-      await updateTaskStatusAndMirror(task.id, failStatusId);
+      await updateTaskStatus(task.id, failStatusId);
       return { taskId: task.id, manusStatus: "error", creditsUsed: externalTask.credit_usage ?? null };
     }
     await db.updateTaskExecution(task.id, {
@@ -1567,6 +1525,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     missionContentComplete: false,
     awaitingChildTasks: false,
   };
+  let missionDocumentSyncComplete = true;
   if (artifactSyncComplete) {
     try {
       if (!messagesAvailable) throw new Error("Mensagens Manus não disponíveis para reconciliar os documentos da missão.");
@@ -1575,7 +1534,8 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         console.log(`[Manus] ${agentUpdate.updatedDocuments} artefato(s) persistido(s) para a missão ${task.id}.`);
       }
     } catch (error) {
-      console.warn(`[Manus] Não foi possível persistir os artefatos da missão ${task.id}:`, error instanceof Error ? error.stack : error);
+      missionDocumentSyncComplete = false;
+      console.warn(`[Manus] Documentos da missão ${task.id} aguardam persistência confirmada no Storage:`, error instanceof Error ? error.stack : error);
     }
   } else {
     console.warn(`[Manus] Documentos da missão ${task.id} aguardam confirmação da persistência dos anexos; OR/CHECKPOINT/HANDOFF não serão gravados neste ciclo.`);
@@ -1587,13 +1547,13 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
   if (normalizedStatus === "stopped" || normalizedStatus === "error") {
     // Terminal externo sozinho não prova conclusão; também pode indicar esgotamento de créditos.
     if (externalTask.has_running_background_jobs !== false) return null;
-    if (!artifactSyncComplete) {
+    if (!artifactSyncComplete || !missionDocumentSyncComplete || !messageSyncComplete) {
       await db.updateTaskExecution(task.id, {
         manusStatus: "artifact_sync_pending",
         creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
         completedAt: null,
       });
-      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
+      await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
       return { taskId: task.id, manusStatus: "artifact_sync_pending", creditsUsed: externalTask.credit_usage ?? null };
     }
 
@@ -1603,55 +1563,72 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
         creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
         completedAt: null,
       });
-      await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PROGRESS"));
+      await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PROGRESS"));
       return { taskId: task.id, manusStatus: "awaiting_child_tasks", creditsUsed: externalTask.credit_usage ?? null };
     }
 
     if (agentUpdate.missionContentComplete) {
       isDone = true;
     } else {
+      // Search the complete returned event payload: Manus may expose the same
+      // rejection as error_message, assistant_message, or a status detail.
+      const creditErrorText = [
+        response.error?.message ?? "",
+        JSON.stringify(messages),
+      ].join(" ");
+      const explicitCreditExhaustion =
+        /not enough credits|credit limit exceeded|insufficient credits|out of credits/i.test(creditErrorText);
+
       let knownCredits: number | null = null;
-      try {
-        knownCredits = await syncAgentCredits(task.agentId);
-      } catch (error) {
-        const currentAgent = await db.getAgentById(task.agentId).catch(() => null);
-        knownCredits = currentAgent?.creditsRemaining == null ? null : Number(currentAgent.creditsRemaining);
-        console.warn(`[Manus] Consulta de créditos indisponível para a missão ${task.id}; usando apenas o último saldo conhecido.`, error instanceof Error ? error.message : error);
-      }
-
-      if (knownCredits === null || !Number.isFinite(knownCredits)) {
-        await db.updateTaskExecution(task.id, {
-          manusStatus: "completion_check_pending",
-          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
-          completedAt: null,
-        });
-        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
-        return { taskId: task.id, manusStatus: "completion_check_pending", creditsUsed: externalTask.credit_usage ?? null };
-      }
-
-      if (knownCredits <= 0) {
-        waitingForCredits = true;
-      } else if (normalizedStatus === "error") {
-        isFailed = true;
-      } else {
-        // Manus stopped before mission completion despite positive credits:
-        // interrupt this execution and recover the mission elsewhere, but do not
-        // mark the agent offline. A terminal task status is not proof of agent failure.
+      if (explicitCreditExhaustion) {
+        // The executor's explicit rejection is authoritative; a stale positive
+        // balance must not turn credit exhaustion into a terminal mission failure.
+        knownCredits = 0;
+        await db.updateAgentCredits(task.agentId, 0);
         await db.removeAgentFromEligibilityPool(task.agentId);
-        const eventType = await db.getOrCreateActivityEventType("agent_execution_interrupted");
-        await db.createActivityLog({
-          agentId: task.agentId,
-          taskId: task.id,
-          eventTypeId: eventType.id,
-          details: `Execução Manus ${task.manusTaskId} parou antes da conclusão com saldo positivo (${knownCredits} créditos). Agente indisponibilizado; a missão será retomada por outro agente com checkpoint preservado.`,
-        });
-        await db.updateTaskExecution(task.id, {
-          manusStatus: "execution_interrupted",
-          creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
-          completedAt: null,
-        });
-        await updateTaskStatusAndMirror(task.id, await db.getTaskStatusIdByName("PAUSED"));
-        return { taskId: task.id, manusStatus: "execution_interrupted", creditsUsed: externalTask.credit_usage ?? null };
+        waitingForCredits = true;
+      } else {
+        try {
+          knownCredits = await syncAgentCredits(task.agentId);
+        } catch (error) {
+          const currentAgent = await db.getAgentById(task.agentId).catch(() => null);
+          knownCredits = currentAgent?.creditsRemaining == null ? null : Number(currentAgent.creditsRemaining);
+          console.warn(`[Manus] Consulta de créditos indisponível para a missão ${task.id}; usando apenas o último saldo conhecido.`, error instanceof Error ? error.message : error);
+        }
+
+        if (knownCredits === null || !Number.isFinite(knownCredits)) {
+          await db.updateTaskExecution(task.id, {
+            manusStatus: "completion_check_pending",
+            creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+            completedAt: null,
+          });
+          await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
+          return { taskId: task.id, manusStatus: "completion_check_pending", creditsUsed: externalTask.credit_usage ?? null };
+        }
+
+        if (knownCredits <= 0) {
+          waitingForCredits = true;
+        } else if (normalizedStatus === "error") {
+          isFailed = true;
+        } else {
+          // Manus stopped before mission completion despite positive credits:
+          // preserve the checkpoint and recover the mission with another agent.
+          await db.removeAgentFromEligibilityPool(task.agentId);
+          const eventType = await db.getOrCreateActivityEventType("agent_execution_interrupted");
+          await db.createActivityLog({
+            agentId: task.agentId,
+            taskId: task.id,
+            eventTypeId: eventType.id,
+            details: `Execução Manus ${task.manusTaskId} parou antes da conclusão com saldo positivo (${knownCredits} créditos). Agente indisponibilizado; a missão será retomada por outro agente com checkpoint preservado.`,
+          });
+          await db.updateTaskExecution(task.id, {
+            manusStatus: "execution_interrupted",
+            creditsUsed: typeof externalTask.credit_usage === "number" ? externalTask.credit_usage : undefined,
+            completedAt: null,
+          });
+          await updateTaskStatus(task.id, await db.getTaskStatusIdByName("PAUSED"));
+          return { taskId: task.id, manusStatus: "execution_interrupted", creditsUsed: externalTask.credit_usage ?? null };
+        }
       }
     }
   }
@@ -1673,7 +1650,7 @@ async function syncRunningTask(task: NonNullable<LocalTask>) {
     completedAt: isDone || isFailed ? new Date() : waitingForCredits ? null : undefined,
   });
   if (doneStatusId || failStatusId || pausedStatusId) {
-    await updateTaskStatusAndMirror(task.id, doneStatusId || failStatusId || pausedStatusId!);
+    await updateTaskStatus(task.id, doneStatusId || failStatusId || pausedStatusId!);
   }
 
   return { taskId: task.id, manusStatus: persistedManusStatus, creditsUsed: externalTask.credit_usage ?? null };
@@ -1707,7 +1684,7 @@ export async function syncAwaitingChildTaskMissions() {
       continue;
     }
     await db.updateTaskExecution(parent.id, { manusStatus: "stopped", completedAt: new Date() });
-    await updateTaskStatusAndMirror(parent.id, doneStatusId);
+    await updateTaskStatus(parent.id, doneStatusId);
     results.push({ taskId: parent.id, completed: true });
     console.log("[Manus] Missão raiz " + parent.id + " concluída após todas as tarefas-filhas chegarem a DONE.");
   }

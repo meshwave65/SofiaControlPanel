@@ -8,6 +8,7 @@ const dbMock = vi.hoisted(() => ({
   getAgentPoolTaskReservations: vi.fn(),
   getInterruptedTasksForRecovery: vi.fn(),
   claimInterruptedTaskForRecovery: vi.fn(),
+  claimCreditBlockedTaskForRecovery: vi.fn(),
   getMessagesByTaskId: vi.fn(),
   replaceAgentEligibilityPool: vi.fn(),
   getFirstEligibleAgentFromPool: vi.fn(),
@@ -45,9 +46,6 @@ const manusMock = vi.hoisted(() => ({
 }));
 
 vi.mock("./db", () => dbMock);
-vi.mock("./githubMissionMirror", () => ({
-  mirrorMissionToGitHub: vi.fn().mockResolvedValue({ status: "not_configured", missionKey: "fixture", path: "missions/fixture.md" }),
-}));
 vi.mock("./manusExecutionService", () => manusMock);
 
 import { SofiaOrchestrator } from "./sofiaOrchestrator";
@@ -59,6 +57,51 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
       { id: 42, manusStatus: "waiting_credit", agentId: 7, createdBy: 5 },
     ]);
     dbMock.getTaskStatusIdByName.mockResolvedValue(2);
+  });
+
+  it("claims credit exhaustion atomically and hands the checkpoint to the normal dispatcher without rechecking stale credits", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{
+      id: 42,
+      manusStatus: "waiting_credit",
+      agentId: 7,
+      agentPinned: false,
+      manusTaskId: "old-manus-task-42",
+      createdBy: 5,
+    }]);
+    dbMock.inspectTaskDispatchAuthorization.mockResolvedValue({
+      authorized: true,
+      requiresActionPlanUnit: false,
+      idempotencyKey: null,
+      reason: null,
+    });
+    dbMock.hasValidatedMissionTR.mockResolvedValue(true);
+    manusMock.getManusCheckpoint.mockResolvedValue("Checkpoint confirmado da execução anterior.");
+    dbMock.claimCreditBlockedTaskForRecovery.mockResolvedValue({
+      previousManusTaskId: "old-manus-task-42",
+    });
+    dbMock.getOrCreateActivityEventType.mockResolvedValue({ id: 7 });
+    dbMock.createActivityLog.mockResolvedValue(undefined);
+    dbMock.getTaskById.mockResolvedValue({ id: 42, agentId: null });
+    const startTask = vi.spyOn(SofiaOrchestrator, "startTask").mockResolvedValue({
+      waitingForAgent: true,
+    });
+
+    const result = await SofiaOrchestrator.resumeCreditBlockedTasks();
+
+    expect(dbMock.claimCreditBlockedTaskForRecovery).toHaveBeenCalledWith(
+      42,
+      7,
+      2,
+      "Checkpoint confirmado da execução anterior.",
+    );
+    expect(startTask).toHaveBeenCalledWith(42, undefined, undefined, 7);
+    expect(manusMock.syncAgentCredits).not.toHaveBeenCalled();
+    expect(result).toEqual([{
+      taskId: 42,
+      action: "waiting_for_replacement_agent",
+      agentId: null,
+    }]);
+    startTask.mockRestore();
   });
 
   it("does not resume a credit-blocked ACTION_PLAN unit without current persisted authorization", async () => {
@@ -203,6 +246,7 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(dbMock.reassignTaskAgent).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
     expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
+    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
     expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(44, 1, 6, 6);
     expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(
       stagedRecoveryTask,
@@ -331,9 +375,9 @@ describe("SofiaOrchestrator.startTask", () => {
     const result = await SofiaOrchestrator.startTask(30);
 
     expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
-    expect(dbMock.getAllAgentsGlobal).not.toHaveBeenCalled();
-    expect(dbMock.getAgentPoolTaskReservations).not.toHaveBeenCalled();
-    expect(dbMock.getManusCredentialsForAgent).not.toHaveBeenCalled();
+    expect(dbMock.getAllAgentsGlobal).toHaveBeenCalledTimes(1);
+    expect(dbMock.getAgentPoolTaskReservations).toHaveBeenCalledTimes(1);
+    expect(dbMock.getManusCredentialsForAgent).toHaveBeenCalledWith(6);
     expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({

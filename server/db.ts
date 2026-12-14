@@ -9,6 +9,7 @@ import { evaluateArcShadow } from './arcEvaluator';
 import { scoreConfidence } from './confidenceScorer';
 import { ActionPlanSchema } from "./actionPlan";
 import { isMissionActionUnitAuthorizedForDispatch } from "./missionActionUnitAuthorization";
+import { uploadMissionDocumentVersion } from "./controlPanelStorage";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _dbPromise: Promise<ReturnType<typeof drizzle> | null> | null = null;
@@ -347,7 +348,6 @@ export async function createTask(data: {
   if (taskId) {
     await db.update(tasks).set({
       missionKey: `SCP-TASK-${String(taskId).padStart(6, "0")}`,
-      githubSyncStatus: "pending",
       updatedAt: new Date(),
     }).where(eq(tasks.id, taskId));
   }
@@ -391,7 +391,7 @@ export async function createMissionWithInitialDocuments(input: {
     const missionKey = `SCP-TASK-${String(insertedTask.id).padStart(6, "0")}`;
     const [task] = await transaction
       .update(tasks)
-      .set({ missionKey, githubSyncStatus: "pending", updatedAt: new Date() })
+      .set({ missionKey, updatedAt: new Date() })
       .where(eq(tasks.id, insertedTask.id))
       .returning();
     if (!task) throw new Error("Mission metadata could not be finalized");
@@ -426,6 +426,25 @@ export async function createMissionWithInitialDocuments(input: {
       await validateMissionDocumentAuthor(transaction, insertedTask.id, versionInput);
       await validateMissionDocumentSource(transaction, insertedTask.id, typeKey, versionInput.sourceDocumentVersionId);
 
+      const storageVersion = await uploadMissionDocumentVersion({
+        ownerId: Number(insertedTask.ownerUserId ?? insertedTask.createdBy),
+        taskId: insertedTask.id,
+        documentKey,
+        content: versionInput.content,
+      });
+      const storedVersionInput = {
+        ...versionInput,
+        contentHash: storageVersion.contentHash,
+        provenance: {
+          ...(versionInput.provenance ?? {}),
+          storage: {
+            bucket: "sofia-controlpanel-artifacts",
+            path: storageVersion.path,
+            contentHash: storageVersion.contentHash,
+          },
+        },
+      };
+
       const [document] = await transaction
         .insert(missionDocuments)
         .values({ taskId: insertedTask.id, documentTypeId: documentType.id, documentKey, title })
@@ -434,16 +453,16 @@ export async function createMissionWithInitialDocuments(input: {
       const [version] = await transaction.insert(missionDocumentVersions).values({
         documentId: document.id,
         version: 1,
-        state: versionInput.state ?? "DRAFT",
-        content: versionInput.content,
-        authorType: versionInput.authorType,
-        authorUserId: versionInput.authorUserId ?? null,
-        authorAgentId: versionInput.authorAgentId ?? null,
-        sourceDocumentVersionId: versionInput.sourceDocumentVersionId ?? null,
-        provenance: versionInput.provenance ?? {},
-        changeSummary: versionInput.changeSummary ?? "Initial version",
-        contentHash: versionInput.contentHash ?? null,
-        publishedAt: versionInput.publishedAt ?? (typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
+        state: storedVersionInput.state ?? "DRAFT",
+        content: storedVersionInput.content,
+        authorType: storedVersionInput.authorType,
+        authorUserId: storedVersionInput.authorUserId ?? null,
+        authorAgentId: storedVersionInput.authorAgentId ?? null,
+        sourceDocumentVersionId: storedVersionInput.sourceDocumentVersionId ?? null,
+        provenance: storedVersionInput.provenance ?? {},
+        changeSummary: storedVersionInput.changeSummary ?? "Initial version",
+        contentHash: storedVersionInput.contentHash ?? null,
+        publishedAt: storedVersionInput.publishedAt ?? (typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
       }).returning();
       return { document, version };
     };
@@ -463,7 +482,7 @@ export async function createMissionWithInitialDocuments(input: {
         .from(taskStatuses).where(eq(taskStatuses.name, "STAGED")).limit(1);
       if (!stagedStatus) throw new Error("STAGED task status is missing");
       const [stagedTask] = await transaction.update(tasks)
-        .set({ statusId: stagedStatus.id, manusStatus: "waiting_for_github_sync", updatedAt: new Date() })
+        .set({ statusId: stagedStatus.id, manusStatus: "dispatch_pending", updatedAt: new Date() })
         .where(eq(tasks.id, insertedTask.id))
         .returning();
       return stagedTask;
@@ -471,25 +490,6 @@ export async function createMissionWithInitialDocuments(input: {
 
     return task;
   });
-}
-
-export async function updateTaskGitHubSync(
-  taskId: number,
-  data: {
-    missionKey: string;
-    githubPath: string;
-    githubSha?: string;
-    githubSyncStatus: string;
-    githubSyncError?: string | null;
-  },
-) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-  return db.update(tasks).set({
-    ...data,
-    githubSyncedAt: data.githubSyncStatus === "synced" ? new Date() : undefined,
-    updatedAt: new Date(),
-  }).where(eq(tasks.id, taskId));
 }
 
 export async function getTasksByAgentId(agentId: number) {
@@ -602,7 +602,6 @@ export async function createSystemChildTask(input: {
       agentId: null,
       agentPinned: false,
       manusStatus: "dispatch_pending",
-      githubSyncStatus: "pending",
     }).returning();
 
     if (!inserted) throw new Error("A missão filha não pôde ser criada.");
@@ -1528,12 +1527,6 @@ export async function getRecentContextReports(ownerId: number, limit: number = 1
   return db.select().from(contextReports).where(eq(contextReports.ownerId, ownerId)).orderBy(desc(contextReports.createdAt)).limit(limit);
 }
 
-export async function updateContextReportGitHub(id: number, gitHubUrl: string) {
-  const db = await getDb();
-  if (!db) throw new Error("Database not available");
-
-  return db.update(contextReports).set({ gitHubUrl }).where(eq(contextReports.id, id));
-}
 
 // ============================================
 // LOOKUP TABLES HELPERS
@@ -1717,6 +1710,63 @@ export async function claimInterruptedTaskForRecovery(taskId: number, previousAg
       .where(eq(agents.id, previousAgentId));
     await tx.delete(agentEligibilityPool)
       .where(eq(agentEligibilityPool.agentId, previousAgentId));
+    return { task: requeued, previousManusTaskId: candidate.manusTaskId };
+  });
+}
+
+/**
+ * Cross-instance claim for a credit-exhausted/interrupted execution.
+ * It releases the previous agent and returns the mission to the single dispatcher.
+ */
+export async function claimCreditBlockedTaskForRecovery(
+  taskId: number,
+  previousAgentId: number,
+  stagedStatusId: number,
+  continuationContext: string,
+) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(28281212)`);
+    const [candidate] = await tx.select({
+      id: tasks.id,
+      agentId: tasks.agentId,
+      manusTaskId: tasks.manusTaskId,
+    }).from(tasks)
+      .innerJoin(taskStatuses, eq(tasks.statusId, taskStatuses.id))
+      .where(and(
+        eq(tasks.id, taskId),
+        eq(tasks.agentId, previousAgentId),
+        eq(tasks.agentPinned, false),
+        inArray(tasks.manusStatus, ["waiting_credit", "execution_interrupted"]),
+        isNotNull(tasks.manusTaskId),
+        eq(taskStatuses.name, "PAUSED"),
+      ))
+      .for("update");
+    if (!candidate) return null;
+
+    const [requeued] = await tx.update(tasks).set({
+      statusId: stagedStatusId,
+      agentId: null,
+      agentPinned: false,
+      manusTaskId: null,
+      manusStatus: "dispatch_pending",
+      continuationContext,
+      completedAt: null,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(tasks.id, taskId),
+      eq(tasks.agentId, previousAgentId),
+      inArray(tasks.manusStatus, ["waiting_credit", "execution_interrupted"]),
+    )).returning();
+    if (!requeued) return null;
+
+    await tx.update(agents).set({ dispatchBusy: false, updatedAt: new Date() })
+      .where(eq(agents.id, previousAgentId));
+    await tx.delete(agentEligibilityPool)
+      .where(eq(agentEligibilityPool.agentId, previousAgentId));
+
     return { task: requeued, previousManusTaskId: candidate.manusTaskId };
   });
 }
@@ -2242,6 +2292,25 @@ export async function createMissionDocumentWithVersion(input: {
     await validateMissionDocumentAuthor(transaction, task.id, input.version);
     await validateMissionDocumentSource(transaction, task.id, documentType.typeKey, input.version.sourceDocumentVersionId);
 
+    const storageVersion = await uploadMissionDocumentVersion({
+      ownerId: Number(task.ownerUserId ?? task.createdBy),
+      taskId: task.id,
+      documentKey: input.documentKey,
+      content: input.version.content,
+    });
+    const storedVersionInput = {
+      ...input.version,
+      contentHash: storageVersion.contentHash,
+      provenance: {
+        ...(input.version.provenance ?? {}),
+        storage: {
+          bucket: "sofia-controlpanel-artifacts",
+          path: storageVersion.path,
+          contentHash: storageVersion.contentHash,
+        },
+      },
+    };
+
     const [document] = await transaction
       .insert(missionDocuments)
       .values({
@@ -2257,16 +2326,16 @@ export async function createMissionDocumentWithVersion(input: {
       .values({
         documentId: document.id,
         version: 1,
-        state: input.version.state ?? "DRAFT",
+        state: storedVersionInput.state ?? "DRAFT",
         content: input.version.content,
-        authorType: input.version.authorType,
-        authorUserId: input.version.authorUserId ?? null,
-        authorAgentId: input.version.authorAgentId ?? null,
-        sourceDocumentVersionId: input.version.sourceDocumentVersionId ?? null,
-        provenance: input.version.provenance ?? {},
-        changeSummary: input.version.changeSummary ?? "Initial version",
-        contentHash: input.version.contentHash ?? null,
-        publishedAt: input.version.publishedAt ?? (documentType.typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
+        authorType: storedVersionInput.authorType,
+        authorUserId: storedVersionInput.authorUserId ?? null,
+        authorAgentId: storedVersionInput.authorAgentId ?? null,
+        sourceDocumentVersionId: storedVersionInput.sourceDocumentVersionId ?? null,
+        provenance: storedVersionInput.provenance ?? {},
+        changeSummary: storedVersionInput.changeSummary ?? "Initial version",
+        contentHash: storedVersionInput.contentHash ?? null,
+        publishedAt: storedVersionInput.publishedAt ?? (documentType.typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
       })
       .returning();
 
@@ -2290,6 +2359,7 @@ export async function createMissionDocumentRevision(input: {
         id: missionDocuments.id,
         taskId: missionDocuments.taskId,
         typeKey: missionDocumentTypes.typeKey,
+        documentKey: missionDocuments.documentKey,
         taskOwnerId: tasks.createdBy,
         taskOwnerUserId: tasks.ownerUserId,
       })
@@ -2320,21 +2390,41 @@ export async function createMissionDocumentRevision(input: {
       .orderBy(desc(missionDocumentVersions.version))
       .limit(1);
 
+    const nextVersion = (latest?.version ?? 0) + 1;
+    const storageVersion = await uploadMissionDocumentVersion({
+      ownerId: Number(document.taskOwnerUserId ?? document.taskOwnerId),
+      taskId: document.taskId,
+      documentKey: document.documentKey,
+      content: input.version.content,
+    });
+    const storedVersionInput = {
+      ...input.version,
+      contentHash: storageVersion.contentHash,
+      provenance: {
+        ...(input.version.provenance ?? {}),
+        storage: {
+          bucket: "sofia-controlpanel-artifacts",
+          path: storageVersion.path,
+          contentHash: storageVersion.contentHash,
+        },
+      },
+    };
+
     const [createdVersion] = await transaction
       .insert(missionDocumentVersions)
       .values({
         documentId: document.id,
-        version: (latest?.version ?? 0) + 1,
-        state: input.version.state ?? "DRAFT",
+        version: nextVersion,
+        state: storedVersionInput.state ?? "DRAFT",
         content: input.version.content,
-        authorType: input.version.authorType,
-        authorUserId: input.version.authorUserId ?? null,
-        authorAgentId: input.version.authorAgentId ?? null,
-        sourceDocumentVersionId: input.version.sourceDocumentVersionId ?? null,
-        provenance: input.version.provenance ?? {},
-        changeSummary: input.version.changeSummary ?? null,
-        contentHash: input.version.contentHash ?? null,
-        publishedAt: input.version.publishedAt ?? null,
+        authorType: storedVersionInput.authorType,
+        authorUserId: storedVersionInput.authorUserId ?? null,
+        authorAgentId: storedVersionInput.authorAgentId ?? null,
+        sourceDocumentVersionId: storedVersionInput.sourceDocumentVersionId ?? null,
+        provenance: storedVersionInput.provenance ?? {},
+        changeSummary: storedVersionInput.changeSummary ?? null,
+        contentHash: storedVersionInput.contentHash ?? null,
+        publishedAt: storedVersionInput.publishedAt ?? null,
       })
       .returning();
 
@@ -2398,7 +2488,9 @@ export async function reorientMissionTRBeforeExecution(input: {
         id: missionDocuments.id,
         taskId: missionDocuments.taskId,
         typeKey: missionDocumentTypes.typeKey,
+        documentKey: missionDocuments.documentKey,
         taskOwnerId: tasks.createdBy,
+        taskOwnerUserId: tasks.ownerUserId,
       })
       .from(missionDocuments)
       .innerJoin(tasks, eq(missionDocuments.taskId, tasks.id))
@@ -2436,6 +2528,23 @@ export async function reorientMissionTRBeforeExecution(input: {
       authorUserId: input.ownerId,
     });
 
+    const storageVersion = await uploadMissionDocumentVersion({
+      ownerId: Number(document.taskOwnerUserId ?? document.taskOwnerId),
+      taskId: document.taskId,
+      documentKey: document.documentKey,
+      content: input.content,
+    });
+    const storedProvenance = {
+      origin: "HUMAN",
+      action: "operator_reorientation_before_execution",
+      supersedesVersion: latest.version,
+      storage: {
+        bucket: "sofia-controlpanel-artifacts",
+        path: storageVersion.path,
+        contentHash: storageVersion.contentHash,
+      },
+    };
+
     const [createdVersion] = await transaction
       .insert(missionDocumentVersions)
       .values({
@@ -2445,11 +2554,8 @@ export async function reorientMissionTRBeforeExecution(input: {
         content: input.content,
         authorType: "HUMAN",
         authorUserId: input.ownerId,
-        provenance: {
-          origin: "HUMAN",
-          action: "operator_reorientation_before_execution",
-          supersedesVersion: latest.version,
-        },
+        provenance: storedProvenance,
+        contentHash: storageVersion.contentHash,
         changeSummary: "Reorientação do operador antes da primeira execução; nova validação obrigatória",
         publishedAt: new Date(),
       })
@@ -2463,6 +2569,65 @@ export async function reorientMissionTRBeforeExecution(input: {
   });
 }
 
+
+/**
+ * One-time, resumable migration of historical mission-document versions to Storage.
+ * Each successful object is verified and its canonical path is recorded in provenance.
+ */
+export async function backfillMissionDocumentsToStorage(limit = 50) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const pending = await database.select({
+    versionId: missionDocumentVersions.id,
+    taskId: missionDocuments.taskId,
+    documentKey: missionDocuments.documentKey,
+    content: missionDocumentVersions.content,
+    provenance: missionDocumentVersions.provenance,
+    createdBy: tasks.createdBy,
+    ownerUserId: tasks.ownerUserId,
+  }).from(missionDocumentVersions)
+    .innerJoin(missionDocuments, eq(missionDocumentVersions.documentId, missionDocuments.id))
+    .innerJoin(tasks, eq(missionDocuments.taskId, tasks.id))
+    .where(sql`COALESCE(${missionDocumentVersions.provenance}->'storage'->>'path', '') = ''`)
+    .orderBy(asc(missionDocumentVersions.id))
+    .limit(Math.max(1, Math.min(250, limit)));
+
+  let persisted = 0;
+  const errors: Array<{ versionId: number; error: string }> = [];
+  for (const version of pending) {
+    try {
+      const storageVersion = await uploadMissionDocumentVersion({
+        ownerId: Number(version.ownerUserId ?? version.createdBy),
+        taskId: version.taskId,
+        documentKey: version.documentKey,
+        content: version.content,
+      });
+      const existingProvenance = version.provenance && typeof version.provenance === "object"
+        ? version.provenance as Record<string, unknown>
+        : {};
+      await database.update(missionDocumentVersions).set({
+        contentHash: storageVersion.contentHash,
+        provenance: {
+          ...existingProvenance,
+          storage: {
+            bucket: "sofia-controlpanel-artifacts",
+            path: storageVersion.path,
+            contentHash: storageVersion.contentHash,
+          },
+        },
+      }).where(eq(missionDocumentVersions.id, version.versionId));
+      persisted += 1;
+    } catch (error) {
+      errors.push({
+        versionId: version.versionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return { scanned: pending.length, persisted, errors };
+}
 
 export async function listMissionDocumentVersionsForTask(
   taskId: number,
@@ -3035,7 +3200,6 @@ export async function materializeApprovedMissionActionPlanUnits(input: {
         agentId: null,
         agentPinned: false,
         manusStatus: "awaiting_execution_governance",
-        githubSyncStatus: "pending",
       }).returning({ id: tasks.id });
 
       if (!inserted) throw new Error(`Não foi possível criar a tarefa PAUSED para ${unit.id}.`);

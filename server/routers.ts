@@ -9,7 +9,6 @@ import { SofiaOrchestrator } from "./sofiaOrchestrator";
 import { TRPCError } from "@trpc/server";
 import { getConsolidatedTaskReport, listTaskArtifacts, uploadConsolidatedTaskReport } from "./controlPanelStorage";
 import { resumeManusTask, sendManusMessage, sendManusMessageAndWait, stopManusTask, syncAgentCredits, syncManusConversationForTask } from "./manusExecutionService";
-import { mirrorMissionToGitHub, mirrorTaskToGitHub } from "./githubMissionMirror";
 import { invokeLLM } from "./_core/llm";
 import { buildSofiaConversation, buildSofiaGeneralConversation, extractTextContent, normalizeOperatorMessage, OPERATOR_MESSAGE_MAX_LENGTH, SOFIA_MESSAGE_TOOLS, SOFIA_GENERAL_MESSAGE_TOOLS } from "./messageService";
 import { validateActionPlan, ActionPlanSchema } from "./actionPlan";
@@ -130,41 +129,12 @@ async function createMissionFromGeneralMessage(input: {
     throw new Error("A missão e seus documentos iniciais não puderam ser persistidos. Nenhuma missão parcial foi criada.");
   }
 
-  try {
-    const mirror = await mirrorTaskToGitHub({
-      ...created,
-      createdBy: input.operator.id,
-      creatorType: "user",
-      creatorName: input.operator.name ?? null,
-      creatorEmail: input.operator.email ?? null,
-    });
-    await db.updateTaskGitHubSync(created.id, {
-      missionKey: mirror.missionKey,
-      githubPath: mirror.path,
-      githubSha: mirror.sha,
-      githubSyncStatus: mirror.status,
-      githubSyncError: mirror.error ?? null,
-    });
-    return {
-      ...created,
-      missionKey: mirror.missionKey,
-      githubPath: mirror.path,
-      githubSyncStatus: mirror.status,
-      trState,
-      trGenerationError,
-      priorityName: defaultPriority.name,
-    };
-  } catch (error) {
-    console.error("[Messages] Mission created but GitHub mirror failed:", error);
-    return {
-      ...created,
-      trState,
-      trGenerationError,
-      githubSyncStatus: "pending",
-      githubSyncError: error instanceof Error ? error.message : "Falha na sincronização com GitHub.",
-      priorityName: defaultPriority.name,
-    };
-  }
+  return {
+    ...created,
+    trState,
+    trGenerationError,
+    priorityName: defaultPriority.name,
+  };
 }
 
 async function generateLegacyMissionTR(input: {
@@ -271,7 +241,7 @@ async function createSystemMission(input: {
         description: input.description,
         statusId: pausedStatusId,
         priorityId: defaultPriority.id,
-        manusStatus: "waiting_for_github_sync",
+        manusStatus: "dispatch_pending",
       },
       originalRequest: {
         content: originalContent,
@@ -299,43 +269,12 @@ async function createSystemMission(input: {
     });
   }
 
-  let mirror: Awaited<ReturnType<typeof mirrorMissionToGitHub>> | null = null;
-  let mirrorError: string | null = null;
-  try {
-    mirror = await mirrorMissionToGitHub(created.id);
-  } catch (error) {
-    mirrorError = error instanceof Error ? error.message : "Falha desconhecida ao espelhar a missão no GitHub.";
-    console.error("[Tasks] System mission created but GitHub mirror failed:", error);
-  }
-
-  let dispatchStatus: "dispatch_pending" | "waiting_for_github_sync" = "waiting_for_github_sync";
-  try {
-    // The STAGED transition invokes the database's native dispatch trigger.
-    // GitHub is an audit mirror and must not become an execution-authorization gate.
-    const persistedTask = await db.getTaskById(created.id);
-    if (persistedTask?.manusStatus === "dispatch_pending") {
-      dispatchStatus = "dispatch_pending";
-    } else if (mirror?.status === "synced") {
-      await db.updateTaskExecution(created.id, { manusStatus: "dispatch_pending" });
-      dispatchStatus = "dispatch_pending";
-    }
-  } catch (error) {
-    console.error("[Tasks] System mission was created but dispatch state could not be confirmed:", error);
-  }
-
   return {
     ...created,
-    missionKey: mirror?.missionKey ?? created.missionKey,
-    githubPath: mirror?.path ?? created.githubPath,
-    githubSha: mirror?.sha ?? created.githubSha,
-    githubSyncStatus: mirror?.status ?? "failed",
-    githubSyncError: mirror?.error ?? mirrorError,
     trState: "VALIDATED",
     priorityName: defaultPriority.name,
-    dispatchStatus,
-    dispatchNote: dispatchStatus === "dispatch_pending"
-      ? "Missão STAGED. O heartbeat do SCP fará o despacho automático após verificar governança, agente elegível e créditos."
-      : "Missão STAGED, mas o despacho aguarda a sincronização confirmada dos registros no GitHub.",
+    dispatchStatus: "dispatch_pending" as const,
+    dispatchNote: "Missão STAGED. O heartbeat do SCP fará o despacho após verificar governança, agente elegível e créditos.",
   };
 }
 
@@ -360,7 +299,7 @@ export async function runSofiaSystemMissionBootstrap() {
     "1. Inventariar as tarefas existentes e seus estados atuais.",
     "2. Examinar o histórico de processamento, transições de estado, atribuições, despachos e tentativas registradas.",
     "3. Verificar documentos obrigatórios, versões, autoria, proveniência e vínculos entre missão, documentos e artefatos.",
-    "4. Verificar a integridade dos artefatos gerados, referências, espelhamento no GitHub e consistência entre banco e armazenamento.",
+    "4. Verificar a integridade dos artefatos e documentos persistidos no Storage, bem como a consistência dos índices no banco.",
     "5. Identificar lacunas, duplicidades, órfãos, divergências e demais inconsistências comprováveis.",
     "",
     "RESTRIÇÕES OBRIGATÓRIAS:",
@@ -1080,24 +1019,12 @@ export const appRouter = router({
         await db.updateTaskStatus(input.taskId, stagedStatusId);
         await db.updateTaskExecution(input.taskId, { manusStatus: "dispatch_pending" });
 
-        // GitHub is a fallback mirror only. A mirror/API/JSON failure must not
-        // roll back or present the already-persisted TR approval as failed.
-        let githubSyncStatus: "synced" | "failed" | "pending" = "pending";
-        try {
-          const githubMirror = await mirrorMissionToGitHub(input.taskId);
-          githubSyncStatus = githubMirror.status === "synced" ? "synced" : "failed";
-        } catch (error) {
-          githubSyncStatus = "failed";
-          console.error("[Tasks] TR validated and dispatch queued; GitHub fallback mirror failed:", error);
-        }
-
         return {
           validatedVersion: validated.version,
           statusId: stagedStatusId,
           manusStatus: "dispatch_pending",
           dispatchQueued: true,
           blueprintResponsibility: "AGENT",
-          githubSyncStatus,
         };
       }),
 
@@ -1218,28 +1145,8 @@ export const appRouter = router({
           });
         }
 
-        // GitHub mirroring is deliberately outside the DB transaction and occurs
-        // only after the mission + mandatory source documents are safely persisted.
-        const mirror = await mirrorTaskToGitHub({
-          ...created,
-          createdBy: ctx.user.id,
-          creatorType: "user",
-          creatorName: ctx.user.name,
-          creatorEmail: ctx.user.email,
-        });
-        await db.updateTaskGitHubSync(created.id, {
-          missionKey: mirror.missionKey,
-          githubPath: mirror.path,
-          githubSha: mirror.sha,
-          githubSyncStatus: mirror.status,
-          githubSyncError: mirror.error ?? null,
-        });
-
         return {
           ...created,
-          missionKey: mirror.missionKey,
-          githubPath: mirror.path,
-          githubSyncStatus: mirror.status,
           trState,
           trGenerationError,
         };
@@ -1326,19 +1233,6 @@ export const appRouter = router({
           });
         }
         const result = await db.updateTaskStatus(input.id, input.statusId);
-        if (task.missionKey) {
-          const mirror = await mirrorTaskToGitHub({
-            ...task,
-            statusId: input.statusId,
-          });
-          await db.updateTaskGitHubSync(input.id, {
-            missionKey: mirror.missionKey,
-            githubPath: mirror.path,
-            githubSha: mirror.sha,
-            githubSyncStatus: mirror.status,
-            githubSyncError: mirror.error ?? null,
-          });
-        }
         return result;
       }),
 
@@ -1373,16 +1267,6 @@ export const appRouter = router({
           const pausedStatusId = await db.getTaskStatusIdByName("PAUSED");
           await db.updateTaskExecution(task.id, { manusStatus: "stopped", completedAt: null });
           await db.updateTaskStatus(task.id, pausedStatusId);
-          if (task.missionKey) {
-            const mirror = await mirrorTaskToGitHub({ ...task, statusId: pausedStatusId });
-            await db.updateTaskGitHubSync(task.id, {
-              missionKey: mirror.missionKey,
-              githubPath: mirror.path,
-              githubSha: mirror.sha,
-              githubSyncStatus: mirror.status,
-              githubSyncError: mirror.error ?? null,
-            });
-          }
         } else {
           await db.updateTaskExecution(task.id, { manusStatus: "manual_pause_pending", completedAt: null });
         }
@@ -1441,16 +1325,6 @@ export const appRouter = router({
           const progressStatusId = await db.getTaskStatusIdByName("PROGRESS");
           await db.updateTaskExecution(task.id, { manusStatus: "running", completedAt: null });
           await db.updateTaskStatus(task.id, progressStatusId);
-          if (task.missionKey) {
-            const mirror = await mirrorTaskToGitHub({ ...task, statusId: progressStatusId });
-            await db.updateTaskGitHubSync(task.id, {
-              missionKey: mirror.missionKey,
-              githubPath: mirror.path,
-              githubSha: mirror.sha,
-              githubSyncStatus: mirror.status,
-              githubSyncError: mirror.error ?? null,
-            });
-          }
         } else {
           await db.updateTaskExecution(task.id, { manusStatus: "manual_resume_pending", completedAt: null });
         }
@@ -1650,7 +1524,7 @@ export const appRouter = router({
                   "Chave: " + (systemMission.missionKey ?? "pendente"),
                   "TR: VALIDATED automaticamente pela política de missão sistêmica.",
                   "Estado: STAGED.",
-                  "Sincronização GitHub: " + systemMission.githubSyncStatus + ".",
+                  "Persistência documental: Storage.",
                   systemMission.dispatchStatus === "dispatch_pending"
                     ? "Despacho: liberado para o heartbeat. A execução ainda depende das verificações de governança, agente elegível e créditos."
                     : "Despacho: aguardando sincronização confirmada no GitHub; o heartbeat tentará novamente após a reconciliação.",
@@ -2198,14 +2072,6 @@ export const appRouter = router({
         return db.getRecentContextReports(ctx.user.id, input.limit);
       }),
 
-    updateGitHub: adminProcedure
-      .input(z.object({
-        id: z.number(),
-        gitHubUrl: z.string().url(),
-      }))
-      .mutation(async ({ input }) => {
-        return db.updateContextReportGitHub(input.id, input.gitHubUrl);
-      }),
   }),
 
   // ============================================

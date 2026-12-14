@@ -12,6 +12,8 @@ describe("Database Helpers - Type Validation", () => {
     const db = await import("./db");
     expect(typeof db.reserveStagedTaskForAgent).toBe("function");
     expect(typeof db.markAgentCredentialInvalid).toBe("function");
+    expect(typeof db.claimCreditBlockedTaskForRecovery).toBe("function");
+    expect(typeof db.backfillMissionDocumentsToStorage).toBe("function");
   });
 
   it("should have correct database helper signatures", async () => {
@@ -48,7 +50,6 @@ describe("Database Helpers - Type Validation", () => {
     // Context Reports
     expect(typeof db.createContextReport).toBe("function");
     expect(typeof db.getRecentContextReports).toBe("function");
-    expect(typeof db.updateContextReportGitHub).toBe("function");
 
     // Mission documents and execution governance
     expect(typeof db.getMissionRootTaskId).toBe("function");

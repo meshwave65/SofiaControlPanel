@@ -1,8 +1,7 @@
 import * as db from "./db";
 import { ENV } from "./_core/env";
 import { Task } from "../drizzle/schema";
-import { createManusTask, getManusCheckpoint, prepareManusTaskPayload, sendManusMessage, syncAgentCredits } from "./manusExecutionService";
-import { mirrorMissionToGitHub } from "./githubMissionMirror";
+import { createManusTask, getManusCheckpoint, prepareManusTaskPayload } from "./manusExecutionService";
 
 /**
  * Sofia Orchestrator v1.0
@@ -36,14 +35,6 @@ export function shouldTransferTaskToReplacementAgent(
   return manusStatus === "execution_interrupted" || currentCredits <= 0;
 }
 
-async function syncTaskMirror(taskId: number) {
-  try {
-    await mirrorMissionToGitHub(taskId);
-  } catch (error) {
-    console.error(`[Orchestrator] GitHub mission mirror failed for task ${taskId}:`, error);
-  }
-}
-
 export class SofiaOrchestrator {
   static async refreshAgentEligibilityPool() {
     if (agentPoolRefreshPromise) return agentPoolRefreshPromise;
@@ -61,8 +52,8 @@ export class SofiaOrchestrator {
       ]);
 
       // Check credential decryption only for agents that pass the inexpensive
-      // status/connection/credit checks. This work happens in the 60s refresh,
-      // never in the mission dispatch path.
+      // status/connection/stored-credit checks. This belongs to pool refresh
+      // (60s cadence and immediately before dispatch), not per-agent credit polling.
       const preliminarilyEligible = (agents as any[]).filter((agent) => {
         const credits = agent.creditsRemaining == null ? null : Number(agent.creditsRemaining);
         return agent.status === "online"
@@ -193,8 +184,13 @@ export class SofiaOrchestrator {
   }
 
   /** Reads exactly one row from the persisted queue; never materializes the list. */
-  static async getFirstEligibleAgentId(reservedTaskId?: number) {
-    if (!agentPoolReady) await this.refreshAgentEligibilityPool();
+  static async getFirstEligibleAgentId(reservedTaskId?: number, excludedAgentId?: number) {
+    await this.refreshAgentEligibilityPool();
+    if (excludedAgentId != null) {
+      // The previous executor is removed from the refreshed queue before the
+      // dispatcher reads its first row; no list scan or per-agent credit query.
+      await db.removeAgentFromEligibilityPool(excludedAgentId);
+    }
     return db.getFirstEligibleAgentFromPool(undefined, reservedTaskId);
   }
 
@@ -290,6 +286,8 @@ export class SofiaOrchestrator {
         const dispatchResult = await this.startTask(
           task.id,
           authorization.idempotencyKey ?? undefined,
+          undefined,
+          previousAgentId,
         );
         results.push({
           taskId: task.id,
@@ -309,51 +307,73 @@ export class SofiaOrchestrator {
       (task.manusStatus === "waiting_credit" || task.manusStatus === "execution_interrupted")
       && task.agentId,
     );
-    const dispatchedStatusId = await db.getTaskStatusIdByName("DISPATCHED");
-    const results: Array<{ taskId: number; action: string; agentId: number }> = [];
+    const stagedStatusId = await db.getTaskStatusIdByName(STATUS_STAGED);
+    const results: Array<{ taskId: number; action: string; agentId: number | null }> = [];
+
     for (const task of waiting) {
-      const dispatchAuthorization = await db.inspectTaskDispatchAuthorization(task.id);
-      if (!dispatchAuthorization.authorized) {
-        console.warn(`[Orchestrator] Retomada bloqueada para tarefa ${task.id}: ${dispatchAuthorization.reason ?? "unidade ACTION_PLAN sem autorização vigente"}.`);
-        continue;
-      }
-      if (!(await db.hasValidatedMissionTR(task.id))) {
-        console.warn(`[Orchestrator] Retomada bloqueada para missão ${task.id}: TR validado não está elegível.`);
-        continue;
-      }
-      if (task.agentId == null) continue;
-      const current = await db.getAgentById(task.agentId);
-      if (!current) continue;
-      let currentCredits = 0;
-      try { currentCredits = await syncAgentCredits(current.id); } catch { continue; }
-      const transferToReplacement = shouldTransferTaskToReplacementAgent(task.manusStatus, currentCredits);
-      if (!transferToReplacement && task.manusTaskId) {
-        await sendManusMessage(task, "Os créditos foram restaurados. Continue a missão a partir do último checkpoint, sem repetir o trabalho concluído.");
-        await db.updateTaskExecution(task.id, { manusStatus: "manual_resume_pending", completedAt: null });
-        await syncTaskMirror(task.id);
-        results.push({ taskId: task.id, action: "resume_requested_waiting_acceptance", agentId: current.id });
-        continue;
-      }
-      if (task.agentPinned || !transferToReplacement) continue;
+      try {
+        const authorization = await db.inspectTaskDispatchAuthorization(task.id);
+        if (!authorization.authorized) {
+          console.warn(`[Orchestrator] Retomada bloqueada para tarefa ${task.id}: ${authorization.reason ?? "unidade ACTION_PLAN sem autorização vigente"}.`);
+          continue;
+        }
+        if (!(await db.hasValidatedMissionTR(task.id))) {
+          console.warn(`[Orchestrator] Retomada bloqueada para missão ${task.id}: TR validado não está elegível.`);
+          continue;
+        }
+        if (task.agentId == null || task.agentPinned) continue;
 
-      // Replacement follows the same precomputed queue as every other dispatch:
-      // remove the exhausted executor, then consume only rank 1.
-      await this.markAgentUnavailable(current.id);
-      const replacementAgentId = await this.getFirstEligibleAgentId();
-      if (!replacementAgentId || replacementAgentId === current.id) continue;
-      const replacementConsumed = await db.consumeAgentFromEligibilityPool(replacementAgentId);
-      if (!replacementConsumed) continue;
+        let checkpoint = "";
+        try {
+          checkpoint = await getManusCheckpoint(task);
+        } catch (error) {
+          console.warn(`[Orchestrator] Não foi possível recuperar checkpoint Manus da tarefa ${task.id}; tentando mensagens persistidas.`, error);
+        }
+        if (!checkpoint.trim()) {
+          const persistedMessages = await db.getMessagesByTaskId(task.id);
+          checkpoint = persistedMessages
+            .filter((message: any) => message.isAssistant && typeof message.content === "string" && message.content.trim())
+            .map((message: any) => message.content)
+            .join("\n\n")
+            .slice(0, 18000);
+        }
+        if (!checkpoint.trim()) {
+          console.warn(`[Orchestrator] Tarefa ${task.id} mantida PAUSED: não há checkpoint recuperável; nenhum agente substituto será iniciado.`);
+          continue;
+        }
 
-      const checkpoint = await getManusCheckpoint(task).catch(() => "");
-      await db.updateTaskExecution(task.id, { continuationContext: checkpoint });
-      await db.reassignTaskAgent(task.id, replacementAgentId);
-      await createManusTask({ ...task, agentId: replacementAgentId }, checkpoint);
-      await db.updateTaskStatus(task.id, dispatchedStatusId);
-      await syncTaskMirror(task.id);
-      results.push({ taskId: task.id, action: "transferred_after_credit_exhaustion", agentId: replacementAgentId });
+        const previousAgentId = Number(task.agentId);
+        const claim = await db.claimCreditBlockedTaskForRecovery(
+          task.id,
+          previousAgentId,
+          stagedStatusId,
+          checkpoint,
+        );
+        if (!claim) continue;
+
+        const eventType = await db.getOrCreateActivityEventType("agent_unavailable_task_reassigned");
+        await db.createActivityLog({
+          agentId: previousAgentId,
+          taskId: task.id,
+          eventTypeId: eventType.id,
+          details: `Execução Manus interrompida por esgotamento/indisponibilidade do executor anterior (${claim.previousManusTaskId}). Checkpoint preservado (${checkpoint.length} caracteres); tarefa devolvida ao despachante para selecionar o primeiro agente elegível.`,
+        });
+
+        // The normal dispatcher owns agent selection, reservation and Manus submission.
+        const dispatchResult = await this.startTask(task.id, authorization.idempotencyKey ?? undefined, undefined, previousAgentId);
+        const updatedTask = await db.getTaskById(task.id);
+        results.push({
+          taskId: task.id,
+          action: dispatchResult?.waitingForAgent ? "waiting_for_replacement_agent" : "transferred_to_dispatcher",
+          agentId: updatedTask?.agentId ?? null,
+        });
+      } catch (error) {
+        console.error(`[Orchestrator] Falha ao transferir execução bloqueada por créditos da tarefa ${task.id}:`, error);
+      }
     }
     return results;
   }
+
   /**
    * Determina se uma tarefa deve ser fatorada (decomposta).
    */
@@ -437,7 +457,6 @@ export class SofiaOrchestrator {
 
       const insertId = (result as any)[0]?.id;
       if (insertId) {
-        await syncTaskMirror(insertId);
         subtaskIds.push(insertId);
         const eventType = await db.getOrCreateActivityEventType("task_factorization");
         await db.createActivityLog({
@@ -498,7 +517,7 @@ export class SofiaOrchestrator {
   /**
    * Inicia a missão local e cria a execução correspondente na API Manus.
    */
-  static async startTask(taskId: number, dispatchKey?: string, continuationContext?: string): Promise<any> {
+  static async startTask(taskId: number, dispatchKey?: string, continuationContext?: string, excludedAgentId?: number): Promise<any> {
     const task = await db.getTaskById(taskId);
     if (!task) return null;
 
@@ -533,7 +552,6 @@ export class SofiaOrchestrator {
       if (task.agentId != null) await db.reassignTaskAgent(taskId, null);
       await db.updateTaskExecution(taskId, { manusStatus: "awaiting_child_tasks", completedAt: null });
       await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName(STATUS_PROGRESS));
-      await syncTaskMirror(taskId);
       const childResults = [];
       for (const subtask of existingSubtasks) {
         if (subtask.statusId !== stagedStatusId) continue;
@@ -560,6 +578,7 @@ export class SofiaOrchestrator {
     // of who created the mission or owns the selected agent.
     const selectedAgentId = await this.getFirstEligibleAgentId(
       task.agentPinned ? task.id : undefined,
+      excludedAgentId,
     );
 
     console.log(`[Dispatcher] Missão ${taskId}: creatorType=${task.creatorType}, selectedAgentId=${selectedAgentId ?? "none"}.`);
@@ -577,12 +596,8 @@ export class SofiaOrchestrator {
         await this.refreshAgentEligibilityPool();
         throw error;
       }
-      if (claimedTask) {
-        await syncTaskMirror(taskId);
-      } else {
+      if (!claimedTask) {
         // A concurrent dispatcher may have reserved this exact agent already.
-        // Refresh only after the targeted reservation loses; never search the DB
-        // for a replacement agent during this dispatch.
         await this.refreshAgentEligibilityPool();
       }
     }
@@ -648,8 +663,7 @@ export class SofiaOrchestrator {
             stagedStatusId,
           );
           if (requeued) {
-            await syncTaskMirror(taskId);
-            const eventType = await db.getOrCreateActivityEventType("agent_credential_rejected");
+                  const eventType = await db.getOrCreateActivityEventType("agent_credential_rejected");
             await db.createActivityLog({
               agentId: claimedTask.agentId,
               taskId,
@@ -680,8 +694,7 @@ export class SofiaOrchestrator {
           completedAt: null,
         });
         await db.updateTaskStatus(taskId, await db.getTaskStatusIdByName("FAIL"));
-        await syncTaskMirror(taskId);
-        const eventType = await db.getOrCreateActivityEventType("task_execution_failed");
+          const eventType = await db.getOrCreateActivityEventType("task_execution_failed");
         await db.createActivityLog({
           agentId: claimedTask.agentId ?? null,
           taskId,

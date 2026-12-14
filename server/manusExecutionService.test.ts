@@ -30,14 +30,6 @@ const dbMock = vi.hoisted(() => ({
 }));
 
 vi.mock("./db", () => dbMock);
-const githubMirrorMock = vi.hoisted(() => ({
-  mirrorMissionToGitHub: vi.fn(),
-  mirrorTaskArtifactToGitHub: vi.fn(),
-}));
-vi.mock("./githubMissionMirror", () => ({
-  mirrorMissionToGitHub: githubMirrorMock.mirrorMissionToGitHub,
-  mirrorTaskArtifactToGitHub: githubMirrorMock.mirrorTaskArtifactToGitHub,
-}));
 const storageMock = vi.hoisted(() => ({
   uploadTaskArtifact: vi.fn(),
   buildTaskArtifactStorageReference: vi.fn((input: any) => ({
@@ -226,8 +218,6 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       contentHash: "fixture-hash",
       alreadyExists: false,
     });
-    githubMirrorMock.mirrorMissionToGitHub.mockResolvedValue({ status: "synced", missionKey: "fixture", path: "missions/fixture.md" });
-    githubMirrorMock.mirrorTaskArtifactToGitHub.mockResolvedValue({ status: "synced", path: "missions/fixture/artifacts/fixture__infografico.png" });
     dbMock.createMissionDocumentWithVersion.mockImplementation(async (input: any) => ({
       document: { id: 100 + String(input.documentKey).length, taskId: input.taskId, documentKey: input.documentKey, title: input.title, typeKey: input.typeKey },
       version: { id: 200 + String(input.documentKey).length, version: 1, state: input.version.state, authorType: input.version.authorType, createdAt: new Date(), publishedAt: input.version.publishedAt, sourceDocumentVersionId: input.version.sourceDocumentVersionId, changeSummary: input.version.changeSummary },
@@ -300,7 +290,6 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }]);
 
     expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
-    expect(githubMirrorMock.mirrorTaskArtifactToGitHub).not.toHaveBeenCalled();
     expect(storageMock.uploadTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
       ownerId: 7360,
       taskId: 63,
@@ -346,25 +335,17 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
   });
 
-  it("usa o GitHub somente como fallback quando o bucket privado falha", async () => {
-    storageMock.buildTaskArtifactStorageReference.mockImplementation((input: any) => ({
-      path: `users/${input.ownerId}/tasks/${input.taskId}/artifacts/manus_${input.sourceFileUid || "unknown"}_${input.sourceVersionUid || "unknown"}__${input.filename}`,
-      contentHash: "fixture-hash",
-    }));
+  it("não usa GitHub quando a persistência no Storage falha", async () => {
     storageMock.uploadTaskArtifact.mockRejectedValueOnce(new Error("bucket indisponível"));
     vi.mocked(fetch).mockResolvedValueOnce(new Response(Buffer.from("png-data"), {
       status: 200,
       headers: { "content-type": "image/png", "content-length": "8" },
     }));
-    githubMirrorMock.mirrorTaskArtifactToGitHub.mockResolvedValueOnce({
-      status: "synced",
-      path: "missions/fixture/artifacts/infografico.png",
-    });
 
     const result = await persistManusTaskAttachments({
       id: 63, agentId: 26, createdBy: 7360, ownerUserId: null, title: "Imagem do SCP",
     } as any, [{
-      id: "message-fallback",
+      id: "message-storage-failure",
       type: "assistant_message",
       assistant_message: {
         attachments: [{
@@ -377,13 +358,9 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       },
     }]);
 
-    expect(result).toEqual({ complete: true, persisted: 1, skipped: 0, errors: [] });
-    expect(githubMirrorMock.mirrorTaskArtifactToGitHub).toHaveBeenCalledWith(
-      63,
-      "users/7360/tasks/63/artifacts/manus_file-63_version-1__infografico.png",
-      expect.any(Buffer),
-      "fixture-hash",
-    );
+    expect(result.complete).toBe(false);
+    expect(result.persisted).toBe(0);
+    expect(result.errors[0]).toContain("bucket indisponível");
   });
 
   it("não considera concluída uma missão com entregável em arquivo sem anexo Manus", async () => {
@@ -881,7 +858,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(147, 4);
   });
 
-  it("conclui a missão quando o protocolo e o artefato estão persistidos, mesmo se o espelho GitHub falhar", async () => {
+  it("conclui a missão quando o protocolo e o artefato estão persistidos", async () => {
     const validBlueprint = [
       "## Objetivo operacional", "Produzir o resultado solicitado.",
       "## Escopo executável", "Executar somente o escopo aprovado.",
@@ -942,9 +919,6 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
         { id: 106, taskId: 101, documentKey: "OR-S01", typeKey: "OR", latestVersion: { id: 206, version: 1, state: "PUBLISHED" } },
         { id: 111, taskId: 101, documentKey: "HANDOFF-S01", typeKey: "HANDOFF", latestVersion: { id: 211, version: 1, state: "PUBLISHED" } },
       ]);
-    // A thrown error (not just an HTTP 401 result) from the optional mirror
-    // must not interrupt mission completion after canonical persistence.
-    githubMirrorMock.mirrorMissionToGitHub.mockRejectedValue(new Error("GitHub HTTP 401"));
     vi.mocked(fetch)
       .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, task: { status: "stopped", has_running_background_jobs: false },
@@ -970,7 +944,6 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       manusStatus: "stopped",
       completedAt: expect.any(Date),
     }));
-    expect(githubMirrorMock.mirrorMissionToGitHub).toHaveBeenCalled();
   });
 
   it("não marca DONE apenas porque Manus parou sem concluir e persistir o protocolo", async () => {
@@ -1009,7 +982,7 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
     }));
     expect(result).toEqual([{ taskId: 101, manusStatus: "execution_interrupted", creditsUsed: 12 }]);
     expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 88);
-    expect(dbMock.updateAgentStatus).toHaveBeenCalledWith(7, "offline");
+    expect(dbMock.updateAgentStatus).not.toHaveBeenCalled();
     expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
     expect(dbMock.createActivityLog).toHaveBeenCalledWith(expect.objectContaining({
       agentId: 7,
@@ -1046,6 +1019,53 @@ describe("manusExecutionService — fluxo controlado de execução", () => {
       completedAt: null,
     }));
     expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(102, 4);
+  });
+
+  it("classifica esgotamento explícito de créditos mesmo quando o saldo local/API está desatualizado e positivo", async () => {
+    dbMock.getAllTasksGlobal.mockResolvedValue([{
+      id: 104,
+      agentId: 7,
+      manusTaskId: "fixture-manus-credit-error",
+      manusStatus: "running",
+      createdBy: 5,
+    }]);
+    const requestedUrls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/task.detail")) {
+        return new Response(JSON.stringify({
+          ok: true,
+          task: { status: "error", has_running_background_jobs: false, credit_usage: 18 },
+        }), { status: 200 });
+      }
+      if (url.includes("/task.listMessages")) {
+        return new Response(JSON.stringify({
+          ok: true,
+          messages: [{
+            id: "credit-error-message",
+            type: "error_message",
+            error_message: { content: "You don't have enough credits" },
+          }],
+        }), { status: 200 });
+      }
+      if (url.includes("/usage.availableCredits")) {
+        return new Response(JSON.stringify({ ok: true, total_credits: 64 }), { status: 200 });
+      }
+      throw new Error(`Unexpected Manus request in credit exhaustion test: ${url}`);
+    });
+
+    const result = await syncRunningManusTasks();
+
+    expect(result).toEqual([{ taskId: 104, manusStatus: "waiting_credit", creditsUsed: 18 }]);
+    expect(dbMock.updateTaskExecution).toHaveBeenCalledWith(104, expect.objectContaining({
+      manusStatus: "waiting_credit",
+      completedAt: null,
+    }));
+    expect(dbMock.updateTaskStatus).toHaveBeenCalledWith(104, 4);
+    expect(dbMock.updateAgentCredits).toHaveBeenCalledWith(7, 0);
+    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
+    expect(requestedUrls.some((url) => url.includes("/usage.availableCredits"))).toBe(false);
   });
 
   it("persiste mensagens de entrada e respostas Manus no Message Manager, sem duplicar eventos", async () => {
