@@ -246,6 +246,7 @@ describe("SofiaOrchestrator.startTask", () => {
     expect(dbMock.reassignTaskAgent).not.toHaveBeenCalled();
     expect(dbMock.updateTaskStatus).not.toHaveBeenCalled();
     expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
+    expect(dbMock.removeAgentFromEligibilityPool).toHaveBeenCalledWith(7);
     expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(44, 1, 6, 6);
     expect(manusMock.prepareManusTaskPayload).toHaveBeenCalledWith(
       stagedRecoveryTask,
