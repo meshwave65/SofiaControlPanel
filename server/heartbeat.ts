@@ -22,6 +22,13 @@ let conversationSyncInterval: NodeJS.Timeout | null = null;
  */
 export async function startHeartbeatSystem() {
   console.log("[Heartbeat] Sistema iniciado");
+  void db.backfillMissionDocumentsToStorage(50).then((result) => {
+    if (result.persisted > 0 || result.errors.length > 0) {
+      console.log(`[Heartbeat] Migração de documentos para Storage: ${result.persisted}/${result.scanned} persistido(s), ${result.errors.length} erro(s).`);
+    }
+  }).catch((error) => {
+    console.error("[Heartbeat] Falha na migração histórica de documentos para Storage:", error);
+  });
   void SofiaOrchestrator.refreshAgentEligibilityPool().catch((error) => {
     console.error("[Heartbeat] Falha ao montar o inventário inicial de agentes elegíveis:", error);
   });
@@ -67,6 +74,10 @@ export async function startHeartbeatSystem() {
   // Atualizar saldo de todos os agentes e reconciliar entregas a cada 5 minutos
   creditCheckInterval = setInterval(async () => {
     try {
+      const storageBackfill = await db.backfillMissionDocumentsToStorage(50);
+      if (storageBackfill.persisted > 0 || storageBackfill.errors.length > 0) {
+        console.log(`[Heartbeat] Migração de documentos para Storage: ${storageBackfill.persisted}/${storageBackfill.scanned} persistido(s), ${storageBackfill.errors.length} erro(s).`);
+      }
       await syncAllAgentCredits();
       await syncAwaitingChildTaskMissions();
       // A task can become DONE in the preceding poll; recover its final report
