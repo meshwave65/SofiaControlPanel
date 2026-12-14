@@ -138,6 +138,7 @@ async function checkAgentStatus() {
  */
 export function isDispatchRetryCandidate(manusStatus: string | null | undefined): boolean {
   return manusStatus === "dispatch_pending"
+    || manusStatus === "waiting_for_github_sync" // Legacy marker; no longer requires GitHub.
     || manusStatus === "waiting_for_available_agent"
     || manusStatus === "waiting_for_pinned_agent";
 }
