@@ -430,11 +430,11 @@ export async function createMissionWithInitialDocuments(input: {
         ownerId: Number(insertedTask.ownerUserId ?? insertedTask.createdBy),
         taskId: insertedTask.id,
         documentKey,
-        content: storedVersionInput.content,
+        content: versionInput.content,
       });
       const storedVersionInput = {
         ...versionInput,
-        contentHash: versionInput.contentHash ?? storageVersion.contentHash,
+        contentHash: storageVersion.contentHash,
         provenance: {
           ...(versionInput.provenance ?? {}),
           storage: {
@@ -454,7 +454,7 @@ export async function createMissionWithInitialDocuments(input: {
         documentId: document.id,
         version: 1,
         state: storedVersionInput.state ?? "DRAFT",
-        content: versionInput.content,
+        content: storedVersionInput.content,
         authorType: storedVersionInput.authorType,
         authorUserId: storedVersionInput.authorUserId ?? null,
         authorAgentId: storedVersionInput.authorAgentId ?? null,
@@ -2243,7 +2243,7 @@ export async function createMissionDocumentWithVersion(input: {
     });
     const storedVersionInput = {
       ...input.version,
-      contentHash: input.version.contentHash ?? storageVersion.contentHash,
+      contentHash: storageVersion.contentHash,
       provenance: {
         ...(input.version.provenance ?? {}),
         storage: {
