@@ -54,6 +54,7 @@ export default function SofiaWorkspacePreview() {
   const [panels, setPanels] = useState<PanelState>(() => window.matchMedia("(max-width: 700px)").matches ? { left: false, right: false } : { left: true, right: true });
   const [draft, setDraft] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceConversationEnabled, setVoiceConversationEnabled] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -90,9 +91,11 @@ export default function SofiaWorkspacePreview() {
     onSuccess: (result) => {
       const replyText = result.reply?.content || "A SOFIA registrou a interação, mas não retornou texto.";
       addSofiaMessage(replyText);
-      if (typeof window !== "undefined" && "speechSynthesis" in window && voiceActive) {
+      if (typeof window !== "undefined" && "speechSynthesis" in window && voiceConversationEnabled) {
         window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(replyText));
+        const utterance = new SpeechSynthesisUtterance(replyText);
+        utterance.lang = "pt-BR";
+        window.speechSynthesis.speak(utterance);
       }
       void generalMessagesQuery.refetch();
     },
@@ -103,6 +106,9 @@ export default function SofiaWorkspacePreview() {
       setVoiceBusy(false);
       setVoiceError(null);
       setDraft((current) => current ? `${current} ${result.text}` : result.text);
+      // Em modo conversa, a fala do operador segue diretamente para a SOFIA.
+      // O texto continua visível no composer antes de ser limpo pelo envio.
+      if (result.text.trim()) handleSend(result.text);
     },
     onError: (error) => {
       setVoiceBusy(false);
@@ -176,14 +182,15 @@ export default function SofiaWorkspacePreview() {
       };
       recorder.start();
       setVoiceActive(true);
+      setVoiceConversationEnabled(true);
     } catch (error) {
       setVoiceError(error instanceof DOMException && error.name === "NotAllowedError" ? "Permissão de microfone negada." : "Não foi possível iniciar o microfone.");
       setVoiceActive(false);
     }
   };
 
-  const handleSend = () => {
-    const raw = draft.trim();
+  const handleSend = (textOverride?: string) => {
+    const raw = (textOverride ?? draft).trim();
     if (!raw) return;
     setMessages((current) => [...current, { id: nextMessageId, role: "user", text: raw }]);
     setNextMessageId((current) => current + 1);
@@ -408,7 +415,7 @@ export default function SofiaWorkspacePreview() {
               <div className="sp-composer-actions">
                 <span className="sp-shortcut-hint">Enter para enviar</span>
                 <button className={`sp-mic-button ${voiceActive ? "active" : ""}`} onClick={toggleVoice} aria-label={voiceActive ? "Parar gravação" : "Gravar voz"} disabled={voiceBusy}><Mic /></button>
-                <button className="sp-send-button" onClick={handleSend} aria-label="Enviar" disabled={!draft.trim() || createGeneralMessage.isPending}><ArrowUp /></button>
+                <button className="sp-send-button" onClick={() => handleSend()} aria-label="Enviar" disabled={!draft.trim() || createGeneralMessage.isPending}><ArrowUp /></button>
               </div>
             </div>
           </div>
