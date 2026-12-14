@@ -68,6 +68,7 @@ export class SofiaOrchestrator {
         return agent.status === "online"
           && agent.connectionStatus === "connected"
           && Boolean(agent.manusToken)
+          && !agent.connectionError
           && agent.dispatchBusy !== true
           && credits !== null && Number.isFinite(credits) && credits > 0;
       });
@@ -130,6 +131,7 @@ export class SofiaOrchestrator {
           && agent.status === "online"
           && agent.connectionStatus === "connected"
           && Boolean(agent.manusToken)
+          && !agent.connectionError
           && credentialReadyAgentIds.has(id)
           && credits !== null && Number.isFinite(credits) && credits > 0
           && !busyAgentIds.has(id)
@@ -155,6 +157,7 @@ export class SofiaOrchestrator {
         return agent.status === "online"
           && agent.connectionStatus === "connected"
           && Boolean(agent.manusToken)
+          && !agent.connectionError
           && credentialReadyAgentIds.has(id)
           && credits !== null && Number.isFinite(credits) && credits > 0
           && !busyAgentIds.has(id)

@@ -149,6 +149,32 @@ describe("SofiaOrchestrator.startTask", () => {
     await SofiaOrchestrator.refreshAgentEligibilityPool();
   });
 
+  it("excludes agents whose latest Manus credit synchronization failed", async () => {
+    dbMock.getAllAgentsGlobal.mockResolvedValue([
+      {
+        id: 16, ownerId: 5, status: "online", connectionStatus: "connected",
+        manusToken: "encrypted-token", dispatchBusy: false, creditsRemaining: 21,
+        creditsUpdatedAt: new Date(Date.now() - 14 * 60 * 60 * 1000),
+        connectionError: "credit sync failed",
+      },
+      {
+        id: 15, ownerId: 5, status: "online", connectionStatus: "connected",
+        manusToken: "encrypted-token", dispatchBusy: false, creditsRemaining: 300,
+        creditsUpdatedAt: new Date(), connectionError: null,
+      },
+      {
+        id: 6, ownerId: 5, status: "online", connectionStatus: "connected",
+        manusToken: "encrypted-token", dispatchBusy: true, creditsRemaining: 233,
+        creditsUpdatedAt: new Date(), connectionError: null,
+      },
+    ]);
+    await SofiaOrchestrator.refreshAgentEligibilityPool();
+
+    const entries = dbMock.replaceAgentEligibilityPool.mock.calls.at(-1)?.[0] ?? [];
+    expect(entries.map((entry: any) => entry.agentId)).toEqual([15]);
+    expect(entries[0]).toMatchObject({ rank: 1, creditsRemaining: "300" });
+  });
+
   it("requeues an interrupted task from an offline agent with its checkpoint and the first eligible executor", async () => {
     const interruptedTask = {
       ...stagedTask,
