@@ -25,6 +25,17 @@ export function selectFirstEligibleAgentId(eligibleAgentIds: number[]): number |
   return eligibleAgentIds[0] ?? null;
 }
 
+/**
+ * A confirmed interrupted execution is transferred, even if the old agent later
+ * shows positive credits. Credit restoration must not restore its former role.
+ */
+export function shouldTransferTaskToReplacementAgent(
+  manusStatus: string | null | undefined,
+  currentCredits: number,
+): boolean {
+  return manusStatus === "execution_interrupted" || currentCredits <= 0;
+}
+
 async function syncTaskMirror(taskId: number) {
   try {
     await mirrorMissionToGitHub(taskId);
@@ -312,14 +323,15 @@ export class SofiaOrchestrator {
       if (!current) continue;
       let currentCredits = 0;
       try { currentCredits = await syncAgentCredits(current.id); } catch { continue; }
-      if (currentCredits > 0 && task.manusTaskId) {
+      const transferToReplacement = shouldTransferTaskToReplacementAgent(task.manusStatus, currentCredits);
+      if (!transferToReplacement && task.manusTaskId) {
         await sendManusMessage(task, "Os créditos foram restaurados. Continue a missão a partir do último checkpoint, sem repetir o trabalho concluído.");
         await db.updateTaskExecution(task.id, { manusStatus: "manual_resume_pending", completedAt: null });
         await syncTaskMirror(task.id);
-        results.push({ taskId: task.id, action: task.agentPinned ? "resume_requested_waiting_acceptance" : "resume_requested_waiting_acceptance", agentId: current.id });
+        results.push({ taskId: task.id, action: "resume_requested_waiting_acceptance", agentId: current.id });
         continue;
       }
-      if (task.agentPinned || currentCredits > 0) continue;
+      if (task.agentPinned || !transferToReplacement) continue;
 
       // Replacement follows the same precomputed queue as every other dispatch:
       // remove the exhausted executor, then consume only rank 1.
