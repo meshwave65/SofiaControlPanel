@@ -375,9 +375,9 @@ describe("SofiaOrchestrator.startTask", () => {
     const result = await SofiaOrchestrator.startTask(30);
 
     expect(dbMock.getFirstEligibleAgentFromPool).toHaveBeenCalledWith(undefined, undefined);
-    expect(dbMock.getAllAgentsGlobal).not.toHaveBeenCalled();
-    expect(dbMock.getAgentPoolTaskReservations).not.toHaveBeenCalled();
-    expect(dbMock.getManusCredentialsForAgent).not.toHaveBeenCalled();
+    expect(dbMock.getAllAgentsGlobal).toHaveBeenCalledTimes(1);
+    expect(dbMock.getAgentPoolTaskReservations).toHaveBeenCalledTimes(1);
+    expect(dbMock.getManusCredentialsForAgent).toHaveBeenCalledWith(6);
     expect(dbMock.reserveStagedTaskForAgent).toHaveBeenCalledWith(30, 1, 6, 6);
     expect(manusMock.createManusTask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
