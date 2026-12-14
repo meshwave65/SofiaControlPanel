@@ -99,6 +99,7 @@ describe("SofiaOrchestrator.resumeCreditBlockedTasks", () => {
       action: "waiting_for_replacement_agent",
       agentId: null,
     }]);
+    startTask.mockRestore();
   });
 
   it("does not resume a credit-blocked ACTION_PLAN unit without current persisted authorization", async () => {
