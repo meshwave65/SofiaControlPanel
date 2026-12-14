@@ -68,8 +68,6 @@ export async function startHeartbeatSystem() {
   creditCheckInterval = setInterval(async () => {
     try {
       await syncAllAgentCredits();
-      await syncRunningManusTasks();
-      await SofiaOrchestrator.recoverInterruptedTasksFromUnavailableAgents();
       await syncAwaitingChildTaskMissions();
       // A task can become DONE in the preceding poll; recover its final report
       // on the same lifecycle loop, with the service's idempotency guard.
