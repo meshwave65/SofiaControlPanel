@@ -453,16 +453,16 @@ export async function createMissionWithInitialDocuments(input: {
       const [version] = await transaction.insert(missionDocumentVersions).values({
         documentId: document.id,
         version: 1,
-        state: versionInput.state ?? "DRAFT",
+        state: storedVersionInput.state ?? "DRAFT",
         content: versionInput.content,
-        authorType: versionInput.authorType,
-        authorUserId: versionInput.authorUserId ?? null,
-        authorAgentId: versionInput.authorAgentId ?? null,
-        sourceDocumentVersionId: versionInput.sourceDocumentVersionId ?? null,
-        provenance: versionInput.provenance ?? {},
-        changeSummary: versionInput.changeSummary ?? "Initial version",
-        contentHash: versionInput.contentHash ?? null,
-        publishedAt: versionInput.publishedAt ?? (typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
+        authorType: storedVersionInput.authorType,
+        authorUserId: storedVersionInput.authorUserId ?? null,
+        authorAgentId: storedVersionInput.authorAgentId ?? null,
+        sourceDocumentVersionId: storedVersionInput.sourceDocumentVersionId ?? null,
+        provenance: storedVersionInput.provenance ?? {},
+        changeSummary: storedVersionInput.changeSummary ?? "Initial version",
+        contentHash: storedVersionInput.contentHash ?? null,
+        publishedAt: storedVersionInput.publishedAt ?? (typeKey === "ORIGINAL_REQUEST" ? new Date() : null),
       }).returning();
       return { document, version };
     };
@@ -2236,10 +2236,10 @@ export async function createMissionDocumentWithVersion(input: {
     await validateMissionDocumentSource(transaction, task.id, documentType.typeKey, input.version.sourceDocumentVersionId);
 
     const storageVersion = await uploadMissionDocumentVersion({
-      ownerId: input.ownerId,
+      ownerId: Number(task.ownerUserId ?? task.createdBy),
       taskId: task.id,
       documentKey: input.documentKey,
-      content: storedVersionInput.content,
+      content: input.version.content,
     });
     const storedVersionInput = {
       ...input.version,
@@ -2335,10 +2335,10 @@ export async function createMissionDocumentRevision(input: {
 
     const nextVersion = (latest?.version ?? 0) + 1;
     const storageVersion = await uploadMissionDocumentVersion({
-      ownerId: input.ownerId,
+      ownerId: Number(document.taskOwnerUserId ?? document.taskOwnerId),
       taskId: document.taskId,
       documentKey: document.documentKey,
-      content: storedVersionInput.content,
+      content: input.version.content,
     });
     const storedVersionInput = {
       ...input.version,
@@ -2433,6 +2433,7 @@ export async function reorientMissionTRBeforeExecution(input: {
         typeKey: missionDocumentTypes.typeKey,
         documentKey: missionDocuments.documentKey,
         taskOwnerId: tasks.createdBy,
+        taskOwnerUserId: tasks.ownerUserId,
       })
       .from(missionDocuments)
       .innerJoin(tasks, eq(missionDocuments.taskId, tasks.id))
@@ -2471,7 +2472,7 @@ export async function reorientMissionTRBeforeExecution(input: {
     });
 
     const storageVersion = await uploadMissionDocumentVersion({
-      ownerId: input.ownerId,
+      ownerId: Number(document.taskOwnerUserId ?? document.taskOwnerId),
       taskId: document.taskId,
       documentKey: document.documentKey,
       content: input.content,
