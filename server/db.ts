@@ -1772,6 +1772,7 @@ export async function replaceAgentEligibilityPool(
           connectionStatus: agents.connectionStatus,
           creditsRemaining: agents.creditsRemaining,
           manusToken: agents.manusToken,
+          connectionError: agents.connectionError,
           dispatchBusy: agents.dispatchBusy,
         }).from(agents).where(inArray(agents.id, candidateAgentIds))
       : [];
@@ -1779,6 +1780,7 @@ export async function replaceAgentEligibilityPool(
       agent.status === "online"
       && agent.connectionStatus === "connected"
       && Boolean(agent.manusToken)
+      && !agent.connectionError
       && agent.dispatchBusy !== true
       && agent.creditsRemaining != null
       && Number(agent.creditsRemaining) > 0
