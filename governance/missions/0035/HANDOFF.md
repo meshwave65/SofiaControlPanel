@@ -1,6 +1,6 @@
 # HANDOFF — MISSION_0035
 
-**Data da atualização:** 2026-12-19 18:59 -03:00
+**Data da atualização:** 2026-12-19 19:56 -03:00
 **Estado documental:** TR v1.0 VALIDATED; início autorizado para protótipos não produtivos com dados sintéticos.
 **Estado operacional:** não despachada; nenhuma tarefa raiz/documento da MISSION_0035 foi localizada no Supabase; nenhuma escrita foi feita.
 
@@ -39,6 +39,8 @@ O operador autorizou diretamente uma intervenção excepcional, limitada a prot�
 
 Próximo desbloqueio: decisões humanas e trabalho específico de plataforma/threat model antes de qualquer executor instalável, dispositivo real ou piloto. A ausência de registro/dispatch SCP continua explicitamente não resolvida.
 
+**Errata de contexto:** a afirmação anterior em “Limites confirmados” de que não havia código dos módulos descrevia o estado anterior à autorização excepcional. Após essa autorização existem somente os protótipos sintéticos locais descritos acima; não há sandbox de SO nem validação de segurança contra host/adversário. Os testes funcionais não alteram esse limite.
+
 
 ### Commits e sincronização confirmados
 
@@ -46,4 +48,4 @@ Os remotos `main` foram conferidos após o push e coincidem com os heads locais.
 
 ### Documentação SCP
 
-O estado documental atualizado, a skill de prototipação DRAFT, os limites e o índice de missões foram publicados no SofiaControlPanel em `7a603494d8a2dcbead8003fc7431cb706e955143`. O Operational Report `OR-20261219-0003` será submetido em commit separado. O registro raiz e a tarefa operacional da MISSION_0035 não foram criados nem alterados.
+O estado documental atualizado, a skill de prototipação DRAFT, os limites e o índice de missões foram publicados no SofiaControlPanel em `7a603494d8a2dcbead8003fc7431cb706e955143`. `OR-20261219-0003` foi criado em `44a7801b7cb9244c55f0966021e15ca1421682a0`; sua versão final, incluindo a ressalva sobre linhas históricas irregulares no índice, foi publicada em `f6ecab1060bcfded56d2cba9d19e5a303a613bbc`. A linha nova do OR tem 11 campos e é única; o índice inteiro requer auditoria histórica separada. O registro raiz e a tarefa operacional da MISSION_0035 não foram criados nem alterados.
