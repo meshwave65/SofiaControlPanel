@@ -70,3 +70,6 @@ A reconciliação de `meshwave65/fpm` confirmou `main` limpo no início, em `356
 A suíte final passou com 8 testes; `py_compile`, demo sintética com JSON parseável e `git diff --check` passaram. Commit FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4` foi publicado e sincronizado. Fronteiras dos protótipos agora preservam 9/7 como histórico do OR-0003 e reportam os estados atuais 10/8. 35.4 continua PARTIAL; 35.1/35.2/35.3 PARTIAL e 35.5 STAGED. OR-20261219-0006 registra este subtrabalho.
 
 A sequência proposta não contém outro trabalho sintético seguro independente. Blueprint/ACTION_PLAN oficial depende do gate de raiz e Blueprint; arquitetura de SO, threat model completo, testes de isolamento e piloto exigem decisões/autorizações ainda pendentes. Não foi feito dispatch ou escrita operacional.
+
+
+**Publicação U35.4a e ponto de parada:** OR-20261219-0006 e TASKS/PROGRESS/HANDOFF/WORK_DECOMPOSITION estão no SCP commit `ff7223aae495b464741e45cc9a7e259c49ad27c2`, confirmado igual a `origin/main`; FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`, FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`. Não há próximo subtrabalho sintético definido; arquitetura específica e validação de segurança/piloto aguardam gates/decisões humanas.

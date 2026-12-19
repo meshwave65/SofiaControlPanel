@@ -89,3 +89,10 @@ OR-20261219-0005 e as atualizações de TASKS/PROGRESS/limites estão publicados
 FPM recebeu validação antecipada da coleção `voluntary_windows` e teste negativo (lista, `None`, membro inválido), após reprodução de `AttributeError` tardio. Commit `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4` está em `origin/main`; 8 testes, compilação, demo/JSON e `git diff --check` passaram. FSM segue em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68` com 10 testes. As fronteiras documentam contagens anteriores como históricas e atuais como 10/8. U35.4a não torna o módulo seguro ou produtivo.
 
 Após OR-20261219-0006 e o checkpoint SCP serem publicados, encerre esta tarefa finita: a próxima ação requer que o responsável acione outro agente após decidir o gate formal de raiz/Blueprint/ACTION_PLAN e as escolhas da arquitetura. Não criar tarefa Manus sucessora, agendamento nem automação. Não criar ACTION_PLAN documental/runtime oficial por este handoff. Manter 35.1–35.4 PARTIAL e 35.5 STAGED; sem dispositivos, dados, código, rede, serviço ou pagamento reais.
+
+
+### Publicação confirmada — U35.4a e ponto de parada
+
+OR-20261219-0006 e o checkpoint final desta unidade estão publicados em `main`: SCP commit `ff7223aae495b464741e45cc9a7e259c49ad27c2`; `origin/main` foi conferido com o mesmo SHA. Repositório FSM: `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68` (10 testes); FPM: `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4` (8 testes). OR-0004, OR-0005 e OR-0006 estão `SUBMITTED`, `oracle_status: PENDING`.
+
+Ponto de parada desta tarefa finita: aguardar que o responsável acione outra instância depois de resolver o gate formal de raiz/Blueprint/ACTION_PLAN e as decisões de plataforma, base do 1%, consentimento, limites, threat model, dados/retention e UMS. Nenhuma ação de runtime, instalação, dispositivo, piloto ou pagamento está autorizada por este handoff. Não criar tarefa Manus sucessora ou agendamento.
