@@ -32,3 +32,9 @@ Esta intervenção considera apenas erros de entrada e estado dentro do simulado
 ## Verificações desta intervenção
 
 Revisão estática independente de cada repositório, ajustes de validação de tipos/horário, testes locais, compilação sintática e execução das demos. Resultado final: FSM 9 testes aprovados; FPM 7 testes aprovados. Isso valida o comportamento interno desses simuladores apenas, não segurança operacional ou aceitação do piloto.
+
+## Atualização de verificação sintética — U35.3a (2026-12-19)
+
+Na revisão delimitada do FSM, uma configuração `voluntary_windows=(None,)` era aceita pelo construtor e falhava somente no armazenamento voluntário com `AttributeError`. A configuração agora é validada antecipadamente como tupla de `AvailabilityWindow`; lista, `None` ou membro inválido resultam em `ValueError` antes de iniciar o simulador. O teste adiciona esses três casos negativos.
+
+Resultado atual no commit FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`: 10 testes locais passam; `py_compile`, demo sintética e `git diff --check` também passaram. A referência anterior a 9 testes acima descreve o checkpoint de OR-20261219-0003 e permanece como histórico. Esta correção aumenta validação de entrada no simulador; não aumenta garantias de isolamento, segurança, quotas físicas, consentimento ou operação real.

@@ -9,7 +9,7 @@
 |---|---|---|---|
 | 35.1 | Validar TR v1.0 e resolver decisões pendentes | PARTIAL | TR validado e início sintético autorizado; plataformas, base real do 1%, limites físicos e medição UMS continuam pendentes |
 | 35.2 | Definir arquitetura comum de agente, consentimento e sandbox | PARTIAL | Proposta lógica neutra e matriz de gates em [`ARCHITECTURE-NEUTRAL-PROPOSAL.md`](./ARCHITECTURE-NEUTRAL-PROPOSAL.md); não aprovada, não é Blueprint/ACTION_PLAN e não escolhe plataforma, threat model ou sandbox de produção |
-| 35.3 | Implementar protótipo FSM com dados sintéticos | PARTIAL | Simulador e 9 testes locais passam; capacidade sintética, uso compulsório/voluntário, janela UTC, integridade, pausa e revogação modelados; não é sandbox de SO |
+| 35.3 | Implementar protótipo FSM com dados sintéticos | PARTIAL | Simulador e 10 testes locais passam; validação de tipo da configuração de janela voluntária incluída; capacidade sintética, uso separado, integridade, pausa e revogação; não é sandbox de SO |
 | 35.4 | Implementar protótipo FPM com tarefa determinística | PARTIAL | Simulador e 7 testes locais passam; tarefa aritmética fixa, unidades sintéticas, janela UTC, uso separado, pausa e revogação modelados; sem enforcement físico |
 | 35.5 | Executar validação de segurança e preparar decisão de piloto | STAGED | Exige evidência futura de arquitetura aprovada e testes de segurança; nenhum piloto/dispositivo real autorizado |
 

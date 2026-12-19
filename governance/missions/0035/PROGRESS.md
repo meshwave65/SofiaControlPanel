@@ -49,3 +49,12 @@ Implementados localmente nos repositórios privados independentes `meshwave65/fs
 
 
 **Publicação U35.2a:** commit `0a6a9859102e688a4bf38730f4fddfd1e9408179`; comparação read-only de `origin/main` confirmou o mesmo SHA. OR-20261219-0004 permanece SUBMITTED/PENDING; status das etapas permanece PARTIAL/STAGED conforme TASKS.
+
+
+## Checkpoint — U35.3a: validação de configuração de janela FSM (2026-12-19 20:08 -03)
+
+A reconciliação do repositório independente `meshwave65/fsm` confirmou o `main` inicial em `82928a9d75efb89381661c0f3d47e15101b01503`, limpo e alinhado ao remoto. A reprodução local demonstrou que `voluntary_windows=(None,)` provocava `AttributeError` somente ao tentar gravar capacidade voluntária. Foi implementada validação antecipada de tipo e adicionados casos negativos para lista, `None` e membro inválido.
+
+A suíte completa passou com 10 testes; `py_compile`, demo sintética/JSON e `git diff --check` passaram. Commit FSM publicado e sincronizado: `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`. Não houve uso de arquivos/dispositivos de participante, rede pelo simulador, tarefa externa ou dado real. O protótipo segue não produtivo e não é sandbox. 35.3 continua PARTIAL; 35.1/35.2/35.4 PARTIAL e 35.5 STAGED.
+
+A atualização preserva a contagem anterior de 9 testes como evidência histórica em OR-20261219-0003 e acrescenta o estado atual em `PROTOTYPE-SYNTHETIC-BOUNDARIES.md`. OR-20261219-0005 registra esta unidade; a próxima unidade possível após a publicação deste checkpoint é U35.4a, revisão negativa sintética do FPM.

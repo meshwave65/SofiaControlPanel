@@ -68,3 +68,12 @@ O estado documental atualizado, a skill de prototipação DRAFT, os limites e o 
 - OR: [`OR-20261219-0004.md`](../../operational_reports/OR-20261219-0004.md), `SUBMITTED`, `oracle_status: PENDING`.
 - Commit SCP: `0a6a9859102e688a4bf38730f4fddfd1e9408179` (`docs(mission-0035): add neutral architecture proposal`). `origin/main` foi conferido e iguala este SHA; working tree limpa no momento da confirmação.
 - A próxima unidade proposta pode iniciar somente após reconciliar esta publicação; verificar `origin/main` antes de qualquer alteração.
+
+
+## Atualização — U35.3a FSM (2026-12-19 20:08 -03)
+
+FSM publicou a validação antecipada de `voluntary_windows` e teste negativo de configuração inválida: código `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`; `origin/main` confirmado igual, árvore limpa. Baseline do início da unidade era `82928a9d75efb89381661c0f3d47e15101b01503`. A suíte passou com 10 testes, compilação sintática, demo local sintética e `git diff --check` passaram. A falha original era `AttributeError` tardio para `(None,)`; agora configurações não-tupla ou com membro errado falham com `ValueError` no construtor.
+
+`PROTOTYPE-SYNTHETIC-BOUNDARIES.md` ganhou adendo para manter o histórico de 9 testes do OR-0003 e informar 10 testes no estado atual. 35.3 continua PARTIAL e o simulador não é sandbox. O OR-20261219-0005 deve registrar `SUBMITTED/PENDING` após as atualizações e validação.
+
+**Próxima unidade proposta:** U35.4a, reconciliação independente de `meshwave65/fpm` e revisão de um caso negativo/limite sintético. Antes de mudar código, ler README/fonte/testes do FPM, reproduzir lacuna da superfície, manter somente operação aritmética embutida, rodar testes/demos/compilação/diff, publicar commit do FPM e completar novo OR/checkpoint SCP. Se nenhum defeito reproduzível surgir ou surgir dependência de decisão/gate, registrar resultado parcial sem inventar expansão. Não iniciar uso real, integração FSM/FPM, rede, código submetido, serviço, instalação, pagamento ou dispatch.
