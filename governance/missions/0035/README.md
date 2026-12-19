@@ -49,3 +49,8 @@ O operador validou explicitamente o TR v1.0 em `2026-12-19T18:55:34-03:00` e aut
 - FSM e FPM com repositórios independentes, documentados e versionados.
 - Arquitetura de isolamento específica às plataformas aprovadas e testes de segurança definidos antes da execução em dispositivos reais.
 - Nenhum recurso extra remunerado sem evidência de utilização pela rede e regra de liquidação aprovada.
+
+
+## Protótipos de referência — atualização 2026-12-19
+
+Após autorização direta excepcional do operador em `2026-12-19T19:46:29-03:00`, foram iniciados protótipos locais com dados sintéticos somente. FSM e FPM têm código e testes em repositórios independentes; os resultados são PARTIAL, não instaláveis e não validados como controles de segurança. Esta autorização dispensou a atribuição/dispatch SCP apenas para esta intervenção e não criou registro operacional. Detalhes, critérios pendentes e provas estão em [`TASKS.md`](./TASKS.md), [`PROGRESS.md`](./PROGRESS.md), [`HANDOFF.md`](./HANDOFF.md), [`PROTOTYPE-SYNTHETIC-BOUNDARIES.md`](./PROTOTYPE-SYNTHETIC-BOUNDARIES.md) e [`OR-20261219-0003.md`](../../operational_reports/OR-20261219-0003.md).

@@ -28,3 +28,12 @@ O código dos agentes FSM e FPM não foi implementado. Nenhum telefone ou comput
 ## Próximos passos
 
 O operador deve revisar e validar o TR v1.0, ou indicar correções. Após validação, a missão poderá ser registrada na fonte operacional atual do SCP e as etapas de arquitetura e prototipação poderão ser encaminhadas de acordo com os critérios aprovados. A base de cálculo do 1%, as plataformas-alvo, os limites de recursos e as regras de medição e remuneração continuam pendentes.
+
+
+## Intervenção direta excepcional — 2026-12-19
+
+Às `2026-12-19T19:46:29-03:00`, o operador autorizou expressamente protótipos sintéticos diretos, sem uso real, dispensando apenas nesta intervenção a exigência de atribuição/dispatch pelo SCP. Isso não cria missão raiz, tarefa filha, lock ou atribuição no Supabase. A consulta viva anterior confirmou zero correspondências relevantes em `sofia.tasks`; nenhuma escrita operacional foi feita.
+
+Implementados localmente nos repositórios privados independentes `meshwave65/fsm` e `meshwave65/fpm`: FSM gera bytes sintéticos numa pasta temporária descartável; FPM calcula uma soma determinística de inteiros sintéticos e não executa código submetido. Ambos representam a quota compulsória sobre capacidade sintética explicitamente fornecida, separam a parcela voluntária com janela UTC, distinguem anunciado de uso observado no modelo e mantêm verificação de rede/UMS falsa. FSM: 9 testes e `py_compile` aprovados. FPM: 7 testes e `py_compile` aprovados. As demos usam apenas dados gerados no processo.
+
+**Classificação:** 35.2, 35.3 e 35.4 permanecem PARTIAL. Isto não implementa sandbox do sistema operacional, quotas físicas, segurança de produção nem arquitetura para plataformas específicas. Base real do 1%, plataformas, limites físicos, autenticação, retenção e medição UMS continuam gates; 35.5 permanece STAGED. Nenhum dado/dispositivo real, rede, serviço persistente, instalador, código arbitrário ou pagamento foi usado. O FSM grava somente bytes sintéticos temporariamente em pasta local descartável e a remove no encerramento normal; não há persistência durável. Ver `PROTOTYPE-SYNTHETIC-BOUNDARIES.md` e `OR-20261219-0003.md` após a publicação deste relatório.

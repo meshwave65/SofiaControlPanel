@@ -24,3 +24,22 @@ Não há código dos módulos, sandbox implementada ou validação de segurança
 ## Relatório operacional
 
 OR desta etapa: [`OR-20261219-0001.md`](../../operational_reports/OR-20261219-0001.md), status SUBMITTED, `oracle_status: PENDING`.
+
+
+## Atualização — execução sintética direta excepcional (2026-12-19 19:46 -03)
+
+O operador autorizou diretamente uma intervenção excepcional, limitada a protótipos sintéticos sem uso real, e dispensou apenas nesta intervenção a atribuição/dispatch SCP. O TR v1.0 continua vigente. Esta intervenção não alterou o Supabase nem fingiu dispatch: não há registro raiz/tarefa operacional confirmado.
+
+- `meshwave65/fsm`: modelo local de bytes sintéticos em diretório temporário, quotas separadas, janela voluntária UTC, checksum, pausa/revogação; 9 testes e compilação sintática aprovados.
+- `meshwave65/fpm`: soma determinística embutida sobre inteiros sintéticos, unidades separadas, janela voluntária UTC, pausa/revogação; 7 testes e compilação sintática aprovados.
+- Repositórios permanecem independentes. Nenhum acesso a dispositivos/arquivos de participantes, rede, execução de código submetido, serviço persistente, instalador ou pagamento. FSM grava bytes sintéticos somente em disco temporário local e remove a pasta no encerramento normal.
+- Não chamar os modelos de sandbox: não há isolamento de SO, limites físicos, autenticação de tarefas, retenção/criptografia ou verificação de uso pela rede. Uso UMS continua não pagável.
+- `TASKS.md` classifica 35.2–35.4 como PARTIAL; 35.1 PARTIAL e 35.5 STAGED. Plataformas e denominador real permanecem pendentes.
+- Evidência e limitações: `PROTOTYPE-SYNTHETIC-BOUNDARIES.md` e `OR-20261219-0003.md`.
+
+Próximo desbloqueio: decisões humanas e trabalho específico de plataforma/threat model antes de qualquer executor instalável, dispositivo real ou piloto. A ausência de registro/dispatch SCP continua explicitamente não resolvida.
+
+
+### Commits e sincronização confirmados
+
+Os remotos `main` foram conferidos após o push e coincidem com os heads locais. FSM: protótipo `fa8a027d959f188d19ee573a21a83b1f11f1f3f8`; limpeza de bytecode e `.gitignore` `82928a9d75efb89381661c0f3d47e15101b01503`. FPM: protótipo `ed88b37b50e29cd513b74bfd626c046bdf98099e`; limpeza de bytecode e `.gitignore` `356a988f04cb4f1c1d546bfaf2b92aa42c0298b3`. Esses commits pertencem aos dois repositórios privados independentes. A missão SCP permanece sem registro raiz/dispatch.

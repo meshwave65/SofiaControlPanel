@@ -1,0 +1,34 @@
+# MISSION_0035 — Fronteiras dos protótipos sintéticos
+
+**Data:** 2026-12-19. **TR:** v1.0 VALIDATED. **Autorização desta intervenção:** execução direta excepcional aprovada pelo operador em `2026-12-19T19:46:29-03:00`, limitada a protótipos sintéticos e sem uso real. Não houve registro/dispatch SCP ou escrita operacional no Supabase.
+
+## Escopo implementado
+
+FSM: gera deterministicamente bytes sintéticos, grava apenas no diretório temporário descartável do processo, limita a quota lógica por camada, agenda o uso voluntário numa janela simples UTC, permite verificação SHA-256, pausa, retomada e revogação do extra. O valor compulsório é 1% de uma capacidade sintética fornecida explicitamente; configurações sem resultado inteiro são recusadas.
+
+FPM: executa uma soma aritmética determinística embutida sobre inteiros sintéticos derivados de uma semente, sem avaliar código, plugins ou comandos fornecidos. O orçamento de trabalho é uma contagem máxima de unidades por tarefa, não uma quota física. A capacidade compulsória sintética, o extra anunciado e a utilização efetiva são expostos separadamente; agenda UTC, pausa e revogação são exercitáveis.
+
+Os dois repositórios continuam separados. Cada um tem testes de unidade e demo local em `meshwave65/fsm` e `meshwave65/fpm`. Os testes e demos não chamam APIs, não abrem arquivos de participantes e não geram transações.
+
+## Modelo de ameaça limitado
+
+Esta intervenção considera apenas erros de entrada e estado dentro do simulador. O código restringe IDs, capacidades, quantidades, hora UTC e semente; limita o trabalho aritmético; usa fixtures geradas localmente; testa quota, integridade/determinismo, horários, pausa e revogação. O FPM contém uma única operação implementada no código. O FSM grava dados gerados no diretório temporário e os remove no encerramento normal do contexto.
+
+**Não é um modelo de ameaça completo nem aprovação de arquitetura.** Não foram examinados adversários no host, kernel, cadeia de suprimentos, rede, autenticação, gestão de chaves, tenant isolation, processos concorrentes, resistência a negação de serviço ou recuperação após encerramento abrupto. O diretório temporário não é boundary de segurança; a remoção normal não é apagamento seguro.
+
+## Fora do escopo e bloqueadores
+
+| Tema | Estado |
+|---|---|
+| Plataformas desktop/mobile e APIs de isolamento do SO | Não escolhidas; bloqueiam arquitetura específica e agente instalável |
+| Denominador e política de arredondamento reais do 1% | Não definidos; simulador usa somente valores sintéticos divisíveis por 100 |
+| Cotas reais de CPU, memória, duração, rede, energia, bateria, temperatura e concorrência | Não implementadas nem testadas |
+| Consentimento, identidade, autenticação e autorização de tarefas | Não implementados |
+| Dados reais, acesso a arquivos/dispositivos de participantes, rede e serviço persistente | Não usados nem autorizados |
+| Criptografia, retenção, exclusão segura, incidentes e atualização verificável | Não implementados |
+| Medição assinada/verificável de uso real pela rede e liquidação UMS | Não implementadas; `network_use_verified=false`, `ums_payable=false` |
+| Instalação, distribuição, piloto e pagamentos | Não realizados; exigem decisões e autorização específicas |
+
+## Verificações desta intervenção
+
+Revisão estática independente de cada repositório, ajustes de validação de tipos/horário, testes locais, compilação sintática e execução das demos. Resultado final: FSM 9 testes aprovados; FPM 7 testes aprovados. Isso valida o comportamento interno desses simuladores apenas, não segurança operacional ou aceitação do piloto.
