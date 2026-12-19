@@ -61,3 +61,10 @@ O estado documental atualizado, a skill de prototipação DRAFT, os limites e o 
 - TASKS: 35.1/35.2/35.3/35.4 permanecem PARTIAL; 35.5 STAGED. Os protótipos permanecem modelos sintéticos sem isolamento de SO; não são sandbox validada.
 - Após confirmar o commit deste OR/checkpoint no `origin/main`, a próxima etapa segura proposta é U35.3a: reconciliar `meshwave65/fsm` em `main`, seguir a skill `fsm-fpm-synthetic-prototyping` v0.1.0-DRAFT, examinar um número pequeno de casos sintéticos negativos/limite e só alterar código se houver lacuna reproduzível. Rodar suíte completa e `git diff --check`, publicar commit pequeno e atualizar OR/TASKS/PROGRESS/HANDOFF antes de iniciar U35.4a.
 - Se os casos existentes já cobrirem a superfície ou a alteração exigir decisão de plataforma/segurança, registrar “sem mudança”/bloqueio no próprio OR/checkpoint e parar apenas essa unidade; não inferir conclusão das etapas.
+
+
+### Publicação confirmada — U35.2a
+
+- OR: [`OR-20261219-0004.md`](../../operational_reports/OR-20261219-0004.md), `SUBMITTED`, `oracle_status: PENDING`.
+- Commit SCP: `0a6a9859102e688a4bf38730f4fddfd1e9408179` (`docs(mission-0035): add neutral architecture proposal`). `origin/main` foi conferido e iguala este SHA; working tree limpa no momento da confirmação.
+- A próxima unidade proposta pode iniciar somente após reconciliar esta publicação; verificar `origin/main` antes de qualquer alteração.

@@ -46,3 +46,6 @@ Implementados localmente nos repositórios privados independentes `meshwave65/fs
 - Não selecionadas plataforma, mecanismo de consentimento, denominador/arredondamento, cota física, autenticação, retenção, threat model completo ou regra UMS. Nenhuma interface/código de produção foi criada.
 - Classificação preservada: 35.1/35.2/35.3/35.4 PARTIAL; 35.5 STAGED. Sem uso de dispositivo/dado/recurso participante, rede do protótipo, serviço persistente, instalador, pagamento, dispatch, lock ou escrita Supabase.
 - Validações e commit/push deste checkpoint serão registrados no OR-20261219-0004 e no handoff atualizado. Próxima unidade elegível sugerida: revisão de testes sintéticos FSM, uma unidade atômica após sincronização deste checkpoint.
+
+
+**Publicação U35.2a:** commit `0a6a9859102e688a4bf38730f4fddfd1e9408179`; comparação read-only de `origin/main` confirmou o mesmo SHA. OR-20261219-0004 permanece SUBMITTED/PENDING; status das etapas permanece PARTIAL/STAGED conforme TASKS.
