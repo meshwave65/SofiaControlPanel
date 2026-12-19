@@ -63,9 +63,9 @@ A numeração `MISSION_0001`–`MISSION_0033` é uma série documental distinta 
 | 0032 | STAGED — registro presente no Supabase; artefatos no Supabase; pasta GitHub a reconciliar | `governance/missions/0032/` |
 | 0033 | PROGRESS — missão de sistema autônoma; TR VALIDATED, Blueprint READY, INVENTORY, OR-0001/0002 e checkpoint | `governance/missions/0033/README.md`, `TR-v1.0.0-VALIDATED.md`, `BLUEPRINT-v1.0.0.md`, `INVENTORY.md`, `TASKS.md`, `PROGRESS.md`, `OR-0001.md`, `OR-0002.md` |
 | 0034 | STAGED — teste de criação externa por IA; TR aguardando validação humana; sem despacho | `governance/missions/0034/README.md`, `ORIGINAL_REQUEST.md`, `TR-v0.1.0-DRAFT.md`, `TASKS.md`, `PROGRESS.md` |
-| 0035 | RASCUNHO — FSM e FPM NECO; TR v1.0 aguardando validação; registro Supabase pendente do gate | `governance/missions/0035/README.md`, `ORIGINAL_REQUEST.md`, `TR-v1.0-DRAFT.md`, `TASKS.md`, `PROGRESS.md` |
+| 0035 | TR v1.0 VALIDATED; início de protótipos sintéticos autorizado; sem registro raiz/dispatch operacional confirmado | `governance/missions/0035/README.md`, `ORIGINAL_REQUEST.md`, `TR-v1.0-VALIDATED.md`, `TASKS.md`, `PROGRESS.md`, `HANDOFF.md` |
 
-Os registros 0028–0032 foram confirmados no Supabase em 2026-11-25, mas sua presença e integridade no GitHub ainda precisam ser conciliadas. O rascunho da MISSION_0035 está documentado em `governance/missions/0035/`; seu registro em `sofia.tasks` aguarda validação humana do TR, conforme a regra ativa de gate do banco. Os arquivos da raiz continuam versionados por compatibilidade histórica; não devem ser apagados nem tratados como novas missões.
+Os registros 0028–0032 foram confirmados no Supabase em 2026-11-25, mas sua presença e integridade no GitHub ainda precisam ser conciliadas. A MISSION_0035 está documentada em `governance/missions/0035/`; o TR v1.0 foi validado pelo operador em 2026-12-19, mas a consulta operacional atual não encontrou seu registro raiz nem documento no Supabase. A skill de despacho permanece DRAFT, portanto não houve criação de tarefa filha ou dispatch real. Os arquivos da raiz continuam versionados por compatibilidade histórica; não devem ser apagados nem tratados como novas missões.
 
 ## 4. Regra para não voltar a gerar a confusão
 

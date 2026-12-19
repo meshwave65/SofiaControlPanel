@@ -3,9 +3,11 @@
 # MISSION_0035 — FSM e FPM da NECO Network Ecosystem
 
 **Versão do documento:** 1.0  
-**Estado:** STAGED — requisitos iniciais registrados; detalhes técnicos aguardam validação  
+**Estado documental:** TR v1.0 VALIDATED; início dos protótipos de referência autorizado dentro do escopo não produtivo
+**Estado operacional SCP:** sem registro raiz confirmado; não despachada
 **Origem:** solicitação do operador nesta conversa, em 2026-12-19  
-**TR:** [TR-v1.0-DRAFT.md](./TR-v1.0-DRAFT.md)  
+**TR vigente:** [TR-v1.0-VALIDATED.md](./TR-v1.0-VALIDATED.md)
+**Rascunho histórico:** [TR-v1.0-DRAFT.md](./TR-v1.0-DRAFT.md)
 **Solicitação original:** [ORIGINAL_REQUEST.md](./ORIGINAL_REQUEST.md)  
 **Quadro de trabalho:** [TASKS.md](./TASKS.md)  
 **Progresso:** [PROGRESS.md](./PROGRESS.md)  
@@ -39,7 +41,7 @@ A missão deve especificar um MVP seguro para os dois módulos, documentar plata
 
 ## Gate para início de implementação
 
-Antes do desenvolvimento de agentes executáveis, validar: (a) sistemas operacionais e plataformas da primeira versão; (b) base de cálculo e mecanismo de aplicação do 1%; (c) limites e política de suspensão para CPU, armazenamento, energia e conectividade; (d) modelo de ameaça e política de retenção; (e) medição auditável de utilização da parcela extra e especificação de remuneração em UMS. A missão permanece STAGED até o operador validar o TR.
+O operador validou explicitamente o TR v1.0 em `2026-12-19T18:55:34-03:00` e autorizou iniciar a implementação. Essa autorização cobre protótipos de referência não produtivos com dados sintéticos, conforme o TR vigente. As decisões sobre plataformas, base de cálculo do 1%, limites, segurança/retenção e medição/UMS continuam abertas e bloqueiam agentes instaláveis, uso de dispositivos ou recursos reais, dados reais, serviços persistentes, distribuição de instaladores e pagamentos. A aprovação foi registrada em Git; não há ainda registro raiz confirmado no Supabase nem despacho pelo SCP.
 
 ## Critérios de aceite da missão
 
