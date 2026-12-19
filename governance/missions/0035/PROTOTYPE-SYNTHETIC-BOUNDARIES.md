@@ -38,3 +38,10 @@ Revisão estática independente de cada repositório, ajustes de validação de 
 Na revisão delimitada do FSM, uma configuração `voluntary_windows=(None,)` era aceita pelo construtor e falhava somente no armazenamento voluntário com `AttributeError`. A configuração agora é validada antecipadamente como tupla de `AvailabilityWindow`; lista, `None` ou membro inválido resultam em `ValueError` antes de iniciar o simulador. O teste adiciona esses três casos negativos.
 
 Resultado atual no commit FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`: 10 testes locais passam; `py_compile`, demo sintética e `git diff --check` também passaram. A referência anterior a 9 testes acima descreve o checkpoint de OR-20261219-0003 e permanece como histórico. Esta correção aumenta validação de entrada no simulador; não aumenta garantias de isolamento, segurança, quotas físicas, consentimento ou operação real.
+
+
+## Atualização de verificação sintética — U35.4a (2026-12-19)
+
+No FPM, a configuração `voluntary_windows=(None,)` era aceita e causava `AttributeError` apenas durante a execução de uma tarefa sintética com unidades voluntárias. O construtor agora exige tupla de `AvailabilityWindow`; entradas lista, `None` ou com membro malformado falham com `ValueError` antes de qualquer processamento. Testes negativos cobrem esses formatos.
+
+Resultado atual no commit FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`: 8 testes passam; compilação sintática, demo sintética/JSON e `git diff --check` passaram. O estado atual é FSM 10 testes (commit `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`) e FPM 8 testes. As contagens anteriores de FSM 9/FPM 7 permanecem evidência histórica do OR-20261219-0003. Estas verificações avaliam somente entradas/comportamento interno dos simuladores; não implementam nem validam sandbox, cotas físicas, consentimento, autenticação, retenção, medição pela rede, UMS ou operação em dispositivos.

@@ -61,3 +61,12 @@ A atualização preserva a contagem anterior de 9 testes como evidência histór
 
 
 **Publicação U35.3a:** checkpoint SCP/OR-20261219-0005 no commit `2377524a56f53d66cb3ab644686cd3cd28361a9d`, confirmado igual a `origin/main`; correção FSM sincronizada em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`.
+
+
+## Checkpoint — U35.4a: validação de configuração de janela FPM (2026-12-19 20:10 -03)
+
+A reconciliação de `meshwave65/fpm` confirmou `main` limpo no início, em `356a988f04cb4f1c1d546bfaf2b92aa42c0298b3`, igual ao remoto. Uma reprodução com janela malformada `(None,)` produziu `AttributeError` tardio ao tentar executar tarefa sintética com uso voluntário. Foi aplicada validação antecipada da coleção e dos seus membros; testes negativos cobrem lista, `None` e membro inválido.
+
+A suíte final passou com 8 testes; `py_compile`, demo sintética com JSON parseável e `git diff --check` passaram. Commit FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4` foi publicado e sincronizado. Fronteiras dos protótipos agora preservam 9/7 como histórico do OR-0003 e reportam os estados atuais 10/8. 35.4 continua PARTIAL; 35.1/35.2/35.3 PARTIAL e 35.5 STAGED. OR-20261219-0006 registra este subtrabalho.
+
+A sequência proposta não contém outro trabalho sintético seguro independente. Blueprint/ACTION_PLAN oficial depende do gate de raiz e Blueprint; arquitetura de SO, threat model completo, testes de isolamento e piloto exigem decisões/autorizações ainda pendentes. Não foi feito dispatch ou escrita operacional.

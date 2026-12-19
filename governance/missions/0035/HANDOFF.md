@@ -82,3 +82,10 @@ FSM publicou a validação antecipada de `voluntary_windows` e teste negativo de
 ### Publicação confirmada — U35.3a
 
 OR-20261219-0005 e as atualizações de TASKS/PROGRESS/limites estão publicados. Commit SCP `2377524a56f53d66cb3ab644686cd3cd28361a9d`; `origin/main` foi conferido igual e a árvore estava limpa. O código FSM independente permanece em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`, também sincronizado.
+
+
+## Atualização — U35.4a FPM (2026-12-19 20:10 -03)
+
+FPM recebeu validação antecipada da coleção `voluntary_windows` e teste negativo (lista, `None`, membro inválido), após reprodução de `AttributeError` tardio. Commit `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4` está em `origin/main`; 8 testes, compilação, demo/JSON e `git diff --check` passaram. FSM segue em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68` com 10 testes. As fronteiras documentam contagens anteriores como históricas e atuais como 10/8. U35.4a não torna o módulo seguro ou produtivo.
+
+Após OR-20261219-0006 e o checkpoint SCP serem publicados, encerre esta tarefa finita: a próxima ação requer que o responsável acione outro agente após decidir o gate formal de raiz/Blueprint/ACTION_PLAN e as escolhas da arquitetura. Não criar tarefa Manus sucessora, agendamento nem automação. Não criar ACTION_PLAN documental/runtime oficial por este handoff. Manter 35.1–35.4 PARTIAL e 35.5 STAGED; sem dispositivos, dados, código, rede, serviço ou pagamento reais.
