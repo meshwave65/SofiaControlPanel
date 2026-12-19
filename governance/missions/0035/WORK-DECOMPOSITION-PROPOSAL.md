@@ -27,6 +27,6 @@ O contrato SCP consultado exige missão raiz, TR vigente validado e Blueprint RE
 4. Não representar esta tabela como plano oficial ou estado de tarefa SCP. `PARTIAL` e `STAGED` nos documentos de missão são classificações documentais, não estados operacionais.
 5. Não criar serviço, espera automática, cadeia infinita, dispatch, escrita Supabase, lock ou consumo de hardware/contas de participantes.
 
-## Próximo checkpoint nesta sequência
+## Situação atual da sequência após os checkpoints
 
-Após validar, commitar e publicar U35.2a, a próxima unidade segura possível é U35.3a: uma revisão local de teste do FSM, somente se a leitura atual do repositório confirmar que a mudança se limita ao simulador sintético e pode ser testada com fixtures determinísticas. Caso contrário, registrar o bloqueio e não ampliar o escopo. U35.4a só começa após o checkpoint de U35.3a.
+U35.2a está documentada como proposta; U35.3a (FSM) e U35.4a (FPM) foram executadas nos limites sintéticos descritos na tabela e têm OR/checkpoint próprios. Nenhuma delas conclui as etapas 35.2–35.4: seus estados permanecem PARTIAL. Não há outra unidade sintética independente definida nesta proposta. G35.2b permanece bloqueada pela ausência confirmada no material disponível de raiz/Blueprint oficial e pelas decisões humanas pendentes. U35.5 continua STAGED. O próximo agente deve retomar somente após reconciliação do estado SCP e das decisões/gates; esta decomposição continua não oficial e não deve ser interpretada como ACTION_PLAN.

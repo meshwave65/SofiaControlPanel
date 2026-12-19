@@ -33,7 +33,7 @@ A validação do TR não decide as questões de sua seção 4. Nenhum dispositiv
 - Proposta neutra a plataformas e matriz de gates registradas em [`ARCHITECTURE-NEUTRAL-PROPOSAL.md`](./ARCHITECTURE-NEUTRAL-PROPOSAL.md); decomposição candidata em [`WORK-DECOMPOSITION-PROPOSAL.md`](./WORK-DECOMPOSITION-PROPOSAL.md).
 - Ambos são documentos de proposta no Git, **não** Blueprint, ACTION_PLAN oficial, decisão do responsável ou autorização operacional. A raiz e o Blueprint MISSION_0035 permanecem não localizados; nenhuma escrita Supabase/dispatch foi feita.
 - 35.2 permanece PARTIAL; 35.1 PARTIAL; 35.3–35.4 PARTIAL; 35.5 STAGED. G1–G9 e respostas humanas permanecem pendentes conforme a matriz.
-- Próxima unidade sintética proposta, condicionada à reconciliação do repo: U35.3a, revisão limitada de testes negativos/edge cases FSM. Não iniciar U35.4a antes de publicar o checkpoint próprio de U35.3a.
+- **Nota histórica daquele checkpoint:** a próxima unidade então proposta era U35.3a; ela e U35.4a foram posteriormente executadas e registradas abaixo, cada uma com OR/checkpoint próprio. O ponto de parada atual é o gate humano/Blueprint descrito no handoff final.
 
 
 ## Checkpoint documental — U35.4a (2026-12-19 20:10 -03)
