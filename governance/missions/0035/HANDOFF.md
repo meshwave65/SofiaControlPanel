@@ -77,3 +77,8 @@ FSM publicou a validação antecipada de `voluntary_windows` e teste negativo de
 `PROTOTYPE-SYNTHETIC-BOUNDARIES.md` ganhou adendo para manter o histórico de 9 testes do OR-0003 e informar 10 testes no estado atual. 35.3 continua PARTIAL e o simulador não é sandbox. O OR-20261219-0005 deve registrar `SUBMITTED/PENDING` após as atualizações e validação.
 
 **Próxima unidade proposta:** U35.4a, reconciliação independente de `meshwave65/fpm` e revisão de um caso negativo/limite sintético. Antes de mudar código, ler README/fonte/testes do FPM, reproduzir lacuna da superfície, manter somente operação aritmética embutida, rodar testes/demos/compilação/diff, publicar commit do FPM e completar novo OR/checkpoint SCP. Se nenhum defeito reproduzível surgir ou surgir dependência de decisão/gate, registrar resultado parcial sem inventar expansão. Não iniciar uso real, integração FSM/FPM, rede, código submetido, serviço, instalação, pagamento ou dispatch.
+
+
+### Publicação confirmada — U35.3a
+
+OR-20261219-0005 e as atualizações de TASKS/PROGRESS/limites estão publicados. Commit SCP `2377524a56f53d66cb3ab644686cd3cd28361a9d`; `origin/main` foi conferido igual e a árvore estava limpa. O código FSM independente permanece em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`, também sincronizado.

@@ -58,3 +58,6 @@ A reconciliação do repositório independente `meshwave65/fsm` confirmou o `mai
 A suíte completa passou com 10 testes; `py_compile`, demo sintética/JSON e `git diff --check` passaram. Commit FSM publicado e sincronizado: `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`. Não houve uso de arquivos/dispositivos de participante, rede pelo simulador, tarefa externa ou dado real. O protótipo segue não produtivo e não é sandbox. 35.3 continua PARTIAL; 35.1/35.2/35.4 PARTIAL e 35.5 STAGED.
 
 A atualização preserva a contagem anterior de 9 testes como evidência histórica em OR-20261219-0003 e acrescenta o estado atual em `PROTOTYPE-SYNTHETIC-BOUNDARIES.md`. OR-20261219-0005 registra esta unidade; a próxima unidade possível após a publicação deste checkpoint é U35.4a, revisão negativa sintética do FPM.
+
+
+**Publicação U35.3a:** checkpoint SCP/OR-20261219-0005 no commit `2377524a56f53d66cb3ab644686cd3cd28361a9d`, confirmado igual a `origin/main`; correção FSM sincronizada em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`.
