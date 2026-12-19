@@ -1,6 +1,6 @@
 # HANDOFF — MISSION_0035
 
-**Data da atualização:** 2026-12-19 19:56 -03:00
+**Data da atualização:** 2026-12-19 20:11 -03:00
 **Estado documental:** TR v1.0 VALIDATED; início autorizado para protótipos não produtivos com dados sintéticos.
 **Estado operacional:** não despachada; nenhuma tarefa raiz/documento da MISSION_0035 foi localizada no Supabase; nenhuma escrita foi feita.
 
@@ -66,7 +66,7 @@ O estado documental atualizado, a skill de prototipação DRAFT, os limites e o 
 
 - OR: [`OR-20261219-0004.md`](../../operational_reports/OR-20261219-0004.md), `SUBMITTED`, `oracle_status: PENDING`.
 - Commit SCP: `0a6a9859102e688a4bf38730f4fddfd1e9408179` (`docs(mission-0035): add neutral architecture proposal`). `origin/main` foi conferido e iguala este SHA; working tree limpa no momento da confirmação.
-- A próxima unidade proposta pode iniciar somente após reconciliar esta publicação; verificar `origin/main` antes de qualquer alteração.
+- **Nota histórica daquele checkpoint:** a próxima unidade proposta era U35.3a; ela foi concluída e publicada no checkpoint subsequente. Verificar `origin/main` antes de qualquer alteração permanece uma instrução geral.
 
 
 ## Atualização — U35.3a FSM (2026-12-19 20:08 -03)
@@ -95,3 +95,7 @@ Após OR-20261219-0006 e o checkpoint SCP serem publicados, encerre esta tarefa 
 OR-20261219-0006 e o checkpoint final desta unidade estão publicados em `main`: SCP commit `ff7223aae495b464741e45cc9a7e259c49ad27c2`; `origin/main` foi conferido com o mesmo SHA. Repositório FSM: `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68` (10 testes); FPM: `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4` (8 testes). OR-0004, OR-0005 e OR-0006 estão `SUBMITTED`, `oracle_status: PENDING`.
 
 Ponto de parada desta tarefa finita: aguardar que o responsável acione outra instância depois de resolver o gate formal de raiz/Blueprint/ACTION_PLAN e as decisões de plataforma, base do 1%, consentimento, limites, threat model, dados/retention e UMS. Nenhuma ação de runtime, instalação, dispositivo, piloto ou pagamento está autorizada por este handoff. Não criar tarefa Manus sucessora ou agendamento.
+
+### Correção documental final — orientação de sequência
+
+Em 2026-12-19 20:11 -03:00, WORK-DECOMPOSITION-PROPOSAL.md, este handoff e TASKS.md foram reconciliados para deixar explícito que U35.3a/U35.4a já foram executadas, não há outra unidade sintética independente definida e o próximo avanço depende dos gates/decisões humanas. Correção publicada no SCP `main` pelo commit `e8d428fa7673a9acea99f9660648a231bc441bdb`; `origin/main` foi conferido igual e a árvore estava limpa. A proposta segue não oficial e não é ACTION_PLAN.

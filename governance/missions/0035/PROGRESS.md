@@ -45,7 +45,7 @@ Implementados localmente nos repositórios privados independentes `meshwave65/fs
 - Produzida a proposta [`ARCHITECTURE-NEUTRAL-PROPOSAL.md`](./ARCHITECTURE-NEUTRAL-PROPOSAL.md): fronteiras lógicas, alternativas e matriz G1–G9 com perguntas e evidência necessária. Produzida [`WORK-DECOMPOSITION-PROPOSAL.md`](./WORK-DECOMPOSITION-PROPOSAL.md) como sequência de unidades. Nenhum dos dois arquivos é ACTION_PLAN aprovado ou instrução operacional.
 - Não selecionadas plataforma, mecanismo de consentimento, denominador/arredondamento, cota física, autenticação, retenção, threat model completo ou regra UMS. Nenhuma interface/código de produção foi criada.
 - Classificação preservada: 35.1/35.2/35.3/35.4 PARTIAL; 35.5 STAGED. Sem uso de dispositivo/dado/recurso participante, rede do protótipo, serviço persistente, instalador, pagamento, dispatch, lock ou escrita Supabase.
-- Validações e commit/push deste checkpoint serão registrados no OR-20261219-0004 e no handoff atualizado. Próxima unidade elegível sugerida: revisão de testes sintéticos FSM, uma unidade atômica após sincronização deste checkpoint.
+- Validações e commit/push deste checkpoint serão registrados no OR-20261219-0004 e no handoff atualizado. Naquele checkpoint, a próxima unidade então sugerida era a revisão sintética FSM U35.3a, concluída e publicada no checkpoint seguinte.
 
 
 **Publicação U35.2a:** commit `0a6a9859102e688a4bf38730f4fddfd1e9408179`; comparação read-only de `origin/main` confirmou o mesmo SHA. OR-20261219-0004 permanece SUBMITTED/PENDING; status das etapas permanece PARTIAL/STAGED conforme TASKS.
@@ -57,7 +57,7 @@ A reconciliação do repositório independente `meshwave65/fsm` confirmou o `mai
 
 A suíte completa passou com 10 testes; `py_compile`, demo sintética/JSON e `git diff --check` passaram. Commit FSM publicado e sincronizado: `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`. Não houve uso de arquivos/dispositivos de participante, rede pelo simulador, tarefa externa ou dado real. O protótipo segue não produtivo e não é sandbox. 35.3 continua PARTIAL; 35.1/35.2/35.4 PARTIAL e 35.5 STAGED.
 
-A atualização preserva a contagem anterior de 9 testes como evidência histórica em OR-20261219-0003 e acrescenta o estado atual em `PROTOTYPE-SYNTHETIC-BOUNDARIES.md`. OR-20261219-0005 registra esta unidade; a próxima unidade possível após a publicação deste checkpoint é U35.4a, revisão negativa sintética do FPM.
+A atualização preserva a contagem anterior de 9 testes como evidência histórica em OR-20261219-0003 e acrescenta o estado atual em `PROTOTYPE-SYNTHETIC-BOUNDARIES.md`. OR-20261219-0005 registra esta unidade; naquele checkpoint, a próxima unidade possível era U35.4a, revisão negativa sintética do FPM, concluída e publicada no checkpoint seguinte.
 
 
 **Publicação U35.3a:** checkpoint SCP/OR-20261219-0005 no commit `2377524a56f53d66cb3ab644686cd3cd28361a9d`, confirmado igual a `origin/main`; correção FSM sincronizada em `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`.
@@ -73,3 +73,7 @@ A sequência proposta não contém outro trabalho sintético seguro independente
 
 
 **Publicação U35.4a e ponto de parada:** OR-20261219-0006 e TASKS/PROGRESS/HANDOFF/WORK_DECOMPOSITION estão no SCP commit `ff7223aae495b464741e45cc9a7e259c49ad27c2`, confirmado igual a `origin/main`; FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`, FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`. Não há próximo subtrabalho sintético definido; arquitetura específica e validação de segurança/piloto aguardam gates/decisões humanas.
+
+## Correção documental final — orientação de sequência (2026-12-19 20:11 -03)
+
+WORK-DECOMPOSITION-PROPOSAL.md, HANDOFF.md e TASKS.md foram corrigidos para rotular as antigas indicações de U35.3a/U35.4a como históricas e deixar explícito que nenhuma unidade sintética independente adicional está definida. A próxima etapa depende da reconciliação dos gates formais e das decisões humanas; 35.1–35.4 seguem PARTIAL e 35.5 STAGED. Commit SCP que publicou a correção: `e8d428fa7673a9acea99f9660648a231bc441bdb`, confirmado igual a `origin/main` no momento da publicação. Nenhum OR foi reescrito nem qualquer ação operacional/Supabase foi executada.
