@@ -8,7 +8,7 @@
 | Etapa | Unidade | Estado | Critério de conclusão / evidência atual |
 |---|---|---|---|
 | 35.1 | Validar TR v1.0 e resolver decisões pendentes | PARTIAL | TR validado e início sintético autorizado; plataformas, base real do 1%, limites físicos e medição UMS continuam pendentes |
-| 35.2 | Definir arquitetura comum de agente, consentimento e sandbox | PARTIAL | Limites comuns do simulador sintético documentados; nenhuma plataforma, arquitetura de SO, threat model ou sandbox de produção foi aprovada |
+| 35.2 | Definir arquitetura comum de agente, consentimento e sandbox | PARTIAL | Proposta lógica neutra e matriz de gates em [`ARCHITECTURE-NEUTRAL-PROPOSAL.md`](./ARCHITECTURE-NEUTRAL-PROPOSAL.md); não aprovada, não é Blueprint/ACTION_PLAN e não escolhe plataforma, threat model ou sandbox de produção |
 | 35.3 | Implementar protótipo FSM com dados sintéticos | PARTIAL | Simulador e 9 testes locais passam; capacidade sintética, uso compulsório/voluntário, janela UTC, integridade, pausa e revogação modelados; não é sandbox de SO |
 | 35.4 | Implementar protótipo FPM com tarefa determinística | PARTIAL | Simulador e 7 testes locais passam; tarefa aritmética fixa, unidades sintéticas, janela UTC, uso separado, pausa e revogação modelados; sem enforcement físico |
 | 35.5 | Executar validação de segurança e preparar decisão de piloto | STAGED | Exige evidência futura de arquitetura aprovada e testes de segurança; nenhum piloto/dispositivo real autorizado |
@@ -26,3 +26,11 @@ A validação do TR não decide as questões de sua seção 4. Nenhum dispositiv
 - FSM: `PYTHONPATH=src python3 -m unittest discover -s tests -v` — 9 testes passaram; `py_compile` passou.
 - FPM: `PYTHONPATH=src python3 -m unittest discover -s tests -v` — 7 testes passaram; `py_compile` passou.
 - Demos locais usam exclusivamente bytes/números gerados sinteticamente; a revisão final de código e sincronização GitHub deve ser registrada no OR desta intervenção.
+
+
+## Checkpoint documental — U35.2a (2026-12-19 20:04 -03)
+
+- Proposta neutra a plataformas e matriz de gates registradas em [`ARCHITECTURE-NEUTRAL-PROPOSAL.md`](./ARCHITECTURE-NEUTRAL-PROPOSAL.md); decomposição candidata em [`WORK-DECOMPOSITION-PROPOSAL.md`](./WORK-DECOMPOSITION-PROPOSAL.md).
+- Ambos são documentos de proposta no Git, **não** Blueprint, ACTION_PLAN oficial, decisão do responsável ou autorização operacional. A raiz e o Blueprint MISSION_0035 permanecem não localizados; nenhuma escrita Supabase/dispatch foi feita.
+- 35.2 permanece PARTIAL; 35.1 PARTIAL; 35.3–35.4 PARTIAL; 35.5 STAGED. G1–G9 e respostas humanas permanecem pendentes conforme a matriz.
+- Próxima unidade sintética proposta, condicionada à reconciliação do repo: U35.3a, revisão limitada de testes negativos/edge cases FSM. Não iniciar U35.4a antes de publicar o checkpoint próprio de U35.3a.

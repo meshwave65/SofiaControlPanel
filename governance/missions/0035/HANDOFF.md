@@ -49,3 +49,15 @@ Os remotos `main` foram conferidos após o push e coincidem com os heads locais.
 ### Documentação SCP
 
 O estado documental atualizado, a skill de prototipação DRAFT, os limites e o índice de missões foram publicados no SofiaControlPanel em `7a603494d8a2dcbead8003fc7431cb706e955143`. `OR-20261219-0003` foi criado em `44a7801b7cb9244c55f0966021e15ca1421682a0`; sua versão final, incluindo a ressalva sobre linhas históricas irregulares no índice, foi publicada em `f6ecab1060bcfded56d2cba9d19e5a303a613bbc`. A linha nova do OR tem 11 campos e é única; o índice inteiro requer auditoria histórica separada. O registro raiz e a tarefa operacional da MISSION_0035 não foram criados nem alterados.
+
+
+## Atualização — checkpoint U35.2a (2026-12-19 20:04 -03)
+
+**Estado atual:** proposta documental concluída localmente; aguardando validação de artefatos e publicação deste checkpoint. Não confundir documentos Git com estado/runtime do SCP.
+
+- Leia `ARCHITECTURE-NEUTRAL-PROPOSAL.md` para arquitetura lógica candidata e matriz G1–G9; seu status é PROPOSTA NÃO APROVADA. Leia `WORK-DECOMPOSITION-PROPOSAL.md` para a sequência de unidades, igualmente não oficial.
+- O ACTION_PLAN oficial não foi criado: contrato consultado exige raiz da missão, TR vigente VALIDATED/ACTIVE/REORIENTED e Blueprint READY/ACTIVE ligado exatamente ao TR. A raiz e o Blueprint da MISSION_0035 não foram localizados/confirmados. Não gravar ACTION_PLAN, status, tarefas, locks ou atribuições no SCP/Supabase por bypass.
+- As decisões do TR (plataformas, denominador do 1%, consentimento/indisponibilidade, limites físicos, identidade/tarefas, retenção/incidentes e medição/UMS) continuam pendentes. Nenhuma hipótese deste adendo as resolve.
+- TASKS: 35.1/35.2/35.3/35.4 permanecem PARTIAL; 35.5 STAGED. Os protótipos permanecem modelos sintéticos sem isolamento de SO; não são sandbox validada.
+- Após confirmar o commit deste OR/checkpoint no `origin/main`, a próxima etapa segura proposta é U35.3a: reconciliar `meshwave65/fsm` em `main`, seguir a skill `fsm-fpm-synthetic-prototyping` v0.1.0-DRAFT, examinar um número pequeno de casos sintéticos negativos/limite e só alterar código se houver lacuna reproduzível. Rodar suíte completa e `git diff --check`, publicar commit pequeno e atualizar OR/TASKS/PROGRESS/HANDOFF antes de iniciar U35.4a.
+- Se os casos existentes já cobrirem a superfície ou a alteração exigir decisão de plataforma/segurança, registrar “sem mudança”/bloqueio no próprio OR/checkpoint e parar apenas essa unidade; não inferir conclusão das etapas.
