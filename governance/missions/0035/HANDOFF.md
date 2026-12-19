@@ -43,3 +43,7 @@ Próximo desbloqueio: decisões humanas e trabalho específico de plataforma/thr
 ### Commits e sincronização confirmados
 
 Os remotos `main` foram conferidos após o push e coincidem com os heads locais. FSM: protótipo `fa8a027d959f188d19ee573a21a83b1f11f1f3f8`; limpeza de bytecode e `.gitignore` `82928a9d75efb89381661c0f3d47e15101b01503`. FPM: protótipo `ed88b37b50e29cd513b74bfd626c046bdf98099e`; limpeza de bytecode e `.gitignore` `356a988f04cb4f1c1d546bfaf2b92aa42c0298b3`. Esses commits pertencem aos dois repositórios privados independentes. A missão SCP permanece sem registro raiz/dispatch.
+
+### Documentação SCP
+
+O estado documental atualizado, a skill de prototipação DRAFT, os limites e o índice de missões foram publicados no SofiaControlPanel em `7a603494d8a2dcbead8003fc7431cb706e955143`. O Operational Report `OR-20261219-0003` será submetido em commit separado. O registro raiz e a tarefa operacional da MISSION_0035 não foram criados nem alterados.
