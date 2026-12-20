@@ -115,6 +115,7 @@ Em 2026-12-19 20:11 -03:00, WORK-DECOMPOSITION-PROPOSAL.md, este handoff e TASKS
 
 - Artefato: [`DECISION-WORKSHEET-G1-G9.md`](./DECISION-WORKSHEET-G1-G9.md). Contém a pergunta e evidência exigida de cada gate, mais campos vazios para resposta do responsável; nenhum gate foi respondido ou aprovado.
 - OR: [`OR-20261220-0002.md`](../../operational_reports/OR-20261220-0002.md), `SUBMITTED`, `oracle_status: PENDING`, `proposal_status: PROPOSED`.
+- Publicação SCP: commit `5b4d38753c7a60c794f500cfb78a2f2a5886b98c`; `origin/main` foi conferido igual e a árvore estava limpa.
 - Estados documentais: 35.1–35.4 PARTIAL; 35.5 STAGED. G35.2b continua bloqueada até raiz, TR e Blueprint serem reconciliados pelo fluxo oficial e as decisões aplicáveis serem registradas.
 - Próxima ação segura: aguardar respostas do responsável e/ou seguir o fluxo SCP autorizado quando suas pré-condições estiverem satisfeitas. Não criar ACTION_PLAN oficial, tarefa operacional, lock, atribuição ou dispatch por Git/Supabase direto. Não iniciar plataforma, piloto, dados ou uso real.
 - A unidade seguinte só será elegível depois do gate humano/formal. A sequência permanece serial; o checkpoint documental não aprova nenhuma decisão.
