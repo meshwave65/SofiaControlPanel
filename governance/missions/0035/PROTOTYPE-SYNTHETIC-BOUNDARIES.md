@@ -20,7 +20,7 @@ Esta intervenção considera apenas erros de entrada e estado dentro do simulado
 
 | Tema | Estado |
 |---|---|
-| Plataformas desktop/mobile e APIs de isolamento do SO | Não escolhidas; bloqueiam arquitetura específica e agente instalável |
+| Plataformas desktop/mobile e APIs de isolamento do SO | Alvos desejados: Android, iPhone, Linux e Windows; versões, papel do iPhone, mecanismos e comprovação de isolamento seguem pendentes |
 | Denominador e política de arredondamento reais do 1% | Não definidos; simulador usa somente valores sintéticos divisíveis por 100 |
 | Cotas reais de CPU, memória, duração, rede, energia, bateria, temperatura e concorrência | Não implementadas nem testadas |
 | Consentimento, identidade, autenticação e autorização de tarefas | Não implementados |
@@ -45,3 +45,11 @@ Resultado atual no commit FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`: 10 tes
 No FPM, a configuração `voluntary_windows=(None,)` era aceita e causava `AttributeError` apenas durante a execução de uma tarefa sintética com unidades voluntárias. O construtor agora exige tupla de `AvailabilityWindow`; entradas lista, `None` ou com membro malformado falham com `ValueError` antes de qualquer processamento. Testes negativos cobrem esses formatos.
 
 Resultado atual no commit FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`: 8 testes passam; compilação sintática, demo sintética/JSON e `git diff --check` passaram. O estado atual é FSM 10 testes (commit `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`) e FPM 8 testes. As contagens anteriores de FSM 9/FPM 7 permanecem evidência histórica do OR-20261219-0003. Estas verificações avaliam somente entradas/comportamento interno dos simuladores; não implementam nem validam sandbox, cotas físicas, consentimento, autenticação, retenção, medição pela rede, UMS ou operação em dispositivos.
+
+## Atualização sintética — FSM v1 (2026-12-20)
+
+O commit FSM `cbd3cbc9b005139ce155a18f2d103b6dc478f7f6` alinhou o protótipo às decisões recentes: quota sintética de 1% sobre capacidade nominal sintética explicitamente informada; nenhuma quota voluntária, agenda, pausa ou exclusão; inventário de somente identificadores sintéticos/tamanhos, sem caminhos do host. O código continuou sem ler hardware, espaço livre, arquivos externos ou metadados reais.
+
+Validação repetida: 7 testes passaram; `py_compile`, demo com saída JSON parseável e `git diff --check` passaram. A diferença de contagem (10 testes no commit anterior, 7 no novo) reflete a remoção de testes e funcionalidades voluntárias que não pertencem ao escopo FSM v1. Isto não é regressão na implementação de funcionalidades de produto porque o protótipo permanece sintético e as funções removidas estavam fora do escopo atual declarado.
+
+O inventário sintético não comprova que uma aplicação real só verá os seus próprios dados, nem que os 99% privados são inacessíveis. Não há sandbox de SO, serviço, dashboard, nó de rede, instalador ou validação de segurança. Nenhuma alteração foi feita no FPM nesta etapa.

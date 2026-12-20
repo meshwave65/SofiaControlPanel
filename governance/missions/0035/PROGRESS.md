@@ -92,3 +92,20 @@ Próxima unidade documental candidata: U35.2c, preparar folha compacta de decis�
 Criada a folha [`DECISION-WORKSHEET-G1-G9.md`](./DECISION-WORKSHEET-G1-G9.md), com nove questões abertas, evidência necessária e campos em branco para o responsável. Uma revisão de cobertura confirma G1–G9 uma vez cada; nenhuma opção ou resposta foi escolhida. Todos os gates permanecem PENDENTE.
 
 OR-20261220-0002 registra a unidade. A próxima etapa G35.2b não está liberada: raiz/Blueprint/ACTION_PLAN devem ser reconciliados pelo fluxo oficial e as decisões humanas continuam necessárias. 35.1–35.4 continuam PARTIAL; 35.5 STAGED. Nenhuma escrita Supabase ou alteração operacional ocorreu.
+
+## Checkpoint de continuidade — reconciliação após U35.2c (2026-12-20 08:52 -03)
+
+- Ao iniciar esta continuação, o remoto SCP estava quatro commits à frente do clone limpo. Após inspecionar os commits e os artefatos, o clone foi avançado por fast-forward de `e6f6a60effd9a96d4e732ffc453cc25ad4c986b3` para `505e28dd22a4f1d9a8f18ee4dc38e27f4c90f047`; sem reset, cherry-pick ou sobrescrita.
+- A inspeção confirma que U35.2c/folha G1–G9 já está publicada em `5b4d38753c7a60c794f500cfb78a2f2a5886b98c`, com OR-20261220-0002; nove gates seguem PENDENTE. Esta continuação não repetiu a unidade nem alterou respostas.
+- Não há unidade segura independente posterior definida. G35.2b requer reconciliação pelo fluxo oficial e decisões humanas; U35.5 segue STAGED. 35.1–35.4 permanecem PARTIAL.
+- Evidência operacional: nenhum acesso ao Supabase nesta continuação; estado de raiz/dispatch não verificado ao vivo em 2026-12-20. Nenhuma escrita, lock, tarefa operacional ou dispatch ocorreu. Ver HANDOFF atualizado e OR-20261220-0003.
+
+
+## Checkpoint — atualização FSM v1 e opções de reuso (2026-12-20 09:08 -03)
+
+- O responsável confirmou para FSM v1: 1% da capacidade nominal (não livre), sem parcela voluntária e sem horários; dashboard por dispositivo com online/offline, tempo ativo e inventário somente da área da rede; sem gerenciamento de arquivos na primeira versão. Alvos desejados: Android, iPhone, Linux e Windows. Esta decisão é FSM-only; FPM não foi alterado.
+- Código sintético FSM alinhado a esse escopo em commit `cbd3cbc9b005139ce155a18f2d103b6dc478f7f6`, publicado e igual a `origin/main`. Sete testes, `py_compile`, demo/JSON e `git diff --check` passaram. A quota usa `synthetic_nominal_capacity_bytes`; não existe acesso a capacidade/hardware real ou diretório privado; inventário não divulga caminhos.
+- Não há software instalável, dashboard, sandbox de SO, serviço persistente, telemetria ou validação de segurança. Os 99% privados não estão comprovadamente protegidos pelo protótipo. Valores não divisíveis por 100 continuam rejeitados; arredondamento permanece pendente.
+- Revisão documental de plataformas e OSS: `hostd` da Sia é candidato desktop mais próximo para futura análise, mas impõe contrato/ecossistema e não é adaptação aprovada. Storj, Kubo e Syncthing são referências/componentes com lacunas materiais. A execução contínua de nó no iPhone não é uma promessa viável para app comum; o papel de iPhone requer decisão.
+- SCP local está na base `505e28dd22a4f1d9a8f18ee4dc38e27f4c90f047`; documentos/relatório/OR serão validados antes do commit seguinte. Estado operacional não consultado ao vivo. Nenhuma escrita Supabase, tarefa/lock/dispatch ou instalação ocorreu.
+- G1–G9 seguem PENDENTE; as decisões de escopo registradas são parciais. 35.1–35.4 permanecem PARTIAL e 35.5 STAGED. Ver [`HANDOFF.md`](./HANDOFF.md), [`TASKS.md`](./TASKS.md), [`DECISION-WORKSHEET-G1-G9.md`](./DECISION-WORKSHEET-G1-G9.md) e OR-20261220-0003.

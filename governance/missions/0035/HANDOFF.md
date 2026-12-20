@@ -1,10 +1,10 @@
 # HANDOFF — MISSION_0035
 
-**Data da atualização:** 2026-12-19 20:11 -03:00
+**Data da atualização:** 2026-12-20 09:10 -03:00
 **Estado documental:** TR v1.0 VALIDATED; início autorizado para protótipos não produtivos com dados sintéticos.
-**Estado operacional:** não despachada; nenhuma tarefa raiz/documento da MISSION_0035 foi localizada no Supabase; nenhuma escrita foi feita.
+**Estado operacional:** a última reconciliação documentada (2026-12-19) não localizou raiz/documento nem despacho; esta continuação não consultou o Supabase, portanto esse estado não foi revalidado ao vivo em 2026-12-20. Nenhuma escrita foi feita.
 
-## Contexto para a próxima instância
+## Contexto inicial histórico (2026-12-19; ver handoff atual ao final)
 
 A solicitação é criar os módulos independentes FSM (armazenamento federado) e FPM (processamento federado), com repositórios próprios, e uma sandbox no equipamento participante. Os repositórios privados independentes `meshwave65/fsm` e `meshwave65/fpm` já existem e seus READMEs publicados apresentam baseline conceitual, não release executável.
 
@@ -119,3 +119,35 @@ Em 2026-12-19 20:11 -03:00, WORK-DECOMPOSITION-PROPOSAL.md, este handoff e TASKS
 - Estados documentais: 35.1–35.4 PARTIAL; 35.5 STAGED. G35.2b continua bloqueada até raiz, TR e Blueprint serem reconciliados pelo fluxo oficial e as decisões aplicáveis serem registradas.
 - Próxima ação segura: aguardar respostas do responsável e/ou seguir o fluxo SCP autorizado quando suas pré-condições estiverem satisfeitas. Não criar ACTION_PLAN oficial, tarefa operacional, lock, atribuição ou dispatch por Git/Supabase direto. Não iniciar plataforma, piloto, dados ou uso real.
 - A unidade seguinte só será elegível depois do gate humano/formal. A sequência permanece serial; o checkpoint documental não aprova nenhuma decisão.
+
+## Atualização — continuação e ponto de bloqueio após U35.2c (2026-12-20 08:52 -03)
+
+- Reconciliado o remoto SCP: o clone, limpo em `e6f6a60`, estava quatro commits atrás. Após revisão dos conteúdos, foi feito fast-forward até `505e28dd22a4f1d9a8f18ee4dc38e27f4c90f047`. O avanço remoto continha a atualização de parâmetros v0.2, restauração do histórico, conclusão documental U35.2c/folha G1–G9 e registro do SHA da U35.2c. FSM e FPM permanecem nos commits `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68` e `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`.
+- U35.2c já foi concluída e publicada antes desta continuação; folha `DECISION-WORKSHEET-G1-G9.md` e OR-20261220-0002 registram nove gates PENDENTE, sem respostas. Não reabrir nem inferir escolhas.
+- Não há próxima unidade segura independente definida: G35.2b requer decisões do responsável e pré-condições formais de raiz/TR/Blueprint/ACTION_PLAN; U35.5 continua STAGED e depende de arquitetura/alvo e autorização específicos. A decomposição é proposta documental, não plano oficial.
+- A verificação da presença/ausência de artefatos foi somente no repositório Git. Não houve consulta Supabase ao vivo nesta continuação; a ausência operacional continua baseada na última verificação registrada em 2026-12-19 e deve ser reconciliada pelo mecanismo autorizado antes de qualquer execução oficial.
+- Resultado desta continuação: bloqueada no gate humano/formal; nenhum protótipo adicional, alteração de código, escrita de banco, lock, tarefa SCP, atribuição ou dispatch. OR-20261220-0003 registra a reconciliação e o ponto de parada.
+- Para retomar: primeiro reconciliar o estado operacional pelo fluxo oficialmente autorizado; obter/registrar decisões G1–G9 pertinentes; somente então seguir G35.2b pelo SCP. Até isso ocorrer, não criar ACTION_PLAN, não escolher plataforma ou parâmetros, e não iniciar instalação, piloto, uso real ou remuneração. O responsável fará a passagem a outro agente; não criar tarefa Manus sucessora nem agendamento.
+
+
+## Handoff atual — FSM v1, revisão open source e bloqueios (2026-12-20 09:08 -03)
+
+### Estado confirmado
+
+- Repositório FSM publicado: `cbd3cbc9b005139ce155a18f2d103b6dc478f7f6` em `main`, igual a `origin/main`, árvore limpa. Suíte: 7 testes aprovados; `py_compile`, demo sintética com JSON válido e `git diff --check` passaram.
+- O código alterado permanece sintético. Usa `synthetic_nominal_capacity_bytes`, limita 1%, não enumera caminhos externos e lista apenas objetos que o simulador gerou. Não consulta hardware, não instala serviços e não é sandbox de segurança.
+- Relatório [`PLATFORM-AND-OSS-OPTIONS-2026-12-20.md`](./PLATFORM-AND-OSS-OPTIONS-2026-12-20.md) documenta restrições oficiais das quatro plataformas e candidatos `hostd`, Storj, Kubo e Syncthing. `hostd` é somente candidato de revisão desktop; reuso integral não foi recomendado nem testado.
+- SCP foi reconciliado em `505e28dd22a4f1d9a8f18ee4dc38e27f4c90f047`; as alterações documentais locais anteriores foram preservadas. SCP ainda não foi commitado/publicado para este checkpoint.
+
+### Decisões e pendências
+
+- Decisões explícitas: 1% da capacidade nominal, sem voluntários/horários; dashboard de status/uptime e lista somente da área da rede; sem gestão de arquivos; alvos desejados Android, iPhone, Linux, Windows.
+- Decisões ainda materiais: versões mínimas e fontes de capacidade, arredondamento, threat model/isolamento demonstrável, consentimento e desinstalação, identidade/autorização, dados/retention, telemetria, papel do iPhone. Um app comum não pode prometer nó iPhone continuamente ativo; decidir se iPhone será somente dashboard/cliente ou nó com participação limitada.
+- G1–G9 continuam PENDENTE apesar do registro das decisões parciais. G35.2b e U35.5 seguem bloqueadas pelos gates formais/humanos e pela arquitetura/segurança.
+
+### Limites e próxima ação
+
+- Não existe agente instalável, pacote, dashboard, serviço, integração P2P ou prova de que os 99% privados são inacessíveis. Nenhum candidato OSS foi clonado, integrado ou revisado juridicamente em profundidade.
+- FPM ficou intocado nesta etapa. Não houve Supabase, dispositivo/arquivo real, rede do protótipo, instalação, piloto, tarefa operacional, lock, estado SCP ou dispatch.
+- Antes do commit SCP: validar links internos/externos usados, referências numeradas, integridade/11 colunas do CSV e unicidade do OR-20261220-0003, `git diff --check`, preservar worktree/commit dos docs locais, criar commit pequeno e fazer push somente após fetch/HEAD==origin. Confirmar SHA remoto e árvore limpa.
+- Depois do push, atualizar esta seção com SHAs finais; encerrar no gate de decisões humanas/formais. O responsável fará a passagem externa. Não criar tarefa Manus sucessora, agendamento ou cadeia recorrente.

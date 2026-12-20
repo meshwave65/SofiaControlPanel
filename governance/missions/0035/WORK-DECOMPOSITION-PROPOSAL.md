@@ -1,6 +1,6 @@
 # MISSION_0035 — Decomposição de trabalho proposta (não oficial)
 
-**Versão:** 0.2 — PROPOSTA, NÃO APROVADA
+**Versão:** 0.4 — PROPOSTA, NÃO APROVADA
 **Data:** 2026-12-20
 **Fonte de escopo:** TR v1.0 VALIDATED
 **Estado:** checkpoint documental local ao repositório; **não é** Blueprint, ACTION_PLAN, tarefa operacional, autorização de crédito, atribuição ou dispatch SCP.
@@ -29,7 +29,7 @@ O contrato SCP consultado exige missão raiz, TR vigente validado e Blueprint RE
 
 ## Situação atual da sequência após os checkpoints
 
-U35.2a está documentada como proposta; U35.3a (FSM) e U35.4a (FPM) foram executadas nos limites sintéticos descritos na tabela e têm OR/checkpoint próprios. Nenhuma delas conclui as etapas 35.2–35.4: seus estados permanecem PARTIAL. G35.2b permanece bloqueada pela ausência confirmada no material disponível de raiz/Blueprint oficial e pelas decisões humanas pendentes. U35.5 continua STAGED. U35.2c (preparar uma folha de decisão compacta para as perguntas G1–G9, sem preencher respostas pelo responsável) é uma próxima unidade documental segura proposta; seu aceite não libera decisões, raiz, Blueprint, ACTION_PLAN ou piloto.
+U35.2a está documentada como proposta; U35.3a (FSM) e U35.4a (FPM) foram executadas nos limites sintéticos descritos na tabela e têm OR/checkpoint próprios. U35.2c (folha de decisão G1–G9) também foi concluída e publicada com OR-20261220-0002; todos os nove campos de resposta seguem pendentes. Nenhuma unidade conclui as etapas 35.2–35.4: seus estados permanecem PARTIAL. G35.2b permanece bloqueada pela ausência de raiz/Blueprint/ACTION_PLAN oficial confirmado e pelas decisões humanas pendentes; a ausência operacional não foi reconsultada ao vivo nesta continuação. U35.5 continua STAGED. Não há próxima unidade segura independente definida nesta proposta.
 
 ## Parâmetros propostos para as próximas unidades — v0.2 (2026-12-20)
 
@@ -48,10 +48,22 @@ Este adendo registra a preferência explícita do responsável por continuidade 
 | Risco/reversibilidade | Preencher por unidade em texto concreto, incluindo efeitos, rollback e dado/ambiente tocado | Manter “somente sintético/local” como restrição transversal, não como afirmação de isolamento de SO |
 | Parada | Parar somente a unidade afetada diante de decisão humana material, gate formal, risco ou esgotamento dos recursos da execução; registrar o próximo passo no handoff | Outras unidades independentes e seguras podem continuar; não criar tarefa sucessora/agendamento automaticamente |
 
-## Sequência candidata após a U35.4a
+## Sequência candidata após a U35.2c — dependente de gates
 
-1. **U35.2c — folha de decisão G1–G9:** documento conciso com cada pergunta ainda aberta, opções neutras quando disponíveis, evidência necessária e campo para resposta do responsável; não escolher nem preencher respostas. Pode avançar como artefato documental.
-2. **G35.2b — raiz/Blueprint/ACTION_PLAN oficial:** permanece bloqueada até reconciliação/criação pelo mecanismo SCP autorizado e decisões exigidas. Não executar por Git/Supabase direto.
-3. **Unidades técnicas posteriores:** só propor IDs/dependências e iniciar depois dos gates pertinentes; uma unidade pequena por repositório, sintética e verificável. U35.5 permanece bloqueada até arquitetura e alvo aprovados e autorização específica.
+1. **U35.2c — folha de decisão G1–G9:** concluída e publicada em `DECISION-WORKSHEET-G1-G9.md`, OR-20261220-0002; respostas permanecem em branco/PENDENTE.
+2. **G35.2b — raiz/Blueprint/ACTION_PLAN oficial:** continua bloqueada até reconciliação/criação pelo mecanismo SCP autorizado e decisões exigidas. Não executar por Git/Supabase direto.
+3. **Unidades técnicas posteriores:** só definir após os gates pertinentes; uma unidade pequena por repositório, sintética e verificável. U35.5 permanece bloqueada até arquitetura e alvo aprovados e autorização específica. Não iniciar trabalho de plataforma, isolamento, instalação ou piloto por inferência.
 
 Esta tabela não altera estados existentes, não define executor/créditos reais e não é invocada pelo runtime SCP. Para tornar os parâmetros operacionais, o ACTION_PLAN terá de ser gerado/aprovado no fluxo oficial depois que suas pré-condições forem satisfeitas.
+
+
+## Atualização da proposta — U35.2d / U35.3b (2026-12-20 09:08 -03)
+
+Esta atualização é somente documental no Git; mantém o artefato como proposta não aprovada, não oficial e sem efeito em ACTION_PLAN/runtime.
+
+| Unidade | Escopo | Evidência e validação | Estado |
+|---|---|---|---|
+| U35.2d | Avaliar viabilidade Android/iPhone/Linux/Windows e candidatos open source para reduzir desenvolvimento do FSM | [`PLATFORM-AND-OSS-OPTIONS-2026-12-20.md`](./PLATFORM-AND-OSS-OPTIONS-2026-12-20.md), referências oficiais e OSS; recomendação de núcleo comum/adaptadores por SO; `hostd` candidato desktop não aprovado | DOCUMENTADA; sem integração/clonagem |
+| U35.3b | Alinhar protótipo sintético FSM à decisão de 1% nominal sem capacidade voluntária ou horários, com inventário somente sintético | Commit FSM `cbd3cbc9b005139ce155a18f2d103b6dc478f7f6`; 7 testes, `py_compile`, demo/JSON e `git diff --check` aprovados; `origin/main` igual | CONCLUÍDA como protótipo sintético; etapa 35.3 continua PARTIAL |
+
+O estado corrente desta proposta supersede a situação/ordem registradas na conclusão da U35.2c: U35.2d e U35.3b foram realizadas no escopo autorizado. A próxima implementação segura não está definida enquanto faltarem decisões sobre versões mínimas, mecanismo de isolamento/threat model e se o iPhone deve ser nó ou somente cliente de dashboard. G35.2b continua dependente do fluxo formal de raiz/TR/Blueprint/ACTION_PLAN; U35.5 segue STAGED. Nenhum projeto OSS foi adotado e nenhuma decisão de arquitetura foi aprovada.

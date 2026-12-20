@@ -3,7 +3,7 @@
 **Versão:** 1.0 — formulário documental, sem decisões preenchidas  
 **Data:** 2026-12-20  
 **Referência:** `ARCHITECTURE-NEUTRAL-PROPOSAL.md`, matriz de gates §5  
-**Estado:** todas as respostas permanecem pendentes; este arquivo não é Blueprint nem ACTION_PLAN.
+**Estado:** decisões parciais do responsável registradas no adendo datado ao fim deste arquivo; os campos formais e gates não foram integralmente satisfeitos. Este arquivo não é Blueprint nem ACTION_PLAN.
 
 ## Como registrar as respostas
 
@@ -110,8 +110,22 @@ O responsável deve preencher cada campo e anexar a evidência indicada. Se um g
 
 ## Registro de conclusão
 
-Nenhuma resposta, opção, política, plataforma, regra econômica ou aprovação foi selecionada nesta unidade. Os gates G2–G9 são independentes e não se aprovam por inferência. G1 continua sujeito ao fluxo formal do SCP. A existência desta folha não altera o estado operacional da missão.
+No checkpoint inicial desta folha nenhuma resposta havia sido registrada. O adendo abaixo incorpora esclarecimentos posteriores do responsável, sem preencher retroativamente os campos formais. Os gates G2–G9 são independentes e não se aprovam por inferência; todos continuam PENDENTE até evidência/aprovação necessária. G1 continua sujeito ao fluxo formal do SCP. A existência desta folha não altera o estado operacional da missão.
 
-**Decisões registradas:** nenhuma.  
+**Decisões registradas:** decisões parciais listadas no adendo; nenhuma aprovação formal de gate.
 **Aprovação do responsável:** _[pendente]_  
 **Data:** _[pendente]_
+
+## Adendo de decisões parciais do responsável — 2026-12-20
+
+Fonte: esclarecimentos explícitos nesta conversa. Detalhes e limites estão em [`FSM-V1-SCOPE-DECISIONS-2026-12-20.md`](./FSM-V1-SCOPE-DECISIONS-2026-12-20.md); evidência pública de plataforma e análise de reuso está em [`PLATFORM-AND-OSS-OPTIONS-2026-12-20.md`](./PLATFORM-AND-OSS-OPTIONS-2026-12-20.md).
+
+| Gate | Decisão parcial registrada | Ainda pendente / efeito no gate |
+|---|---|---|
+| G2 — Plataformas e versões | Alvos de produto desejados: Android, iPhone, Linux e Windows; procurar solução comum, com adaptadores por SO se necessário. | Versões mínimas, mecanismo de isolamento, arquitetura e papel de iPhone (nó limitado ou dashboard) pendentes. **PENDENTE.** |
+| G3 — Base de cálculo | FSM oferece 1% da capacidade nominal de armazenamento, não do espaço livre. | Fonte por dispositivo, unidade, granularidade, arredondamento e casos de hardware ainda não definidos. **PENDENTE.** |
+| G4 — Disponibilidade/consentimento | Sem capacidade voluntária adicional nem horários/janelas. | Consentimento, desligamento/desinstalação, bateria, offline, limites e política de indisponibilidade continuam pendentes. **PENDENTE.** |
+| G7 — Dados e retenção | Dashboard desejado informa status/uptime e lista somente arquivos da área segregada da rede; sem gerenciamento de arquivos na primeira versão. | Metadados visíveis, identidade, segurança, retenção, exclusão e incidentes pendentes. **PENDENTE.** |
+| G9 — Ciclo de vida | Produto instalável é objetivo para os quatro alvos solicitados. | Distribuição, assinatura, atualização, reversão, desinstalação e validação ainda não definidas; nenhum pacote existe. **PENDENTE.** |
+
+G1, G5, G6 e G8 não receberam decisão nesta unidade. Nenhum gate foi aprovado; esta atualização não cria ACTION_PLAN, estado SCP, instalação, piloto ou uso real. A pesquisa open source resulta em shortlist/recomendação técnica, não escolha de dependência.
