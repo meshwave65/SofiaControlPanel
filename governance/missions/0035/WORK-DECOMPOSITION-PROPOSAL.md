@@ -1,7 +1,7 @@
 # MISSION_0035 — Decomposição de trabalho proposta (não oficial)
 
-**Versão:** 0.1 — PROPOSTA, NÃO APROVADA
-**Data:** 2026-12-19
+**Versão:** 0.2 — PROPOSTA, NÃO APROVADA
+**Data:** 2026-12-20
 **Fonte de escopo:** TR v1.0 VALIDATED
 **Estado:** checkpoint documental local ao repositório; **não é** Blueprint, ACTION_PLAN, tarefa operacional, autorização de crédito, atribuição ou dispatch SCP.
 
@@ -29,4 +29,29 @@ O contrato SCP consultado exige missão raiz, TR vigente validado e Blueprint RE
 
 ## Situação atual da sequência após os checkpoints
 
-U35.2a está documentada como proposta; U35.3a (FSM) e U35.4a (FPM) foram executadas nos limites sintéticos descritos na tabela e têm OR/checkpoint próprios. Nenhuma delas conclui as etapas 35.2–35.4: seus estados permanecem PARTIAL. Não há outra unidade sintética independente definida nesta proposta. G35.2b permanece bloqueada pela ausência confirmada no material disponível de raiz/Blueprint oficial e pelas decisões humanas pendentes. U35.5 continua STAGED. O próximo agente deve retomar somente após reconciliação do estado SCP e das decisões/gates; esta decomposição continua não oficial e não deve ser interpretada como ACTION_PLAN.
+U35.2a está documentada como proposta; U35.3a (FSM) e U35.4a (FPM) foram executadas nos limites sintéticos descritos na tabela e têm OR/checkpoint próprios. Nenhuma delas conclui as etapas 35.2–35.4: seus estados permanecem PARTIAL. G35.2b permanece bloqueada pela ausência confirmada no material disponível de raiz/Blueprint oficial e pelas decisões humanas pendentes. U35.5 continua STAGED. U35.2c (preparar uma folha de decisão compacta para as perguntas G1–G9, sem preencher respostas pelo responsável) é uma próxima unidade documental segura proposta; seu aceite não libera decisões, raiz, Blueprint, ACTION_PLAN ou piloto.
+
+## Parâmetros propostos para as próximas unidades — v0.2 (2026-12-20)
+
+Este adendo registra a preferência explícita do responsável por continuidade em sequência. Continua sendo uma proposta documental no Git, não um ACTION_PLAN gerado/aprovado pelo runtime SCP. Aplicar os campos abaixo somente quando o ACTION_PLAN oficial puder ser criado pelo fluxo autorizado; não acrescentar propriedades desconhecidas ao JSON `schemaVersion=1`.
+
+| Parâmetro | Valor/semântica proposta | Limite de aplicação |
+|---|---|---|
+| Granularidade | Uma unidade por entregável independentemente verificável; separar mudanças entre repositórios em unidades distintas | Evitar misturar código, decisões humanas e estado operacional na mesma unidade |
+| Concorrência | Uma unidade ativa por vez; dependências sequenciais explícitas em `dependsOn` | `maxActiveTasks=1` é uma regra de execução proposta fora do schema ACTION_PLAN, não um novo campo JSON |
+| Continuidade | Após aceite verificável e checkpoint persistido, iniciar imediatamente a próxima unidade elegível já definida, sem pedir confirmação de rotina | `autoAdvance` é instrução de execução proposta, não campo do schema e não autoriza dispatch, tarefa-filha ou side effect |
+| Checkpoint | Antes da próxima unidade: artefato e testes; commit/push; confirmar SHA remoto; atualizar TASKS/PROGRESS/HANDOFF e publicar OR `SUBMITTED/PENDING` | Se a unidade for documental sem código, registrar validações de conteúdo/links/CSV aplicáveis |
+| Critério de aceite | Específico, observável e testável para cada tarefa; incluir comando/artefato e evidência do resultado | Não inferir conclusão por ausência de erro ou pelo commit isoladamente |
+| Agente proposto | `null` até existir snapshot de elegibilidade autorizado pelo servidor | Não inventar IDs nem atribuir executores por documento |
+| Créditos estimados | `estimatedCredits: null` e base da estimativa indicando “não estimável: modelo de preço/consumo verificável ausente” | Saldo disponível não é custo; não inventar valor, teto ou promessa de execução até consumir todo o saldo. Se a ferramenta informar esgotamento, fechar checkpoint e parar |
+| Aprovação | `approvalRequired: true` com justificativa específica em cada proposta oficial | Aprovação documental não inicia execução; cada ação exige gate, permissão e autorização próprios |
+| Risco/reversibilidade | Preencher por unidade em texto concreto, incluindo efeitos, rollback e dado/ambiente tocado | Manter “somente sintético/local” como restrição transversal, não como afirmação de isolamento de SO |
+| Parada | Parar somente a unidade afetada diante de decisão humana material, gate formal, risco ou esgotamento dos recursos da execução; registrar o próximo passo no handoff | Outras unidades independentes e seguras podem continuar; não criar tarefa sucessora/agendamento automaticamente |
+
+## Sequência candidata após a U35.4a
+
+1. **U35.2c — folha de decisão G1–G9:** documento conciso com cada pergunta ainda aberta, opções neutras quando disponíveis, evidência necessária e campo para resposta do responsável; não escolher nem preencher respostas. Pode avançar como artefato documental.
+2. **G35.2b — raiz/Blueprint/ACTION_PLAN oficial:** permanece bloqueada até reconciliação/criação pelo mecanismo SCP autorizado e decisões exigidas. Não executar por Git/Supabase direto.
+3. **Unidades técnicas posteriores:** só propor IDs/dependências e iniciar depois dos gates pertinentes; uma unidade pequena por repositório, sintética e verificável. U35.5 permanece bloqueada até arquitetura e alvo aprovados e autorização específica.
+
+Esta tabela não altera estados existentes, não define executor/créditos reais e não é invocada pelo runtime SCP. Para tornar os parâmetros operacionais, o ACTION_PLAN terá de ser gerado/aprovado no fluxo oficial depois que suas pré-condições forem satisfeitas.

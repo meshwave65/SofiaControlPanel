@@ -99,3 +99,13 @@ Ponto de parada desta tarefa finita: aguardar que o responsável acione outra in
 ### Correção documental final — orientação de sequência
 
 Em 2026-12-19 20:11 -03:00, WORK-DECOMPOSITION-PROPOSAL.md, este handoff e TASKS.md foram reconciliados para deixar explícito que U35.3a/U35.4a já foram executadas, não há outra unidade sintética independente definida e o próximo avanço depende dos gates/decisões humanas. Correção publicada no SCP `main` pelo commit `e8d428fa7673a9acea99f9660648a231bc441bdb`; `origin/main` foi conferido igual e a árvore estava limpa. A proposta segue não oficial e não é ACTION_PLAN.
+
+
+## Atualização — revisão de status e parâmetros de execução (2026-12-20 08:37 -03)
+
+- Confirmado pelo histórico da tarefa sucessora: U35.3a foi concluída, commit FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`, 10 testes; U35.4a foi concluída, commit FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`, 8 testes. Os dois remotos estavam sincronizados com esses SHAs.
+- A próxima unidade NÃO foi iniciada depois de U35.4a; o agente anterior encerrou no gate humano/Blueprint. A instrução de autoavanço entre checkpoints foi reforçada pelo responsável.
+- A proposta documental `WORK-DECOMPOSITION-PROPOSAL.md` foi atualizada para v0.2: uma unidade ativa, entregável pequeno, sequência explícita, início imediato da próxima unidade elegível após publicação, evidências/commit/OR em cada checkpoint, créditos estimados `null` sem modelo e agente proposto `null` sem snapshot de elegibilidade. `maxActiveTasks=1` e `autoAdvance` são política proposta fora do JSON schema, não campos ACTION_PLAN.
+- Próxima unidade segura proposta: U35.2c, preparar folha de decisão G1–G9 sem inferir/responder escolhas do operador. Depois dela, G35.2b continua dependente do fluxo oficial para raiz/Blueprint/ACTION_PLAN e decisões humanas. 35.1–35.4 permanecem PARTIAL; 35.5 STAGED.
+- OR-20261220-0001 criado como `SUBMITTED/PENDING`; seus parâmetros continuam proposta Git. Nenhuma consulta/escrita de banco, estado operacional, lock, tarefa operacional ou dispatch foi feita nesta atualização.
+- Heads verificados: SCP `e6f6a60effd9a96d4e732ffc453cc25ad4c986b3`; FSM `b22b82b114e9e12b3bf5fc2095581c9fbc32ed68`; FPM `3c2e694b9e9d4f89361791d7aa2e5c3eead8d0f4`. O SHA final desta atualização será acrescentado após publicação.
